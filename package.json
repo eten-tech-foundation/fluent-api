@@ -94,8 +94,10 @@
   "devDependencies": {
     "@antfu/eslint-config": "10.0.0",
     "@electric-sql/pglite": "0.5.11",
+    "@google/genai": "2.31.0",
     "@types/archiver": "6.0.3",
     "@types/node": "26.6.6",
+    "canonicalize": "5.1.0",
     "cross-env": "7.0.3",
     "drizzle-kit": "0.31.11",
     "eslint": "10.15.0",
