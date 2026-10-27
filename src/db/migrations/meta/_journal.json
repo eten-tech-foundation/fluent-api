@@ -302,6 +302,20 @@
       "when": 1794344008998,
       "tag": "0042_assistant_artifacts",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1794344008999,
+      "tag": "0043_provider_aware_legacy_bibles",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1794344009000,
+      "tag": "0044_provider_identity_license_watermarks",
+      "breakpoints": true
     }
   ]
 }
