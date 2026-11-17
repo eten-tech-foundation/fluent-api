@@ -330,6 +330,13 @@
       "when": 1794344009002,
       "tag": "0046_license_notice_bridge_and_watermarks",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1794933775379,
+      "tag": "0047_license_review_state",
+      "breakpoints": true
     }
   ]
 }
