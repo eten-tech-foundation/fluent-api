@@ -80,31 +80,41 @@ export function initSaveChanges(request, preview, sync, refreshSession) {
     void refreshSession();
   }
   document.getElementById('changes-close').addEventListener('click', () => dialog.close());
-  async function currentChanges(expected) {
-    if (!comparison) return request(`changes/${expected}`);
+  async function confirmReceipt(expected, operationId) {
     const current = await request('setup');
+    const outcome = current.saveOutcome;
     if (
       !current.preview?.saved ||
       current.preview.token !== expected ||
-      current.saveOutcome?.operationId !== receipt ||
-      current.saveOutcome?.state !== 'succeeded'
+      current.sourceChanged ||
+      current.activeOperationId ||
+      outcome?.operationId !== operationId ||
+      outcome.state !== 'succeeded' ||
+      outcome.configurationRevision !== current.configurationRevision
     ) {
       throw Object.assign(new Error('The Save preview changed. Check the current destination.'), {
         status: 409,
       });
     }
-    return comparison;
+  }
+  async function currentChanges(expected) {
+    if (!comparison) return request(`changes/${expected}`);
+    const displayed = comparison;
+    await confirmReceipt(expected, receipt);
+    return displayed;
   }
   refreshButton.addEventListener('click', async () => {
     if (refreshButton.disabled) return;
     if (!receipt) return preview.schedule(true);
     const expected = token;
+    const operationId = receipt;
     const started = ++generation;
     refreshing = true;
     refreshStatus.textContent = 'Refreshing changes…';
     sync();
     try {
-      const result = await request(`changes/${expected}/refresh`, 'POST', { operationId: receipt });
+      const result = await request(`changes/${expected}/refresh`, 'POST', { operationId });
+      await confirmReceipt(expected, operationId);
       if (generation !== started || result.previewToken !== expected) return;
       comparison = result;
       refreshStatus.textContent = result.conflicts?.length
@@ -114,6 +124,7 @@ export function initSaveChanges(request, preview, sync, refreshSession) {
       if (generation === started) {
         // Retain the historical receipt and identify it explicitly after a failed comparison.
         comparison = undefined;
+        void refreshSession();
         refreshStatus.textContent = `Could not refresh changes. ${error.message} View changes shows the last save.`;
       }
     } finally {

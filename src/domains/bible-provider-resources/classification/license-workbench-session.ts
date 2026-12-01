@@ -32,9 +32,8 @@ export class LicenseWorkbenchSession extends LicenseWorkbenchConfiguration {
     const workflow = this.workflow;
     if (!workflow || this.practiceMode || this.activeOperationId)
       throw new Error('Comparison unavailable');
-    if (this.latestSaveOperationId !== operationId) throw new Error('The completed Save changed.');
     return this.reserve(() =>
-      this.reports.compareAfterSave(workflow, token, this.visible.destinationDatabaseTarget)
+      this.reports.compareAfterSave(workflow, token, operationId, this.visible)
     );
   }
   currentReport(token: string, format: 'html' | 'markdown') {

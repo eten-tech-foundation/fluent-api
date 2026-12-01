@@ -23,11 +23,18 @@ export class LicenseWorkflowDestination {
     analysis: LicenseAnalysis,
     options: LicenseCommandOptions,
     dependencies: LicenseWorkflowDependencies,
-    sourceDatabase?: LicenseDatabaseAdapter
+    sourceDatabase?: LicenseDatabaseAdapter,
+    purpose: 'save' | 'comparison' = 'save'
   ) {
     const sourceIdentity = inspection.inputIdentity;
-    if (sourceIdentity && !(await matchesLicenseFile(sourceIdentity)))
-      throw new LicenseInspectionStaleError();
+    if (sourceIdentity) {
+      const matches =
+        purpose === 'comparison'
+          ? (await inspectLicenseFile(sourceIdentity.path, sourceIdentity.root)).canonical ===
+            sourceIdentity.canonical
+          : await matchesLicenseFile(sourceIdentity);
+      if (!matches) throw new LicenseInspectionStaleError();
+    }
     const targetIdentity =
       options.destination !== 'database' && (dependencies.fs ?? licenseFileIo) === licenseFileIo
         ? await inspectLicenseFile(options.output, reviewerJsonRoot(dependencies.practice))
@@ -35,7 +42,7 @@ export class LicenseWorkflowDestination {
     if (targetIdentity?.links && targetIdentity.links !== '1')
       throw new Error('Cannot atomically publish a multiply linked JSON file');
     const sourceSnapshot = inspection.database;
-    if (!dependencies.legacySkipFreshness)
+    if (purpose === 'save' && !dependencies.legacySkipFreshness)
       await requireFreshLicenseSources(
         inspection,
         options,
@@ -60,7 +67,7 @@ export class LicenseWorkflowDestination {
         (options.destination === 'json' ? undefined : await this.database?.load());
       if (options.destination !== 'json' && !database?.tableExists)
         throw new Error('The destination license_classifications table must exist');
-      this.inspection = freezeReviewValue({
+      inspection = freezeReviewValue({
         ...inspection,
         sourceOnly: undefined,
         skipOutput: options.destination === 'database',
@@ -73,7 +80,8 @@ export class LicenseWorkflowDestination {
               ),
         database,
       });
-      inspection = this.inspection!;
+      // A read-only comparison must not replace the inspection bound to publication.
+      if (purpose === 'save') this.inspection = inspection;
     }
     const proof =
       options.source === 'database' && options.destination !== 'json'

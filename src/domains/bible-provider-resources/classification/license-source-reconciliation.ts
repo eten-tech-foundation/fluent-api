@@ -111,7 +111,14 @@ export abstract class LicenseSourceReconciliation extends LicenseWorkflowPrepara
     this.beginBusy();
     try {
       // Use the post-Save working baseline. Preserve the receipt's frozen plan and reports.
-      const plan = await this.planDestination(this.inspection, this.analysis);
+      const plan = await this.destination.plan(
+        this.inspection,
+        this.analysis,
+        this.options,
+        this.dependencies,
+        this.database,
+        'comparison'
+      );
       return { token, plan, reviewer: '', reviewedAt: undefined };
     } finally {
       this.endBusy();

@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import { expect, it, vi } from 'vitest';
 
+import { reviseLicenseArtifact, serializeLicenseArtifact } from '../license-artifact';
 import { makeCommandFixture } from './license-command.test-fixtures';
 import * as preparation from './license-free-preparation';
 import { LicenseWorkbenchSession } from './license-workbench-session';
@@ -163,6 +164,68 @@ it('serves the signed saved preview while a quote runs and still fences writes a
     resume.resolve();
     await quote;
     vi.restoreAllMocks();
+    await session.close();
+    await fixture.cleanup();
+  }
+});
+
+it('compares an externally replaced same-file target without rearming Save and rejects a stale receipt revision', async () => {
+  const fixture = await makeCommandFixture();
+  const session = new LicenseWorkbenchSession(
+    { ...fixture.options, output: fixture.input },
+    false,
+    fixture.dependencies
+  );
+  try {
+    const configurationRevision = session.visible.configurationRevision;
+    const load = session.start('inspect', {
+      configurationRevision,
+      operationId: crypto.randomUUID(),
+    });
+    await vi.waitFor(() => expect(session.operation(load.operationId).state).toBe('succeeded'));
+    const { contentRevision } = session.visible;
+    await session.preview(configurationRevision, contentRevision, false);
+    const previewToken = session.visible.preview.token;
+    const save = {
+      configurationRevision,
+      contentRevision,
+      previewToken,
+      operationId: crypto.randomUUID(),
+      agreeToReplace: true,
+    };
+    session.save(save);
+    await vi.waitFor(() => expect(session.operation(save.operationId).state).toBe('succeeded'));
+    const historical = session.currentChanges(previewToken);
+    const changed = reviseLicenseArtifact(
+      JSON.parse(await readFile(fixture.input, 'utf8')),
+      (draft) => {
+        draft.classifications[0].rowNote = 'Changed outside the workbench';
+      }
+    );
+    const replaced = serializeLicenseArtifact(changed).bytes;
+    await writeFile(fixture.output, replaced);
+    await rename(fixture.output, fixture.input);
+    const comparison = await session.compareAfterSave(previewToken, save.operationId);
+    expect(comparison.destinations[0].records).toContainEqual(
+      expect.objectContaining({
+        operation: 'Update',
+        before: expect.objectContaining({ rowNote: 'Changed outside the workbench' }),
+      })
+    );
+    expect(session.visible.state).toBe('saved');
+    expect(session.currentChanges(previewToken)).toEqual(historical);
+    expect(await readFile(fixture.input, 'utf8')).toBe(replaced);
+    await session.configure({
+      ...session.visible,
+      input: fixture.output,
+      discardReviewedState: false,
+    });
+    expect(session.visible.preview.token).toBe(previewToken);
+    await expect(session.compareAfterSave(previewToken, save.operationId)).rejects.toThrow(
+      /completed Save changed/
+    );
+    expect(fixture.dependencies.transport).not.toHaveBeenCalled();
+  } finally {
     await session.close();
     await fixture.cleanup();
   }
