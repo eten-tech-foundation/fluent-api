@@ -16,6 +16,7 @@ export function visibleLicenseWorkbench(input: {
   options: LicenseCommandOptions;
   loadedOptions?: LicenseCommandOptions;
   workflow?: LicenseWorkflow;
+  hasConfiguredKey: boolean;
   launchId: string;
   practiceMode: boolean;
   practice?: LicensePractice;
@@ -48,6 +49,7 @@ export function visibleLicenseWorkbench(input: {
     configurationRevision: input.configurationRevision,
     stateRevision: workflow?.stateRevision ?? 0,
     contentRevision: status?.contentRevision ?? 0,
+    hasPaidCredential: workflow?.hasPaidCredential ?? input.hasConfiguredKey,
     readyForInspect: Boolean(options.source),
     source: options.source ?? null,
     destination: options.destination ?? null,

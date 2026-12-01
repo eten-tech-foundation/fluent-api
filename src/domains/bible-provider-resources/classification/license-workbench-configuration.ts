@@ -17,7 +17,7 @@ import type {
 import type { LicenseWorkflow } from './license-workflow';
 import type { LicenseWorkflowDependencies } from './license-workflow.types';
 
-import { licenseApiKey } from './license-api-key';
+import { workbenchApiKey } from './license-api-key';
 import {
   selectWorkbenchDatabase,
   visibleWorkbenchDatabase,
@@ -170,9 +170,6 @@ export class LicenseWorkbenchConfiguration {
         preserveExistingNonUnknowns: false,
       };
   }
-  protected get configuredApiKey() {
-    return this.injected?.apiKey ?? licenseApiKey();
-  }
   private databaseRole(role = legacyDatabaseRole(this.options)) {
     return role === 'destination'
       ? { connection: this.destinationConnection, tests: this.destinationTests }
@@ -181,9 +178,6 @@ export class LicenseWorkbenchConfiguration {
   get visible() {
     const legacy = this.databaseRole();
     return {
-      hasPaidCredential:
-        this.workflow?.hasPaidCredential ??
-        (!this.practiceMode && Boolean(this.configuredApiKey.trim())),
       sourceDraftPending: this.sourceDraftPending,
       ...this.reassessment.visible,
       selectedModelId: this.workflow?.selectedModelId ?? null,
@@ -217,6 +211,7 @@ export class LicenseWorkbenchConfiguration {
         options: this.options,
         loadedOptions: this.loadedOptions,
         workflow: this.workflow,
+        hasConfiguredKey: !this.practiceMode && Boolean(workbenchApiKey(this.injected)),
         launchId: this.launchId,
         practiceMode: this.practiceMode,
         practice: this.practice,
