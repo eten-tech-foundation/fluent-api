@@ -34,7 +34,12 @@ export function renderExactPreview(
       : next.state === 'previewed' && !unavailable);
   const viewToken = readable ? next.preview?.token : undefined;
   renderReportControls(next, unavailable, viewToken);
-  syncSaveChanges(viewToken, next.preview?.conflicts.length);
+  syncSaveChanges(
+    viewToken,
+    next.preview?.conflicts.length,
+    next.preview?.saved && sameSave && receipt.operationId,
+    !settingsBusy && ['saved', 'previewed'].includes(next.state)
+  );
   const technical = document.getElementById('preview-technical');
   technical.hidden = !next.preview || unavailable || !['saved', 'previewed'].includes(next.state);
   if (!technical.hidden)
@@ -289,9 +294,11 @@ export function createSavePreview({
     sync();
     try {
       const result = await request(path, 'POST', body);
+      const current = isPreview ? await request('setup') : result;
+      // The operation has settled. Render its status with the local lock released.
+      busy = false;
+      render(current);
       if (isPreview) {
-        const current = await request('setup');
-        render(current);
         if (
           edit === previewEdit &&
           result.preview &&
@@ -299,7 +306,7 @@ export function createSavePreview({
         )
           previewError =
             'The preview changed in another tab. Check the current destination and reviewer.';
-      } else render(result);
+      }
     } catch (error) {
       await recover(error.message, isPreview);
       if (isPreview && edit === previewEdit) previewError = `Preview failed: ${error.message}`;

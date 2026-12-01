@@ -253,16 +253,6 @@ export class LicenseWorkflow extends LicenseSourceReconciliation {
     return this.previewPromise;
   }
 
-  private planDestination(inspection: LicenseInspection, analysis: LicenseAnalysis) {
-    return this.destination.plan(
-      inspection,
-      analysis,
-      this.options,
-      this.dependencies,
-      this.database
-    );
-  }
-
   private async performPreview(
     inspection: LicenseInspection,
     analysis: LicenseAnalysis
