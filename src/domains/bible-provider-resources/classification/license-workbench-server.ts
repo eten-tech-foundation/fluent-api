@@ -54,6 +54,7 @@ const assets = new Map<string, readonly [string, string]>([
   ['/review-address.js', ['review-address.js', 'text/javascript; charset=utf-8']],
   ['/review-navigation.js', ['review-navigation.js', 'text/javascript; charset=utf-8']],
   ['/review-rerun.js', ['review-rerun.js', 'text/javascript; charset=utf-8']],
+  ['/save-change-diff.js', ['save-change-diff.js', 'text/javascript; charset=utf-8']],
   ['/save-changes.js', ['save-changes.js', 'text/javascript; charset=utf-8']],
   ['/save-settings.js', ['save-settings.js', 'text/javascript; charset=utf-8']],
   ['/save.js', ['save.js', 'text/javascript; charset=utf-8']],

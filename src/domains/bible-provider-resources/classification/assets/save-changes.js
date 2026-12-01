@@ -1,4 +1,5 @@
 import { node } from './review-evidence.js';
+import { recordView } from './save-change-diff.js';
 
 const dialog = document.getElementById('changes-drawer');
 const button = document.getElementById('view-changes');
@@ -15,28 +16,6 @@ let refreshing = false;
 export const refreshingChanges = () => refreshing;
 let snapshot;
 let generation = 0;
-
-function recordView(row) {
-  const details = node('details', '');
-  details.append(
-    node('summary', `${row.operation} · ${row.group} · ${row.key || '(empty notice)'}`)
-  );
-  details.addEventListener('toggle', () => {
-    if (!details.open || details.childElementCount > 1) return;
-    if (row.decision) details.append(node('p', row.decision));
-    for (const [side, title] of [
-      ['before', 'Before'],
-      ['after', 'After'],
-    ]) {
-      const position = row[`${side}Index`];
-      details.append(
-        node('h4', title + (position == null ? '' : ` · position ${position + 1}`)),
-        node('pre', row[side] === null ? 'Absent' : JSON.stringify(row[side], null, 2))
-      );
-    }
-  });
-  return details;
-}
 
 function destinationView(destination) {
   const section = node('section', '');
