@@ -22,11 +22,7 @@ export class LicenseWorkbenchSession extends LicenseWorkbenchConfiguration {
 
   currentChanges(token: string) {
     if (this.practiceMode) return undefined;
-    return this.reports.currentChanges(
-      this.workflow,
-      token,
-      this.visible.destinationDatabaseTarget
-    );
+    return this.reports.currentChanges(this.workflow, token, this.visible);
   }
   async compareAfterSave(token: string, operationId: string) {
     const workflow = this.workflow;

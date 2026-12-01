@@ -98,9 +98,9 @@ export function initSaveChanges(request, preview, sync, refreshSession) {
     }
   }
   async function currentChanges(expected) {
-    if (!comparison) return request(`changes/${expected}`);
-    const displayed = comparison;
-    await confirmReceipt(expected, receipt);
+    const operationId = receipt;
+    const displayed = comparison ?? (await request(`changes/${expected}`));
+    if (operationId) await confirmReceipt(expected, operationId);
     return displayed;
   }
   refreshButton.addEventListener('click', async () => {
@@ -109,6 +109,7 @@ export function initSaveChanges(request, preview, sync, refreshSession) {
     const expected = token;
     const operationId = receipt;
     const started = ++generation;
+    let recheck = false;
     refreshing = true;
     refreshStatus.textContent = 'Refreshing changes…';
     sync();
@@ -124,12 +125,13 @@ export function initSaveChanges(request, preview, sync, refreshSession) {
       if (generation === started) {
         // Retain the historical receipt and identify it explicitly after a failed comparison.
         comparison = undefined;
-        void refreshSession();
+        recheck = true;
         refreshStatus.textContent = `Could not refresh changes. ${error.message} View changes shows the last save.`;
       }
     } finally {
       refreshing = false;
       sync();
+      if (recheck) void refreshSession();
     }
   });
   button.addEventListener('click', async () => {

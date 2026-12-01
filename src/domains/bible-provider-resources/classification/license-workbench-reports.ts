@@ -48,6 +48,21 @@ function readablePreview(workflow: LicenseWorkflow | undefined, token: string) {
   return preview?.token === token ? preview : undefined;
 }
 
+type ChangesContext = Pick<
+  LicenseWorkbenchSession['visible'],
+  'configurationRevision' | 'saveOutcome' | 'destinationDatabaseTarget'
+>;
+
+function savedChangesOperation(setup: ChangesContext, token: string) {
+  const receipt = setup.saveOutcome;
+  if (
+    receipt?.state === 'succeeded' &&
+    receipt.configurationRevision === setup.configurationRevision &&
+    receipt.result?.previewToken === token
+  )
+    return receipt.operationId;
+}
+
 export class LicenseWorkbenchReports {
   private readonly plans = new Map<string, ReportPlan>();
   private readonly operations = new Map<
@@ -62,18 +77,9 @@ export class LicenseWorkbenchReports {
     workflow: LicenseWorkflow,
     token: string,
     operationId: string,
-    setup: Pick<
-      LicenseWorkbenchSession['visible'],
-      'configurationRevision' | 'saveOutcome' | 'destinationDatabaseTarget'
-    >
+    setup: ChangesContext
   ) {
-    const receipt = setup.saveOutcome;
-    if (
-      receipt?.state !== 'succeeded' ||
-      receipt.operationId !== operationId ||
-      receipt.configurationRevision !== setup.configurationRevision ||
-      receipt.result?.previewToken !== token
-    )
+    if (savedChangesOperation(setup, token) !== operationId)
       throw new Error('The completed Save changed. Check the current destination.');
     const preview = await workflow.compareAfterSave(token);
     if (preview.plan.conflicts.length)
@@ -81,10 +87,12 @@ export class LicenseWorkbenchReports {
     return licenseSaveChanges(preview, setup.destinationDatabaseTarget);
   }
 
-  currentChanges(workflow: LicenseWorkflow | undefined, token: string, databaseLabel: string) {
+  currentChanges(workflow: LicenseWorkflow | undefined, token: string, setup: ChangesContext) {
+    if (workflow?.savedPreview?.token === token && !savedChangesOperation(setup, token))
+      return undefined;
     const preview = readablePreview(workflow, token);
     if (!preview || preview.plan.conflicts.length) return undefined;
-    return licenseSaveChanges(preview, databaseLabel);
+    return licenseSaveChanges(preview, setup.destinationDatabaseTarget);
   }
 
   currentReport(

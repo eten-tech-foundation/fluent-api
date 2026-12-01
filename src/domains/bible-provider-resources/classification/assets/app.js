@@ -391,7 +391,6 @@ function updateDraftControls() {
 }
 
 databaseTest.addEventListener('click', async () => {
-  if (!setup || databaseTest.disabled) return;
   const focusError = captureFocus();
   focusError(await draftDatabase.start());
 });
@@ -456,6 +455,7 @@ async function recoverActionFailure(message, previewFailure = false) {
     }
     status.textContent = `${message} Session status unavailable; inspect actual targets and reload before retrying.`;
   }
+  status.dataset.state = 'error';
   if (previewFailure && stages.current === 'save' && setup && !setup.preview) {
     document.getElementById(
       setup.practice ? 'practice-preview-result' : 'preview-result'
