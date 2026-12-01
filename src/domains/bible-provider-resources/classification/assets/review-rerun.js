@@ -159,11 +159,8 @@ export function reassessmentStatus(request, estimate) {
   if (request.cancel) return 'Selection closed. The current decision was kept.';
   const ready =
     request.kind === 'model' ? 'AI estimate ready. Preparing it sent 0 model requests. ' : '';
-  if (estimate?.replacements.length) return ready + 'Confirm replacement of this human decision.';
+  if (estimate?.replacements.length) return `${ready}Confirm replacement of this human decision.`;
   if (estimate?.expectedUncachedRequests)
-    return (
-      ready +
-      `This notice needs ${estimate.expectedUncachedRequests} fresh model requests. ${estimate.cost.reason} Review the estimate before running paid classification.`
-    );
-  return ready + (ruleNonmatchMessage(estimate) || 'Free reassessment complete.');
+    return `${ready}This notice needs ${estimate.expectedUncachedRequests} fresh model requests. ${estimate.cost.reason} Review the estimate before running paid classification.`;
+  return `${ready}${ruleNonmatchMessage(estimate) || 'Free reassessment complete.'}`;
 }

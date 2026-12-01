@@ -1,3 +1,13 @@
+#ai-key {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  background: #991b1b;
+  color: white;
+  font-size: 1.125rem;
+  font-weight: 700;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
 .review-chip {
   display: inline-block;
   border-radius: 1em;

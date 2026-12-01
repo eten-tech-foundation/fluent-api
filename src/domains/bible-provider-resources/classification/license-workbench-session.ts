@@ -9,6 +9,7 @@ import type { VisibleOperation } from './license-workbench-operation.types';
 import type { inspectOperationSchema } from './license-workbench-schema';
 import type { LicenseReviewEdit } from './license-workflow.types';
 
+import { workbenchApiKey } from './license-api-key';
 import { createLicensePractice } from './license-practice';
 import { LicenseWorkbenchConfiguration } from './license-workbench-configuration';
 import { ownedWorkbenchDatabase } from './license-workbench-database';
@@ -148,7 +149,7 @@ export class LicenseWorkbenchSession extends LicenseWorkbenchConfiguration {
     }
     if (kind === 'inspect' && !reuseLoaded && !this.practiceMode) {
       candidate = new LicenseWorkflow(source.options, {
-        apiKey: this.configuredApiKey,
+        apiKey: workbenchApiKey(this.injected),
         database:
           this.injected?.database ??
           (async () => ownedWorkbenchDatabase(source.connection, 'source')),

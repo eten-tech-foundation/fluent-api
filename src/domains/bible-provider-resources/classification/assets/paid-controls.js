@@ -1,5 +1,5 @@
 export function createPaidControls(getSetup, sync, start, selectRerun) {
-  const banner = document.getElementById('missing-ai-key');
+  const banner = document.getElementById('ai-key');
   const paid = document.getElementById('paid');
   const humanLabel = document.getElementById('paid-human');
   const humanConsent = humanLabel.querySelector('input');
