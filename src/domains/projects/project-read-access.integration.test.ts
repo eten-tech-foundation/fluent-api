@@ -47,6 +47,9 @@ let anchorOnly: Person;
 // Org Manager of another organization, holding a row that names assignedProjectId under
 // that other organization's id.
 let otherOrgManager: Person;
+// Project Manager of otherProjectId and Project Translator on assignedProjectId: reads the
+// assigned project but may not change it.
+let otherProjectManager: Person;
 
 async function roleId(name: string): Promise<number> {
   const [row] = await database
@@ -118,6 +121,7 @@ describe('project read access with real grants', () => {
     orgManager = await insertPerson('org_manager');
     anchorOnly = await insertPerson('anchor_only');
     otherOrgManager = await insertPerson('other_org_manager');
+    otherProjectManager = await insertPerson('other_project_manager');
 
     const orgMemberRole = await roleId(ROLES.ORG_MEMBER);
     await database.insert(schema.user_roles).values([
@@ -147,6 +151,19 @@ describe('project read access with real grants', () => {
         orgId: otherOrg.id,
         projectId: assignedProjectId,
         roleId: await roleId(ROLES.PROJECT_MANAGER),
+      },
+      { userId: otherProjectManager.id, orgId: org.id, projectId: null, roleId: orgMemberRole },
+      {
+        userId: otherProjectManager.id,
+        orgId: org.id,
+        projectId: otherProjectId,
+        roleId: await roleId(ROLES.PROJECT_MANAGER),
+      },
+      {
+        userId: otherProjectManager.id,
+        orgId: org.id,
+        projectId: assignedProjectId,
+        roleId: await roleId(ROLES.PROJECT_TRANSLATOR),
       },
     ]);
   }, 60_000);
@@ -180,6 +197,30 @@ describe('project read access with real grants', () => {
     it("ignores a role row that names the project under another organization's id", async () => {
       signInAs(otherOrgManager);
       const res = await server.request(`/projects/${assignedProjectId}`);
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ message: 'Project not found' });
+    });
+  });
+
+  describe('PATCH /projects/{id}', () => {
+    function rename(projectId: number) {
+      return server.request(`/projects/${projectId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Renamed project' }),
+      });
+    }
+
+    it('answers 403 to a caller who can read the project but not change it', async () => {
+      signInAs(otherProjectManager);
+      const res = await rename(assignedProjectId);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ message: 'Forbidden' });
+    });
+
+    it('answers 404, as for a missing project, to a caller who cannot read it', async () => {
+      signInAs(otherOrgManager);
+      const res = await rename(assignedProjectId);
       expect(res.status).toBe(404);
       expect(await res.json()).toEqual({ message: 'Project not found' });
     });

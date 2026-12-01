@@ -460,9 +460,6 @@
     }
   },
   "src/domains/users/user-auth.middleware.test.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    },
     "ts/no-explicit-any": {
       "count": 1
     }

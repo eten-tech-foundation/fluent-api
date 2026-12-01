@@ -106,6 +106,10 @@ const upsertTranslatedVerseRoute = createRoute({
       createMessageObjectSchema('Forbidden'),
       'Access denied'
     ),
+    [HttpStatusCodes.NOT_FOUND]: jsonContent(
+      createMessageObjectSchema(HttpStatusPhrases.NOT_FOUND),
+      'Translated verse not found'
+    ),
     [HttpStatusCodes.UNPROCESSABLE_ENTITY]: jsonContent(
       z.object({
         success: z.boolean(),

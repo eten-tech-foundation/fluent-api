@@ -101,6 +101,11 @@ export function requireUserAccess(action: UserAction, paramName = 'id') {
     }
 
     if (!allowed) {
+      // FA-R4: a denied update or delete is a 403 for a caller who can view the user.
+      // Anyone else gets the same 404 as a missing user.
+      if (action !== USER_ACTIONS.VIEW && UserPolicy.view(policyUser, policyTarget)) {
+        return c.json({ message: 'Forbidden' }, HttpStatusCodes.FORBIDDEN);
+      }
       return c.json({ message: 'User not found' }, HttpStatusCodes.NOT_FOUND);
     }
 

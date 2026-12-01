@@ -459,7 +459,15 @@ export function requireChapterAssignmentAccess(action: ChapterAssignmentAction) 
     const allowed = ChapterAssignmentPolicy[action](policyUser, policyResource);
 
     if (!allowed) {
-      return c.json({ message: 'Forbidden' }, HttpStatusCodes.FORBIDDEN);
+      // 403 only when the caller can still read the record; otherwise the same 404 as a
+      // missing one (FA-R4).
+      if (
+        action !== 'read' &&
+        ChapterAssignmentPolicy.view(policyUser, policyResource, ctx.isProjectMember)
+      ) {
+        return c.json({ message: 'Forbidden' }, HttpStatusCodes.FORBIDDEN);
+      }
+      return c.json({ message: 'Chapter assignment not found' }, HttpStatusCodes.NOT_FOUND);
     }
 
     // Attach resource to context for handler use
@@ -472,7 +480,7 @@ export function requireChapterAssignmentAccess(action: ChapterAssignmentAction) 
 **Middleware Best Practices:**
 
 - Load resource context once — avoid N+1 queries in route handlers
-- Return **404 when the resource doesn't exist or the caller can't read it**, and **403 when the caller can read it but the action is denied** (or for an endpoint-level permission). A failed lookup returns the error's own status, never a blanket 404. See [403 or 404](docs/guides/code-standards.md#403-or-404); older middlewares that don't match yet are in [Follow-up PRs](docs/guides/code-standards.md#follow-up-prs)
+- Return **404 when the resource doesn't exist or the caller can't read it**, and **403 when the caller can read it but the action is denied** (or for an endpoint-level permission). A failed lookup returns the error's own status, never a blanket 404. See [403 or 404](docs/guides/code-standards.md#403-or-404)
 - Attach loaded resource to Hono context so handlers don't re-fetch
 - Keep policy evaluation logic minimal — delegate to policy functions
 
