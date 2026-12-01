@@ -12,6 +12,26 @@ import * as database from './license-workbench-database';
 import { LicenseWorkbenchSession } from './license-workbench-session';
 import { licenseFileIo } from './license-write';
 
+it('reports the server credential before loading a source and keeps practice offline', async () => {
+  const f = await makeCommandFixture();
+  try {
+    for (const [apiKey, available] of [
+      [' ', false],
+      [' fixture-key ', true],
+    ] as const) {
+      const deps = { ...f.dependencies, apiKey };
+      const ordinary = new LicenseWorkbenchSession(f.options, false, deps);
+      expect(ordinary.visible.hasPaidCredential).toBe(available);
+      expect(JSON.stringify(ordinary.visible)).not.toContain('fixture-key');
+      expect(new LicenseWorkbenchSession(f.options, true, deps).visible.hasPaidCredential).toBe(
+        false
+      );
+    }
+  } finally {
+    await f.cleanup();
+  }
+});
+
 it('prepares once per successful Load and commits only a ready source with current discard consent', async () => {
   const f = await makeCommandFixture(false);
   const row = f.artifact.classifications.find((item) => item.source === 'gemini')!;
