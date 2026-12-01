@@ -1,6 +1,7 @@
 import type { LicenseCommandOptions } from './license-command-options';
 import type { LicensePractice } from './license-practice';
 import type { WorkbenchDatabase } from './license-workbench-database';
+import type { VisibleOperation } from './license-workbench-operation.types';
 import type { LicenseWorkflow } from './license-workflow';
 
 import { visibleWorkbenchDatabase } from './license-workbench-database';
@@ -28,7 +29,7 @@ export function visibleLicenseWorkbench(input: {
   testingDatabase: boolean;
   activeOperationId?: string;
   latestOperation: unknown;
-  saveOutcome: unknown;
+  saveOutcome: VisibleOperation | null;
 }) {
   const { options, workflow } = input;
   const status = workflow?.status;
