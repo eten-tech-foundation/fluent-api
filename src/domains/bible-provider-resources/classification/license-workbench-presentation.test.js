@@ -219,10 +219,13 @@ it('merges another tab’s pristine settings without clearing the active source 
   form.elements.samples.value = '4';
   const next = { ...prior, configurationRevision: 2, destinationRevision: 2, output: 'two.json' };
   drafts.refresh(prior, next, false);
-  expect(database.invalidate.mock.calls).toEqual([['destination']]);
+  expect(database.invalidate.mock.calls).toEqual([['destination', false]]);
   expect(drafts.readDraft()).toMatchObject({ output: 'two.json', sampleCount: 4 });
   drafts.refresh(next, { ...next, sourceRevision: 2 }, false);
-  expect(database.invalidate.mock.calls).toEqual([['destination'], ['source']]);
+  expect(database.invalidate.mock.calls).toEqual([
+    ['destination', false],
+    ['source', false],
+  ]);
 });
 
 it.each([false, true])(
