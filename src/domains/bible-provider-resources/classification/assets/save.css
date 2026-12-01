@@ -52,3 +52,19 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.change-field {
+  border-inline-start: 2px solid #bbccd5;
+  margin-block: 1rem;
+  padding-inline-start: 0.75rem;
+}
+.change-field h4,
+.change-field dl,
+.change-field dd,
+.change-field pre {
+  margin: 0;
+}
+.change-field dt {
+  margin-block-start: 0.35rem;
+  font-weight: bold;
+}
