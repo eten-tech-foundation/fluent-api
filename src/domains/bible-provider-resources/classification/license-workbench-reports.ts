@@ -58,11 +58,27 @@ export class LicenseWorkbenchReports {
     }
   >();
 
-  async compareAfterSave(workflow: LicenseWorkflow, token: string, databaseLabel: string) {
+  async compareAfterSave(
+    workflow: LicenseWorkflow,
+    token: string,
+    operationId: string,
+    setup: Pick<
+      LicenseWorkbenchSession['visible'],
+      'configurationRevision' | 'saveOutcome' | 'destinationDatabaseTarget'
+    >
+  ) {
+    const receipt = setup.saveOutcome;
+    if (
+      receipt?.state !== 'succeeded' ||
+      receipt.operationId !== operationId ||
+      receipt.configurationRevision !== setup.configurationRevision ||
+      receipt.result?.previewToken !== token
+    )
+      throw new Error('The completed Save changed. Check the current destination.');
     const preview = await workflow.compareAfterSave(token);
     if (preview.plan.conflicts.length)
       return { conflicts: preview.plan.conflicts, previewToken: token };
-    return licenseSaveChanges(preview, databaseLabel);
+    return licenseSaveChanges(preview, setup.destinationDatabaseTarget);
   }
 
   currentChanges(workflow: LicenseWorkflow | undefined, token: string, databaseLabel: string) {
