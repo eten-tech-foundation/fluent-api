@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import type { Bible } from '@/domains/bibles/bibles.types';
+
 import * as biblesRepo from '@/domains/bibles/bibles.repository';
+import { getBibleRecordById } from '@/domains/bibles/bibles.service';
 import { getBookByCode } from '@/domains/books/books.service';
 import { dblClient } from '@/lib/services/dbl/dbl.client';
 import { dblAudioChapterSchema, dblBibleSchema } from '@/lib/services/dbl/dbl.types';
@@ -8,11 +11,13 @@ import { ok } from '@/lib/types';
 
 import { getChapterSourceAudio } from './source-audio.service';
 
+// bible-audio runs for real here and reads the bible from its own domain's repository.
 vi.mock('@/domains/bibles/bibles.repository', () => ({ getById: vi.fn() }));
-vi.mock('@/domains/books/books.repository', () => ({
-  getById: vi.fn().mockResolvedValue({ ok: true, data: { id: 43, code: 'JHN' } }),
+vi.mock('@/domains/bibles/bibles.service', () => ({ getBibleRecordById: vi.fn() }));
+vi.mock('@/domains/books/books.service', () => ({
+  getBookByCode: vi.fn(),
+  getBookById: vi.fn().mockResolvedValue({ ok: true, data: { id: 43, code: 'JHN' } }),
 }));
-vi.mock('@/domains/books/books.service', () => ({ getBookByCode: vi.fn() }));
 // Windowless DBL now probes Aquifer too; ordinary regression tests never call a provider.
 vi.mock('@/lib/services/aquifer/aquifer.client', () => ({
   getBibles: vi.fn().mockResolvedValue({ ok: true, data: [] }),
@@ -43,20 +48,20 @@ describe('dBL expiry presence', () => {
   });
 
   it('an empty DBL expiresAt is published as absent, not as expired in 1970 — fluent-mobile dock reads this field', async () => {
-    vi.mocked(biblesRepo.getById).mockResolvedValue(
-      ok({
-        id: 1,
-        name: 'BSB',
-        abbreviation: 'BSB',
-        languageId: 1,
-        provider: 'dbl',
-        externalId: 'text-bible',
-        audioResourceId: null,
-        hasAudio: false,
-        createdAt: null,
-        updatedAt: null,
-      })
-    );
+    const bible: Bible = {
+      id: 1,
+      name: 'BSB',
+      abbreviation: 'BSB',
+      languageId: 1,
+      provider: 'dbl',
+      externalId: 'text-bible',
+      audioResourceId: null,
+      hasAudio: false,
+      createdAt: null,
+      updatedAt: null,
+    };
+    vi.mocked(getBibleRecordById).mockResolvedValue(ok(bible));
+    vi.mocked(biblesRepo.getById).mockResolvedValue(ok(bible));
     vi.mocked(getBookByCode).mockResolvedValue(
       ok({ id: 43, code: 'JHN', eng_display_name: 'John', updatedAt: null })
     );

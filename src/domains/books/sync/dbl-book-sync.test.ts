@@ -19,8 +19,8 @@ vi.mock('../books.repository', () => ({
   updateAudioAvailability: vi.fn(),
 }));
 
-vi.mock('@/domains/bibles/bibles.repository', () => ({
-  getAll: mockGetAllBibles,
+vi.mock('@/domains/bibles/bibles.service', () => ({
+  getAllBibleRecords: mockGetAllBibles,
 }));
 
 function fakeClient(responses: Record<string, DblBook[]>): DblClient {

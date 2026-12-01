@@ -271,7 +271,7 @@ Responsibilities:
 
 - Calls `auth.api.getSession()` to validate the BetterAuth session (cookie or Bearer token).
 - Looks up the application user record via email.
-- Loads all grants by calling `findGrantsByUserId()` and sets them on the request context.
+- Loads all grants through the user-roles service (`getGrantsByUserId()`) and sets them on the request context.
 - Resolves and sets `activeOrgId` (see [activeOrgId](#activeorgid)).
 - Handles mobile session rolling: if `isMobile=true` and session has less than 30 days remaining, extends expiry by 60 days (throttled to once per 24h).
 

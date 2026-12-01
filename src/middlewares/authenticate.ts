@@ -7,7 +7,7 @@ import type { AppBindings } from '@/lib/types';
 
 import { db } from '@/db';
 import * as schema from '@/db/schema';
-import { findGrantsByUserId } from '@/domains/user-roles/user-roles.repository';
+import { getGrantsByUserId } from '@/domains/user-roles/user-roles.service';
 import { getUserByEmail } from '@/domains/users/users.service';
 import { auth } from '@/lib/auth';
 import { logger } from '@/lib/logger';
@@ -160,7 +160,7 @@ export async function authenticate(c: Context<AppBindings>, next: Next) {
 
       c.set('activeOrgId', activeOrgId);
 
-      const grantsResult = await findGrantsByUserId(userResult.data.id);
+      const grantsResult = await getGrantsByUserId(userResult.data.id);
       if (!grantsResult.ok) {
         logger.error('Database failure: unable to load grants for user', {
           userId: userResult.data.id,

@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { findUserIdsInOrg } from '@/domains/user-roles/user-roles.repository';
+import { getUserIdsInOrg } from '@/domains/user-roles/user-roles.service';
 import * as usersService from '@/domains/users/users.service';
 import { ErrorCode } from '@/lib/types';
 
 import * as repo from './org-users.repository';
 import { updateOrgUserRole } from './org-users.service';
 
-vi.mock('@/domains/user-roles/user-roles.repository', () => ({
-  findUserIdsInOrg: vi.fn(),
+vi.mock('@/domains/user-roles/user-roles.service', () => ({
+  getUserIdsInOrg: vi.fn(),
 }));
 
 vi.mock('@/domains/users/users.service', () => ({
@@ -54,11 +54,11 @@ describe('org-users service', () => {
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.error.code).toBe(ErrorCode.FORBIDDEN);
       expect(repo.updateOrgUserRole).not.toHaveBeenCalled();
-      expect(findUserIdsInOrg).not.toHaveBeenCalled();
+      expect(getUserIdsInOrg).not.toHaveBeenCalled();
     });
 
     it('rejects when the target user is not a member of the org', async () => {
-      vi.mocked(findUserIdsInOrg).mockResolvedValue(new Set());
+      vi.mocked(getUserIdsInOrg).mockResolvedValue(new Set());
 
       const result = await updateOrgUserRole(CALLER, ORG, TARGET, ROLE_ID);
 
@@ -68,7 +68,7 @@ describe('org-users service', () => {
     });
 
     it('delegates to the repository and returns the refreshed user', async () => {
-      vi.mocked(findUserIdsInOrg).mockResolvedValue(new Set([TARGET]));
+      vi.mocked(getUserIdsInOrg).mockResolvedValue(new Set([TARGET]));
       vi.mocked(repo.updateOrgUserRole).mockResolvedValue({ ok: true, data: undefined });
       vi.mocked(usersService.getUserById).mockResolvedValue({ ok: true, data: updatedUser });
 
@@ -80,7 +80,7 @@ describe('org-users service', () => {
     });
 
     it('propagates repository failures without fetching the user', async () => {
-      vi.mocked(findUserIdsInOrg).mockResolvedValue(new Set([TARGET]));
+      vi.mocked(getUserIdsInOrg).mockResolvedValue(new Set([TARGET]));
       vi.mocked(repo.updateOrgUserRole).mockResolvedValue({
         ok: false,
         error: { code: ErrorCode.INTERNAL_ERROR, message: 'boom' },
