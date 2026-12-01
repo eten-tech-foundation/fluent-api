@@ -35,6 +35,9 @@ interface Person {
   username: string;
 }
 
+// What requireUserAccess(CREATE) answers when canAssignRole refuses the role.
+const ASSIGN_DENIED = { message: 'Forbidden: Insufficient privileges to assign this role.' };
+
 let orgId: number;
 let ownProjectId: number;
 let otherOrgProjectId: number;
@@ -190,6 +193,62 @@ describe('inviting users onto a project', () => {
       expect(authUsers).toEqual([]);
     });
 
+    it('refuses an Org Member role pinned to a project and grants nothing', async () => {
+      const invitee = await insertPerson('pinned_member_invitee');
+
+      const res = await post('/users/invite', {
+        email: invitee.email,
+        username: invitee.username,
+        orgId,
+        projectId: ownProjectId,
+        roleName: ROLES.ORG_MEMBER,
+      });
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual(ASSIGN_DENIED);
+      expect(await grantsOf(invitee.id)).toEqual([]);
+    });
+
+    it('does not create an account for an Org Member role pinned to a project', async () => {
+      const res = await post('/users/invite', {
+        email: 'pinned-member-new@example.com',
+        username: 'pinned_member_new',
+        orgId,
+        projectId: ownProjectId,
+        roleName: ROLES.ORG_MEMBER,
+      });
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual(ASSIGN_DENIED);
+      const users = await database
+        .select({ id: schema.users.id })
+        .from(schema.users)
+        .where(eq(schema.users.email, 'pinned-member-new@example.com'));
+      expect(users).toEqual([]);
+      const authUsers = await database
+        .select({ id: schema.authUser.id })
+        .from(schema.authUser)
+        .where(eq(schema.authUser.email, 'pinned-member-new@example.com'));
+      expect(authUsers).toEqual([]);
+    });
+
+    it('still adds an existing user to the organization with only the Org Member anchor', async () => {
+      const invitee = await insertPerson('org_member_invitee');
+
+      const res = await post('/users/invite', {
+        email: invitee.email,
+        username: invitee.username,
+        orgId,
+        projectId: null,
+        roleName: ROLES.ORG_MEMBER,
+      });
+
+      expect(res.status).toBe(200);
+      expect(await grantsOf(invitee.id)).toEqual([
+        { orgId, projectId: null, role: ROLES.ORG_MEMBER },
+      ]);
+    });
+
     it('answers a project that does not exist the same way', async () => {
       const invitee = await insertPerson('missing_project_invitee');
 
@@ -224,6 +283,38 @@ describe('inviting users onto a project', () => {
         .from(schema.users)
         .where(eq(schema.users.email, 'created-directly@example.com'));
       expect(users).toEqual([]);
+    });
+
+    it('refuses an Org Member role pinned to a project and creates no user', async () => {
+      const res = await post('/users', {
+        email: 'pinned-member-direct@example.com',
+        username: 'pinned_member_direct',
+        orgId,
+        projectId: ownProjectId,
+        roleName: ROLES.ORG_MEMBER,
+      });
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual(ASSIGN_DENIED);
+      const users = await database
+        .select({ id: schema.users.id })
+        .from(schema.users)
+        .where(eq(schema.users.email, 'pinned-member-direct@example.com'));
+      expect(users).toEqual([]);
+    });
+
+    it('still creates an org-wide Org Member', async () => {
+      const res = await post('/users', {
+        email: 'org-member-direct@example.com',
+        username: 'org_member_direct',
+        orgId,
+        projectId: null,
+        roleName: ROLES.ORG_MEMBER,
+      });
+
+      expect(res.status).toBe(201);
+      const { id } = (await res.json()) as { id: number };
+      expect(await grantsOf(id)).toEqual([{ orgId, projectId: null, role: ROLES.ORG_MEMBER }]);
     });
   });
 });

@@ -44,6 +44,9 @@ let translator: Person;
 let orgManager: Person;
 // Only the zero-permission Org Member anchor.
 let anchorOnly: Person;
+// Project Translator on otherProjectId (so they hold project:view), the Org Member anchor, and
+// an Org Member row pinned to assignedProjectId: the only row they have on that project.
+let pinnedAnchor: Person;
 // Org Manager of another organization, holding a row that names assignedProjectId under
 // that other organization's id.
 let otherOrgManager: Person;
@@ -117,6 +120,7 @@ describe('project read access with real grants', () => {
     translator = await insertPerson('translator');
     orgManager = await insertPerson('org_manager');
     anchorOnly = await insertPerson('anchor_only');
+    pinnedAnchor = await insertPerson('pinned_anchor');
     otherOrgManager = await insertPerson('other_org_manager');
 
     const orgMemberRole = await roleId(ROLES.ORG_MEMBER);
@@ -136,6 +140,19 @@ describe('project read access with real grants', () => {
         roleId: await roleId(ROLES.ORG_MANAGER),
       },
       { userId: anchorOnly.id, orgId: org.id, projectId: null, roleId: orgMemberRole },
+      { userId: pinnedAnchor.id, orgId: org.id, projectId: null, roleId: orgMemberRole },
+      {
+        userId: pinnedAnchor.id,
+        orgId: org.id,
+        projectId: assignedProjectId,
+        roleId: orgMemberRole,
+      },
+      {
+        userId: pinnedAnchor.id,
+        orgId: org.id,
+        projectId: otherProjectId,
+        roleId: await roleId(ROLES.PROJECT_TRANSLATOR),
+      },
       {
         userId: otherOrgManager.id,
         orgId: otherOrg.id,
@@ -183,6 +200,13 @@ describe('project read access with real grants', () => {
       expect(res.status).toBe(404);
       expect(await res.json()).toEqual({ message: 'Project not found' });
     });
+
+    it('hides a project whose only row for the user is an Org Member pinned to it', async () => {
+      signInAs(pinnedAnchor);
+      const res = await server.request(`/projects/${assignedProjectId}`);
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ message: 'Project not found' });
+    });
   });
 
   describe('exporting USFM', () => {
@@ -200,6 +224,13 @@ describe('project read access with real grants', () => {
     it('hides a project the translator is not assigned to', async () => {
       signInAs(translator);
       const res = await server.request(`/project-units/${otherUnitId}/usfm/books`);
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ message: 'Project not found' });
+    });
+
+    it('hides the export books from someone whose only row on the project is a pinned Org Member', async () => {
+      signInAs(pinnedAnchor);
+      const res = await server.request(`/project-units/${assignedUnitId}/usfm/books`);
       expect(res.status).toBe(404);
       expect(await res.json()).toEqual({ message: 'Project not found' });
     });
