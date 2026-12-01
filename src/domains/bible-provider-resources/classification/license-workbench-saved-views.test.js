@@ -221,6 +221,7 @@ it('compares an externally replaced same-file target without rearming Save and r
       discardReviewedState: false,
     });
     expect(session.visible.preview.token).toBe(previewToken);
+    expect(session.currentChanges(previewToken)).toBeUndefined();
     await expect(session.compareAfterSave(previewToken, save.operationId)).rejects.toThrow(
       /completed Save changed/
     );
