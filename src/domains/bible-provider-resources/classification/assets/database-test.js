@@ -1,6 +1,7 @@
 import { changedConnection } from './settings-draft.js';
 
-export function createDraftDatabaseTest(form, request, confirm, updateControls, appliedStatus) {
+export function createDraftDatabaseTest(form, request, confirm, updateControls, getSetup) {
+  const button = document.getElementById('database-test');
   const databaseFields = document.getElementById('session-database-fields');
   const databasePasswordState = document.getElementById('database-password-state');
   const result = document.getElementById('database-test-result');
@@ -8,10 +9,16 @@ export function createDraftDatabaseTest(form, request, confirm, updateControls, 
   const messages = { source: '', destination: '' };
   const draftResults = { source: '', destination: '' };
   const activeRole = () => form.elements.databaseRole.value;
+  let queued;
+  let availability = 'blocked';
   const showResult = () => {
     const role = activeRole();
-    const applied = appliedStatus(role);
+    const setup = getSetup();
+    const connection = setup?.[`${role}DatabaseConnection`];
+    const applied =
+      connection && !changedConnection(connection, read()) && setup[`${role}DatabaseTest`];
     result.textContent =
+      (queued?.role === role && 'Waiting to test the destination connection…') ||
       messages[role] ||
       (applied === 'passed'
         ? 'Applied connection passed.'
@@ -64,14 +71,27 @@ export function createDraftDatabaseTest(form, request, confirm, updateControls, 
     };
   }
 
-  function invalidate(role = activeRole()) {
+  function cancelQueued() {
+    if (!queued) return;
+    queued.resolve();
+    queued = undefined;
+    showResult();
+  }
+
+  function invalidate(role = activeRole(), acceptedSaveSettings = false) {
+    // Our own settings acknowledgement normalizes the displayed values and retains
+    // the submitted password server-side. A different destination invalidates the click.
+    if (queued?.role === role && !acceptedSaveSettings) cancelQueued();
     generations[role]++;
     messages[role] = '';
     draftResults[role] = '';
     showResult();
   }
 
-  async function run(configurationRevision, role, applied) {
+  async function run(role) {
+    const setup = getSetup();
+    const configurationRevision = setup[`${role}Revision`];
+    const applied = setup[`${role}DatabaseConnection`];
     if (running) return;
     const databaseConnection = read();
     if (databaseConnection.mode === 'session') {
@@ -121,14 +141,59 @@ export function createDraftDatabaseTest(form, request, confirm, updateControls, 
     }
   }
 
+  function syncAction(state) {
+    availability = state;
+    if (queued && (state === 'blocked' || activeRole() !== queued.role)) cancelQueued();
+    button.disabled = state === 'blocked' || running || Boolean(queued);
+    if (queued && state === 'ready') {
+      // Finish the render (including role and revision changes) before dispatching.
+      const intent = queued;
+      queueMicrotask(() => {
+        if (intent !== queued || availability !== 'ready') return;
+        queued = undefined;
+        syncAction('ready');
+        showResult();
+        intent.resolve(run(intent.role));
+      });
+    }
+  }
+
+  function start() {
+    if (availability === 'blocked' || running || queued) return;
+    const role = activeRole();
+    if (availability === 'ready') return run(role);
+    return new Promise((resolve) => {
+      queued = { role, resolve };
+      button.disabled = true;
+      showResult();
+    });
+  }
+
   return {
+    syncAction,
+    start,
     syncFields,
     read,
     draftStatus: (role) => draftResults[role],
     invalidate,
-    run,
     get running() {
       return running;
     },
   };
+}
+
+export async function confirmDatabaseTest(request, revision, role, render, conflict, unavailable) {
+  const status = document.getElementById('status');
+  try {
+    const latest = await request('setup');
+    render(latest);
+    if (latest[`${role}Revision`] === revision) return true;
+    status.textContent =
+      conflict() ||
+      'Connection settings changed while testing. Review the current settings and test again.';
+  } catch {
+    status.textContent = 'Session status is unavailable. Reload to check the current connection.';
+    unavailable();
+  }
+  return false;
 }

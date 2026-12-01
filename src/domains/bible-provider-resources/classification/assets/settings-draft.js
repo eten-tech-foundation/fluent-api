@@ -191,6 +191,7 @@ export function roleConnectionDrafts(form, draftDatabase, getSetup, onChange) {
       const confirmation =
         stage === 'load' ? this.discardConfirmation() : { discardReviewedState: false };
       return {
+        stage,
         body: { ...body, configurationRevision: applied.configurationRevision, ...confirmation },
         fields,
         role: connection ? role : null,
@@ -266,7 +267,8 @@ export function roleConnectionDrafts(form, draftDatabase, getSetup, onChange) {
       }
       for (const role of ['source', 'destination']) {
         const revision = `${role}Revision`;
-        if (prior && prior[revision] !== next[revision]) draftDatabase.invalidate(role);
+        if (prior && prior[revision] !== next[revision])
+          draftDatabase.invalidate(role, role === 'destination' && accepted?.stage === 'save');
       }
       if (populate) {
         const priorDraft = draftDatabase.read();
@@ -300,8 +302,14 @@ export function roleConnectionDrafts(form, draftDatabase, getSetup, onChange) {
   };
 }
 
-export function stageSettingsActions(form, drafts, isBlocked, onRestore) {
-  const databaseTest = document.getElementById('database-test');
+export function stageSettingsActions(
+  form,
+  drafts,
+  isBlocked,
+  syncDatabaseTest,
+  pendingDestination,
+  onRestore
+) {
   const settingsChangeStatus = document.getElementById('settings-change-status');
   const reload = document.getElementById('reload-source-connection');
   reload.addEventListener('click', () => {
@@ -316,8 +324,18 @@ export function stageSettingsActions(form, drafts, isBlocked, onRestore) {
       !(drafts.pending('load') || next.sourceDraftPending) ||
       ['inspected', 'saved', 'error'].includes(next.state);
 
-    databaseTest.disabled =
-      blocked || drafts.conflicted(drafts.role) || next.practice || next.state === 'uncertain';
+    const destination =
+      stage === 'save' && ['database', 'both'].includes(form.elements.destination.value);
+    const canWait = destination && !isBlocked(next, true);
+    const unavailable =
+      next.practice ||
+      next.state === 'uncertain' ||
+      drafts.conflicted(drafts.role) ||
+      (stage !== 'load' && !destination) ||
+      (blocked && !canWait);
+    syncDatabaseTest(
+      unavailable ? 'blocked' : canWait && (blocked || pendingDestination()) ? 'waiting' : 'ready'
+    );
     const role = stage === 'load' ? 'source' : stage === 'save' ? 'destination' : null;
     const conflicted =
       role && ['database', 'both'].includes(form.elements[role].value) && drafts.conflicted(role);

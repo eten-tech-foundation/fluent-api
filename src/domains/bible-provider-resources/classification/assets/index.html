@@ -355,6 +355,16 @@
             <span id="save-readiness" role="status"></span>
             <button id="retry-preview" type="button" hidden>Prepare preview again</button>
             <button id="view-changes" type="button" disabled>View changes</button>
+            <button
+              id="refresh-changes"
+              type="button"
+              title="Refresh changes"
+              aria-label="Refresh changes"
+              disabled
+            >
+              ↻
+            </button>
+            <span id="refresh-changes-status" role="status"></span>
           </div>
         </section>
         <p data-stage="save" id="save-result" role="status" hidden></p>
@@ -487,7 +497,7 @@
     </dialog>
     <dialog id="changes-drawer" aria-labelledby="changes-heading">
       <header>
-        <h2 id="changes-heading">Destination changes</h2>
+        <h2 id="changes-heading">Preview changes</h2>
         <button id="changes-close" type="button" autofocus>Close</button>
       </header>
       <p id="changes-status" role="status"></p>

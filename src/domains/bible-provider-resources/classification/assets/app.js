@@ -7,7 +7,7 @@ import {
   watchSession,
   workflowStatus,
 } from './analysis-progress.js';
-import { createDraftDatabaseTest } from './database-test.js';
+import { confirmDatabaseTest, createDraftDatabaseTest } from './database-test.js';
 import { createEstimateRefresh, olderSetup } from './estimate-refresh.js';
 import { createStageNavigation, renderSetupContext, trackActionFocus } from './guide.js';
 import { createPaidControls } from './paid-controls.js';
@@ -27,7 +27,7 @@ import {
   setReviewBusy,
   updateReview,
 } from './review.js';
-import { initSaveChanges } from './save-changes.js';
+import { initSaveChanges, refreshingChanges } from './save-changes.js';
 import { createSaveSettings } from './save-settings.js';
 import {
   initSave,
@@ -74,21 +74,19 @@ const draftDatabase = createDraftDatabaseTest(
   request,
   confirmTestRevision,
   updateDraftControls,
-  (role) => setup?.[`${role}DatabaseTest`]
+  getSetup
 );
 
 const analysisProgress = createAnalysisProgress(getSetup, render, () => sessionUnconfirmed);
 function mayObserve() {
   return (
     setup &&
-    !estimateRefresh.running &&
-    !saveSettings.running &&
+    !settingsRequestActive(null) &&
     !savePreview.busy &&
     !practiceBusy &&
     !sessionUnconfirmed &&
     !saveStatusUnconfirmed() &&
-    !analysisProgress.starting &&
-    !draftDatabase.running
+    !analysisProgress.starting
   );
 }
 const drafts = roleConnectionDrafts(form, draftDatabase, getSetup, checkPendingSettings);
@@ -97,13 +95,23 @@ const loadChanges = () => pending('load');
 const evidenceChanges = () => pending('ai');
 const saveChanges = () => pending('save');
 
-function settingsRequestActive(next = setup, estimateBusy = estimateRefresh.running) {
-  return estimateBusy || saveSettings.running || draftDatabase.running || next?.testingDatabase;
+function settingsRequestActive(
+  next = setup,
+  estimateBusy = estimateRefresh.running,
+  comparing = refreshingChanges()
+) {
+  return (
+    estimateBusy ||
+    comparing ||
+    saveSettings.running ||
+    draftDatabase.running ||
+    next?.testingDatabase
+  );
 }
 
-function workbenchBusy(next) {
+function workbenchBusy(next, waitForPreview = false) {
   return (
-    savePreview.busy ||
+    (savePreview.busy && !(waitForPreview && savePreview.pending)) ||
     saveSubmitting() ||
     practiceBusy ||
     Boolean(analysisProgress.starting) ||
@@ -119,7 +127,14 @@ function workbenchBusy(next) {
 const syncRoleActions = stageSettingsActions(
   form,
   drafts,
-  (next) => workbenchBusy(next) || settingsRequestActive(next),
+  (next, waitForPreparation) =>
+    workbenchBusy(next, waitForPreparation) ||
+    estimateRefresh.running ||
+    draftDatabase.running ||
+    next.testingDatabase ||
+    (!waitForPreparation && (saveSettings.running || refreshingChanges())),
+  draftDatabase.syncAction,
+  () => saveChanges() && !saveSettings.message() && !hasUnsavedReviewDraft(),
   () => {
     draftDatabase.syncFields(appliedConnection());
     checkPendingSettings();
@@ -204,7 +219,7 @@ const previewFlags = () => ({
     savePreview.blocked ||
     saveSubmitting() ||
     analysisProgress.starting ||
-    settingsRequestActive(setup, estimateRefresh.changingSettingsOrSelection),
+    settingsRequestActive(setup, estimateRefresh.changingSettingsOrSelection, false),
 });
 savePreview = createSavePreview({
   getSetup,
@@ -221,10 +236,7 @@ savePreview = createSavePreview({
   estimating: () => estimateRefresh.running,
   recover: recoverActionFailure,
 });
-initSaveChanges(request, (message) => {
-  savePreview.invalidate(message);
-  void observer.refresh();
-});
+initSaveChanges(request, savePreview, syncSessionControls, observer.refresh);
 function visitStage(stage) {
   saveSettings.schedule();
   savePreview.schedule(true);
@@ -337,7 +349,7 @@ form.addEventListener('input', (event) => {
     estimateRefresh.change(event.target.name);
   }
   draftDatabase.syncFields(appliedConnection());
-  if (databaseSettings.contains(event.target)) {
+  if (databaseSettings.contains(event.target) || event.target === form.elements.destination) {
     draftDatabase.invalidate();
     renderGuide(setup);
   }
@@ -359,36 +371,29 @@ form.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (stages.current === 'load') return start('inspect');
 });
-async function confirmTestRevision(revision, role) {
-  try {
-    const latest = await request('setup');
-    render(latest);
-    if (latest[`${role}Revision`] === revision) return true;
-    status.textContent =
-      drafts.conflict ||
-      'Connection settings changed while testing. Review the current settings and test again.';
-    return false;
-  } catch {
-    status.textContent = 'Session status is unavailable. Reload to check the current connection.';
-  }
-  sessionUnconfirmed = true;
-  return false;
+function confirmTestRevision(revision, role) {
+  return confirmDatabaseTest(
+    request,
+    revision,
+    role,
+    render,
+    () => drafts.conflict,
+    () => {
+      sessionUnconfirmed = true;
+    }
+  );
 }
 
 function updateDraftControls() {
-  renderGuide(setup);
-  syncSettingsActions(setup);
-  syncReviewAvailability(setup);
+  syncSessionControls();
   if (setup.testingDatabase && !draftDatabase.running && !sessionUnconfirmed)
     window.setTimeout(refresh, 800);
 }
 
 databaseTest.addEventListener('click', async () => {
-  if (!setup || databaseTest.disabled || settingsRequestActive()) return;
+  if (!setup || databaseTest.disabled) return;
   const focusError = captureFocus();
-  focusError(
-    await draftDatabase.run(setup[`${drafts.role}Revision`], drafts.role, appliedConnection())
-  );
+  focusError(await draftDatabase.start());
 });
 async function start(kind, paidBody) {
   if (hasUnsavedReviewDraft() || (kind === 'inspect' ? inspect.disabled : paid.disabled)) return;

@@ -86,6 +86,38 @@ export abstract class LicenseSourceReconciliation extends LicenseWorkflowPrepara
     return this.sourceDrift;
   }
 
+  protected planDestination(inspection: LicenseInspection, analysis: LicenseAnalysis) {
+    return this.destination.plan(
+      inspection,
+      analysis,
+      this.options,
+      this.dependencies,
+      this.database
+    );
+  }
+
+  async compareAfterSave(token: string) {
+    const preview = this.savedPreview;
+    if (
+      this.busyDone ||
+      this.closing ||
+      this.state !== 'saved' ||
+      !preview ||
+      preview.token !== token ||
+      !this.inspection ||
+      !this.analysis
+    )
+      throw new Error('The completed Save changed. Check the current destination.');
+    this.beginBusy();
+    try {
+      // Use the post-Save working baseline. Preserve the receipt's frozen plan and reports.
+      const plan = await this.planDestination(this.inspection, this.analysis);
+      return { token, plan, reviewer: '', reviewedAt: undefined };
+    } finally {
+      this.endBusy();
+    }
+  }
+
   async reconcileSource(resolution?: {
     token: string;
     choices: Record<string, 'working' | 'source' | 'source-with-mark'>;
