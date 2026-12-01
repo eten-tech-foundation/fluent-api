@@ -56,6 +56,7 @@ it('keeps the completed report and expanded changes through an estimate and clos
     ]) {
       renderExactPreview(saved, {});
       expect(report.hidden).toBe(false);
+      expect(element('changes-heading').textContent).toBe('Changes from last save');
       expect(element('view-changes').disabled).toBe(false);
       expect(exportButton.disabled).toBe(false);
       report.open = drawer.open = true;
@@ -78,6 +79,8 @@ it('keeps the completed report and expanded changes through an estimate and clos
       expect(drawer.open).toBe(false);
       expect(records.replaceChildren).toHaveBeenCalledOnce();
     }
+    renderExactPreview({ ...saved, preview: undefined, state: 'reviewing' }, {});
+    expect(element('changes-heading').textContent).toBe('Preview changes');
   } finally {
     vi.unstubAllGlobals();
   }
@@ -113,6 +116,17 @@ it('serves the signed saved preview while a quote runs and still fences writes a
     const changes = session.currentChanges(previewToken);
     const report = session.currentReport(previewToken, 'markdown');
     expect(report).toContain('#');
+    await expect(session.compareAfterSave(previewToken, 'another-save')).rejects.toThrow();
+    await expect(session.compareAfterSave('another-preview', save.operationId)).rejects.toThrow();
+    const comparison = await session.compareAfterSave(previewToken, save.operationId);
+    expect(
+      comparison.destinations
+        .flatMap((target) => target.records)
+        .every((row) => row.operation === 'Unchanged')
+    ).toBe(true);
+    expect(session.currentChanges(previewToken)).toEqual(changes);
+    expect(session.currentReport(previewToken, 'markdown')).toBe(report);
+    expect(session.visible.saveOutcome).toEqual(receipt);
     const bytes = await readFile(fixture.output);
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(
       changes.destinations[0].wholeFileHash

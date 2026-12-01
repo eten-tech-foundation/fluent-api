@@ -2,10 +2,17 @@ import { node } from './review-evidence.js';
 
 const dialog = document.getElementById('changes-drawer');
 const button = document.getElementById('view-changes');
+const refreshButton = document.getElementById('refresh-changes');
+const refreshStatus = document.getElementById('refresh-changes-status');
+const heading = document.getElementById('changes-heading');
 const download = document.getElementById('changes-download');
 const status = document.getElementById('changes-status');
 const records = document.getElementById('changes-records');
 let token;
+let receipt;
+let comparison;
+let refreshing = false;
+export const refreshingChanges = () => refreshing;
 let snapshot;
 let generation = 0;
 
@@ -44,6 +51,16 @@ function destinationView(destination) {
   const changed = destination.records.filter(
     (row) => !['Preserve', 'Unchanged'].includes(row.operation)
   );
+  if (destination.kind === 'Database') {
+    const counts = { Insert: 0, Update: 0, Preserve: 0, Unchanged: 0 };
+    for (const row of destination.records) counts[row.operation]++;
+    section.append(
+      node(
+        'p',
+        `${counts.Insert} inserted, ${counts.Update} updated, ${counts.Preserve} preserved, ${counts.Unchanged} unchanged.`
+      )
+    );
+  }
   section.append(node('p', `${changed.length} changed records.`), ...changed.map(recordView));
   const retained = destination.records.filter((row) =>
     ['Preserve', 'Unchanged'].includes(row.operation)
@@ -60,23 +77,73 @@ function destinationView(destination) {
   return section;
 }
 
-export function syncSaveChanges(viewToken, conflicts) {
+export function syncSaveChanges(viewToken, conflicts, operationId, mayRefresh) {
   const key = conflicts ? undefined : viewToken;
-  if (token !== key) {
+  if (token !== key || receipt !== operationId) {
     generation++;
+    comparison = undefined;
     snapshot = undefined;
+    refreshStatus.textContent = '';
     download.disabled = true;
     records.replaceChildren();
     if (dialog.open) dialog.close();
   }
   token = key;
-  button.disabled = !key;
+  receipt = operationId;
+  heading.textContent = receipt && !comparison ? 'Changes from last save' : 'Preview changes';
+  button.disabled = !key || refreshing || Boolean(comparison?.conflicts);
+  refreshButton.disabled = !viewToken || !mayRefresh || refreshing;
 }
 
-export function initSaveChanges(request, stale) {
+export function initSaveChanges(request, preview, sync, refreshSession) {
+  function stale(message) {
+    preview.invalidate(message);
+    void refreshSession();
+  }
   document.getElementById('changes-close').addEventListener('click', () => dialog.close());
+  async function currentChanges(expected) {
+    if (!comparison) return request(`changes/${expected}`);
+    const current = await request('setup');
+    if (
+      !current.preview?.saved ||
+      current.preview.token !== expected ||
+      current.saveOutcome?.operationId !== receipt ||
+      current.saveOutcome?.state !== 'succeeded'
+    ) {
+      throw Object.assign(new Error('The Save preview changed. Check the current destination.'), {
+        status: 409,
+      });
+    }
+    return comparison;
+  }
+  refreshButton.addEventListener('click', async () => {
+    if (refreshButton.disabled) return;
+    if (!receipt) return preview.schedule(true);
+    const expected = token;
+    const started = ++generation;
+    refreshing = true;
+    refreshStatus.textContent = 'Refreshing changes…';
+    sync();
+    try {
+      const result = await request(`changes/${expected}/refresh`, 'POST', { operationId: receipt });
+      if (generation !== started || result.previewToken !== expected) return;
+      comparison = result;
+      refreshStatus.textContent = result.conflicts?.length
+        ? `Destination conflicts: ${result.conflicts.join('; ')}`
+        : 'Changes refreshed. View changes to inspect the current comparison.';
+    } catch (error) {
+      if (generation === started) {
+        // Retain the historical receipt and identify it explicitly after a failed comparison.
+        comparison = undefined;
+        refreshStatus.textContent = `Could not refresh changes. ${error.message} View changes shows the last save.`;
+      }
+    } finally {
+      refreshing = false;
+      sync();
+    }
+  });
   button.addEventListener('click', async () => {
-    if (!token) return;
+    if (button.disabled || !token) return;
     const started = ++generation;
     const expected = token;
     download.disabled = true;
@@ -84,12 +151,12 @@ export function initSaveChanges(request, stale) {
     records.replaceChildren();
     dialog.showModal();
     try {
-      const response = await request(`changes/${expected}`);
+      const response = await currentChanges(expected);
       if (started !== generation || response.previewToken !== token || !dialog.open) return;
       snapshot = response;
       records.replaceChildren(...response.destinations.map(destinationView));
       status.textContent = response.reviewer
-        ? `Pending decisions reviewed by ${response.reviewer}.`
+        ? `${receipt ? 'Saved' : 'Pending'} decisions reviewed by ${response.reviewer}.`
         : '';
       download.disabled = false;
     } catch (error) {
@@ -105,7 +172,7 @@ export function initSaveChanges(request, stale) {
     const expected = token;
     download.disabled = true;
     try {
-      const current = await request(`changes/${expected}`);
+      const current = await currentChanges(expected);
       if (generation !== started || current.previewToken !== token || !dialog.open) return;
       const url = URL.createObjectURL(
         new Blob([`${JSON.stringify(current, null, 2)}\n`], { type: 'application/json' })

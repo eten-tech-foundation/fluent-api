@@ -15,6 +15,7 @@ import { renderLicenseMarkdown } from '../license-report-markdown';
 import { inspectLicenseFile } from './license-file-identity';
 import { inspectReportDirectory, requireReportDirectory } from './license-report-directory';
 import { licenseSaveChanges } from './license-save-changes';
+import { licenseWorkbenchBrowserError } from './license-workbench-error';
 import { reportTargetChanged, reportTargetIdentity } from './license-workflow-report-export';
 import { licenseFileIo } from './license-write';
 
@@ -56,6 +57,13 @@ export class LicenseWorkbenchReports {
       result: Promise<LicenseReportExportResult & { parent: string }>;
     }
   >();
+
+  async compareAfterSave(workflow: LicenseWorkflow, token: string, databaseLabel: string) {
+    const preview = await workflow.compareAfterSave(token);
+    if (preview.plan.conflicts.length)
+      return { conflicts: preview.plan.conflicts, previewToken: token };
+    return licenseSaveChanges(preview, databaseLabel);
+  }
 
   currentChanges(workflow: LicenseWorkflow | undefined, token: string, databaseLabel: string) {
     const preview = readablePreview(workflow, token);
@@ -193,6 +201,18 @@ export function registerReportViews(
   session: LicenseWorkbenchSession,
   authorized: (value: string) => boolean
 ) {
+  app.post('/api/changes/:token/refresh', async (c) => {
+    const parsed = z
+      .object({ operationId: z.string().uuid() })
+      .strict()
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.text('The completed Save operation is required.', 400);
+    try {
+      return c.json(await session.compareAfterSave(c.req.param('token'), parsed.data.operationId));
+    } catch (error) {
+      return c.text(licenseWorkbenchBrowserError(error), 409);
+    }
+  });
   app.get('/api/changes/:token', (c) => {
     const changes = session.currentChanges(c.req.param('token'));
     return changes

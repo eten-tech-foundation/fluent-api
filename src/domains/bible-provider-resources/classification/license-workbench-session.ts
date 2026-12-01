@@ -28,6 +28,15 @@ export class LicenseWorkbenchSession extends LicenseWorkbenchConfiguration {
       this.visible.destinationDatabaseTarget
     );
   }
+  async compareAfterSave(token: string, operationId: string) {
+    const workflow = this.workflow;
+    if (!workflow || this.practiceMode || this.activeOperationId)
+      throw new Error('Comparison unavailable');
+    if (this.latestSaveOperationId !== operationId) throw new Error('The completed Save changed.');
+    return this.reserve(() =>
+      this.reports.compareAfterSave(workflow, token, this.visible.destinationDatabaseTarget)
+    );
+  }
   currentReport(token: string, format: 'html' | 'markdown') {
     return this.reports.currentReport(this.workflow, this.practiceMode, token, format);
   }
