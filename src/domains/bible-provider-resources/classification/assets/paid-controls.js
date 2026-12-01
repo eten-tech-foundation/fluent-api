@@ -1,4 +1,5 @@
 export function createPaidControls(getSetup, sync, start, selectRerun) {
+  const banner = document.getElementById('missing-ai-key');
   const paid = document.getElementById('paid');
   const humanLabel = document.getElementById('paid-human');
   const humanConsent = humanLabel.querySelector('input');
@@ -52,6 +53,7 @@ export function createPaidControls(getSetup, sync, start, selectRerun) {
       paidReceipt = undefined;
     },
     update(next, available, refreshing) {
+      banner.hidden = next.practice || next.hasPaidCredential !== false;
       const estimate = next.paidEstimate;
       if (paid.dataset.estimate !== estimate?.fingerprint) {
         paid.dataset.estimate = estimate?.fingerprint ?? '';
@@ -92,15 +94,16 @@ export function createPaidControls(getSetup, sync, start, selectRerun) {
               ? completed
                 ? 'The selected reassessment is complete.'
                 : 'No model requests are needed.'
-              : !next.hasPaidCredential
-                ? 'A model credential is required.'
-                : !available
-                  ? 'Wait for the current operation to finish.'
-                  : humans.length && !humanConsent.checked
-                    ? 'Confirm replacement of the selected human review.'
-                    : '');
-      reason.textContent = message;
-      paid.disabled = Boolean(message);
+              : !available
+                ? 'Wait for the current operation to finish.'
+                : humans.length && !humanConsent.checked
+                  ? 'Confirm replacement of the selected human review.'
+                  : '');
+      const keyAction = banner.hidden
+        ? ''
+        : 'Set GOOGLE_AI_API_KEY in the server environment and restart the reviewer to enable paid classification.';
+      reason.textContent = [message, keyAction].filter(Boolean).join(' ');
+      paid.disabled = Boolean(message) || !next.hasPaidCredential;
     },
   };
 }

@@ -48,7 +48,6 @@ export function visibleLicenseWorkbench(input: {
     configurationRevision: input.configurationRevision,
     stateRevision: workflow?.stateRevision ?? 0,
     contentRevision: status?.contentRevision ?? 0,
-    hasPaidCredential: workflow?.hasPaidCredential ?? false,
     readyForInspect: Boolean(options.source),
     source: options.source ?? null,
     destination: options.destination ?? null,

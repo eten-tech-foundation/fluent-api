@@ -474,3 +474,13 @@ it('reports the rule nonmatch in both the immediate acknowledgement and the curr
     )
   ).toContain(message);
 });
+
+it('acknowledges model estimates without implying that any model requests have run', () => {
+  const selection = { kind: 'model' };
+  const counts = { replacements: [], cost: { reason: 'Pricing unavailable.' } };
+  for (const expectedUncachedRequests of [0, 2]) {
+    expect(reassessmentStatus(selection, { ...counts, expectedUncachedRequests })).toContain(
+      'AI estimate ready. Preparing it sent 0 model requests.'
+    );
+  }
+});
