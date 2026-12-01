@@ -177,9 +177,7 @@ export function inspectionSummary(next, dirtySettings) {
     return `${inventory} ${revision} 0 outstanding model requests. ${outcome}`;
   }
   const credential =
-    next.hasPaidCredential === false
-      ? ' A model credential is required to run paid classification.'
-      : '';
+    next.hasPaidCredential === false ? ' Paid classification requires GOOGLE_AI_API_KEY.' : '';
   const ruleResult = nonmatch ? ` ${nonmatch}` : '';
   const protectedRows =
     estimate.outstanding?.some((row) => row.human) || estimate.replacements.length;

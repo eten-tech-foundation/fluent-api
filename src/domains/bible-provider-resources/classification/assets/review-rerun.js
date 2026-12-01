@@ -56,9 +56,10 @@ export function reviewRerunActions(item, { selectRerun, isBusy, openEstimate, ge
       if (isBusy()) return;
       button.dataset.running = 'true';
       button.disabled = true;
+      if (kind === 'model') button.textContent = 'Preparing AI estimate…';
       outcome.textContent =
         kind === 'model'
-          ? 'Preparing the estimate for this notice…'
+          ? 'Preparing the AI estimate for this notice…'
           : 'Checking this notice against the rules…';
       try {
         request ??= {
@@ -90,6 +91,7 @@ export function reviewRerunActions(item, { selectRerun, isBusy, openEstimate, ge
         if (error.requestRejected) request = undefined;
         outcome.textContent = error.message;
       } finally {
+        button.textContent = label;
         delete button.dataset.running;
         button.disabled = isBusy();
       }
@@ -155,8 +157,13 @@ export function syncRerunOutcome(detail, id, setup) {
 
 export function reassessmentStatus(request, estimate) {
   if (request.cancel) return 'Selection closed. The current decision was kept.';
-  if (estimate?.replacements.length) return 'Confirm replacement of this human decision.';
+  const ready =
+    request.kind === 'model' ? 'AI estimate ready. Preparing it sent 0 model requests. ' : '';
+  if (estimate?.replacements.length) return ready + 'Confirm replacement of this human decision.';
   if (estimate?.expectedUncachedRequests)
-    return `This notice needs ${estimate.expectedUncachedRequests} fresh model requests. ${estimate.cost.reason} Review the estimate before running paid classification.`;
-  return ruleNonmatchMessage(estimate) || 'Free reassessment complete.';
+    return (
+      ready +
+      `This notice needs ${estimate.expectedUncachedRequests} fresh model requests. ${estimate.cost.reason} Review the estimate before running paid classification.`
+    );
+  return ready + (ruleNonmatchMessage(estimate) || 'Free reassessment complete.');
 }
