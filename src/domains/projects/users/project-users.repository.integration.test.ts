@@ -39,6 +39,8 @@ let unpinnedUserId: number;
 let elsewhereUserId: number;
 // User whose only row is the zero-permission Org Member anchor in orgId
 let anchorOnlyUserId: number;
+// User with the Org Member anchor plus an Org Member row pinned to projectId
+let pinnedAnchorUserId: number;
 // User with a row that names projectId but was recorded under another organization
 let otherOrgRowUserId: number;
 let otherOrgId: number;
@@ -205,8 +207,16 @@ describe('project-users repository (PGlite integration)', () => {
       .returning();
     otherOrgRowUserId = otherOrgRow.id;
 
+    const [pinnedAnchor] = await database
+      .insert(schema.users)
+      .values({ username: 'pinned_anchor_user', email: 'pinned-anchor@example.com' })
+      .returning();
+    pinnedAnchorUserId = pinnedAnchor.id;
+
     await database.insert(schema.user_roles).values([
       { userId: anchorOnlyUserId, orgId, projectId: null, roleId: memberRole.id },
+      { userId: pinnedAnchorUserId, orgId, projectId: null, roleId: memberRole.id },
+      { userId: pinnedAnchorUserId, orgId, projectId, roleId: memberRole.id },
       // Names projectId, but under otherOrgId instead of the project's own organization.
       { userId: otherOrgRowUserId, orgId: otherOrgId, projectId, roleId: pmRoleId },
       { userId: otherOrgRowUserId, orgId: otherOrgId, projectId: null, roleId: memberRole.id },
@@ -269,6 +279,10 @@ describe('project-users repository (PGlite integration)', () => {
 
     it('does not count the Org Member anchor on its own', async () => {
       expect(await repo.resolveIsProjectMember(projectId, anchorOnlyUserId)).toBe(false);
+    });
+
+    it('does not count an Org Member row pinned to the project', async () => {
+      expect(await repo.resolveIsProjectMember(projectId, pinnedAnchorUserId)).toBe(false);
     });
 
     it('does not count a role pinned to another project of the same organization', async () => {
