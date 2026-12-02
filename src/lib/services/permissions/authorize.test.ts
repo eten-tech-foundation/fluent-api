@@ -214,6 +214,30 @@ describe('canAssignRole', () => {
     expect(canAssignRole(orgManager, ROLES.ORG_MEMBER, ORG, null)).toBe(true);
   });
 
+  it('denies Org Member with a projectId to every caller, since the anchor is org-wide', () => {
+    const orgManager = {
+      id: 5,
+      grants: [
+        grant(ORG, null, [
+          PERMISSIONS.USER_CREATE,
+          PERMISSIONS.ROLE_ASSIGN_PROJECT,
+          PERMISSIONS.ROLE_ASSIGN_ORG_MANAGER,
+        ]),
+      ],
+    };
+    expect(canAssignRole(orgManager, ROLES.ORG_MEMBER, ORG, PROJ)).toBe(false);
+    expect(canAssignRole(orgPM, ROLES.ORG_MEMBER, ORG, PROJ)).toBe(false);
+    expect(canAssignRole(superAdmin, ROLES.ORG_MEMBER, ORG, PROJ)).toBe(false);
+  });
+
+  it('a project-pinned assign grant cannot pin Org Member to its own project', () => {
+    const projectPM = {
+      id: 4,
+      grants: [grant(ORG, PROJ, [PERMISSIONS.USER_CREATE, PERMISSIONS.ROLE_ASSIGN_PROJECT])],
+    };
+    expect(canAssignRole(projectPM, ROLES.ORG_MEMBER, ORG, PROJ)).toBe(false);
+  });
+
   it('org PM with ROLE_ASSIGN_PROJECT can assign Project Manager', () => {
     expect(canAssignRole(orgPM, ROLES.PROJECT_MANAGER, ORG, PROJ)).toBe(true);
   });

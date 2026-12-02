@@ -309,7 +309,8 @@ export async function removeProjectUser(projectId: number, userId: number): Prom
 /**
  * A user is a member of a project when they hold a role pinned to it under the
  * project's own organization, or an org-wide role in that organization. The
- * zero-permission Org Member anchor that every invitee gets doesn't count.
+ * zero-permission Org Member anchor that every invitee gets doesn't count, whether
+ * it is org-wide or pinned to the project.
  */
 export async function resolveIsProjectMember(projectId: number, userId: number): Promise<boolean> {
   const [row] = await db
@@ -321,10 +322,8 @@ export async function resolveIsProjectMember(projectId: number, userId: number):
       and(
         eq(projects.id, projectId),
         eq(user_roles.userId, userId),
-        or(
-          eq(user_roles.projectId, projects.id),
-          and(isNull(user_roles.projectId), ne(roles.name, ROLES.ORG_MEMBER))
-        )
+        ne(roles.name, ROLES.ORG_MEMBER),
+        or(eq(user_roles.projectId, projects.id), isNull(user_roles.projectId))
       )
     )
     .orderBy(user_roles.id)
