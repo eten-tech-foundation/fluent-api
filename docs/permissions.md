@@ -90,7 +90,7 @@ export const ROLES = {
 | `Project Translator` | Project                               | Edit content and use AI tools on assigned chapters.                                                  |
 | `Project Observer`   | Project                               | Read-only access to a project.                                                                       |
 
-> **Note on `Org Member`:** This role has no permissions seeded in the database. It exists to express org membership without granting any content capabilities. A user can simultaneously hold `Org Member` (org scope) and `Project Translator` (project scope).
+> **Note on `Org Member`:** This role has no permissions seeded in the database. It exists to express org membership without granting any content capabilities. A user can simultaneously hold `Org Member` (org scope) and `Project Translator` (project scope). It is only granted org-wide (`projectId=null`): `canAssignRole` refuses it with a `projectId`, and it never counts as [project membership](#project-membership).
 
 ---
 
@@ -336,10 +336,12 @@ export function canAssignRole(
 | -------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | `SuperAdmin`         | `role:assign:org_manager`                                           | Caller must also have a global grant (`orgId=null, projectId=null`) |
 | `Org Manager`        | `role:assign:org_manager`                                           | Checked at the given `orgId` scope                                  |
-| `Org Member`         | `user:create` OR `role:assign:project` OR `role:assign:org_manager` | Any of these at the given scope                                     |
+| `Org Member`         | `user:create` OR `role:assign:project` OR `role:assign:org_manager` | `projectId` must be null; any of these at the org scope             |
 | `Project Manager`    | `role:assign:project`                                               | `projectId` must not be null                                        |
 | `Project Translator` | `role:assign:project`                                               | `projectId` must not be null                                        |
 | `Project Observer`   | `role:assign:project`                                               | `projectId` must not be null                                        |
+
+`canAssignRole` takes `orgId` and `projectId` as given. On `POST /users` and `POST /users/invite`, `requireUserAccess(CREATE)` first checks that a given `projectId` belongs to `orgId`; a missing project and a project of another organization both return `404 Project not found`. When `canAssignRole` then refuses the role (for example `Org Member` with a `projectId`), the request returns `403 Forbidden: Insufficient privileges to assign this role.` Both checks run before any user or grant is written.
 
 ---
 
@@ -353,14 +355,18 @@ They are called after the coarse `requirePermission()` gate and always receive t
 
 [`src/domains/projects/project.policy.ts`](../src/domains/projects/project.policy.ts)
 
-| Method                                      | Logic                                                                                                                                                           |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list(user)`                                | True if user holds `project:view` in any grant.                                                                                                                 |
-| `read(user, project, isAssignedToProject?)` | `project:view` at `{orgId, projectId}` scope, OR the user is assigned to the project (allows translators to see their own projects without a broad view grant). |
-| `update(user, project)`                     | `project:update` at `{orgId, projectId}` scope.                                                                                                                 |
-| `delete(user, project)`                     | `project:delete` at `{orgId, projectId}` scope.                                                                                                                 |
+| Method                                      | Logic                                                                                                                                                                           |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list(user)`                                | True if user holds `project:view` in any grant.                                                                                                                                 |
+| `read(user, project, isAssignedToProject?)` | `project:view` at `{orgId, projectId}` scope, OR the user is a [project member](#project-membership) (allows translators to see their own projects without a broad view grant). |
+| `update(user, project)`                     | `project:update` at `{orgId, projectId}` scope.                                                                                                                                 |
+| `delete(user, project)`                     | `project:delete` at `{orgId, projectId}` scope.                                                                                                                                 |
 
 Enforced via `requireProjectAccess(action)` in [`project-auth.middleware.ts`](../src/domains/projects/project-auth.middleware.ts). A failed check currently returns `404 Project not found` for every action. Under [FA-R4](guides/code-standards.md#403-or-404), `read` keeps the 404 and `update`/`delete` return `403` when the caller can read the project; that change is in its own PR (see [Follow-up PRs](guides/code-standards.md#follow-up-prs)).
+
+#### Project membership
+
+`resolveIsProjectMember` in [`project-users.repository.ts`](../src/domains/projects/users/project-users.repository.ts) answers "is this user a member of this project?" for `ProjectPolicy.read` and the `isProjectMember` checks in `ChapterAssignmentPolicy`. A user is a member when they hold a role pinned to the project under the project's own organization, or an org-wide role in that organization. The `Org Member` anchor doesn't count, whether it is org-wide or pinned to the project, so belonging to an org doesn't make someone a member of its projects. A row that names the project under a different `orgId` doesn't count either.
 
 ### UserPolicy
 
@@ -471,6 +477,8 @@ When a user is added to an organization — whether as a brand-new user or an ex
 
 The anchor row is always written first. If `grantRole` subsequently fails, the anchor is not rolled back for existing users (they retain org membership). For new users, both the user record and the auth identity are fully rolled back.
 
+A project-scoped role must be on a project of the organization it is granted in. When the request names a `projectId` outside `orgId`, the request stops in `requireUserAccess(CREATE)` with `404 Project not found` before either grant is written or any user is created.
+
 ### New User Flow (`createUserWithInvitation`)
 
 Called when the inviter creates a user who does not yet exist in the system.
@@ -510,6 +518,8 @@ The inviter can only assign roles they are authorized to grant, as enforced by `
 | `SuperAdmin`      | Any role                                                                  |
 | `Org Manager`     | `Org Member`, `Project Manager`, `Project Translator`, `Project Observer` |
 | `Project Manager` | `Project Translator`, `Project Observer` (within their project)           |
+
+`Org Member` is granted only without a `projectId`, by any inviter. A request that pins it to a project gets `403` and writes nothing.
 
 ### Project Creator Auto-Grant
 

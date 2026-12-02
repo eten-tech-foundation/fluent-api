@@ -104,7 +104,11 @@ const createUserRoute = createRoute({
     ),
     [HttpStatusCodes.FORBIDDEN]: jsonContent(
       createMessageObjectSchema('Forbidden'),
-      'Insufficient permissions'
+      'Insufficient permissions, or a role the caller cannot assign in this scope'
+    ),
+    [HttpStatusCodes.NOT_FOUND]: jsonContent(
+      createMessageObjectSchema('Project not found'),
+      'The projectId is not a project of orgId'
     ),
     [HttpStatusCodes.UNPROCESSABLE_ENTITY]: jsonContent(
       z.object({
@@ -124,7 +128,8 @@ const createUserRoute = createRoute({
     ),
   },
   summary: 'Create a new user',
-  description: 'Creates a new user with the provided data. Project Manager only.',
+  description:
+    'Creates a new user with the provided data. Project Manager only. A projectId must be a project of orgId. Org Member is granted only without a projectId; with one the request returns 403 and nothing is written.',
 });
 
 server.openapi(createUserRoute, async (c) => {
@@ -214,7 +219,11 @@ const createUserWithInvitationRoute = createRoute({
     ),
     [HttpStatusCodes.FORBIDDEN]: jsonContent(
       createMessageObjectSchema('Forbidden'),
-      'Insufficient permissions'
+      'Insufficient permissions, or a role the caller cannot assign in this scope'
+    ),
+    [HttpStatusCodes.NOT_FOUND]: jsonContent(
+      createMessageObjectSchema('Project not found'),
+      'The projectId is not a project of orgId'
     ),
     [HttpStatusCodes.UNPROCESSABLE_ENTITY]: jsonContent(
       z.object({
@@ -228,10 +237,14 @@ const createUserWithInvitationRoute = createRoute({
       }),
       'The validation error'
     ),
+    [HttpStatusCodes.INTERNAL_SERVER_ERROR]: jsonContent(
+      createMessageObjectSchema(HttpStatusPhrases.INTERNAL_SERVER_ERROR),
+      'Internal server error'
+    ),
   },
   summary: 'Create user and send invitation',
   description:
-    'Creates a new user in database and sends magic link invitation email. Returns 201 when a new Fluent account is created (magic link sent) and 200 when an existing account is added to the org (login link sent).',
+    'Creates a new user in database and sends magic link invitation email. Returns 201 when a new Fluent account is created (magic link sent) and 200 when an existing account is added to the org (login link sent). A projectId must be a project of orgId; otherwise the request returns 404 and nothing is written. Org Member is granted only without a projectId; with one the request returns 403 and nothing is written.',
 });
 
 server.openapi(createUserWithInvitationRoute, async (c) => {
