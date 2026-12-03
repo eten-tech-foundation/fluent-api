@@ -9,6 +9,8 @@ import { logger } from '@/lib/logger';
 import { ROLES } from '@/lib/roles';
 import { err, ErrorCode, ok } from '@/lib/types';
 
+import * as repo from './user-roles.repository';
+
 export interface GrantInput {
   userId: number;
   orgId: number | null;
@@ -92,4 +94,28 @@ export async function inviteUserToOrg(
     });
     return err(ErrorCode.INTERNAL_ERROR);
   }
+}
+
+// ─── Reads for other domains ─────────────────────────────────────────────────
+// Grants and org membership. Each is one query; authenticate runs getGrantsByUserId on
+// every request.
+
+/** The user's grants, one per (org, project) scope. */
+export function getGrantsByUserId(userId: number) {
+  return repo.findGrantsByUserId(userId);
+}
+
+/** The organizations the user holds any role in. */
+export function getOrgIdsForUser(userId: number) {
+  return repo.findOrgIdsForUser(userId);
+}
+
+/** The subset of `userIds` that hold any role in the organization. */
+export function getUserIdsInOrg(orgId: number, userIds: number[]) {
+  return repo.findUserIdsInOrg(orgId, userIds);
+}
+
+/** Each user's role grants, limited to `filterOrgIds` unless it is 'ALL'. */
+export function getRoleGrantsByUserIds(userIds: number[], filterOrgIds: number[] | 'ALL') {
+  return repo.findRoleGrantsByUserIds(userIds, filterOrgIds);
 }

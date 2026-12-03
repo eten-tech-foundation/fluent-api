@@ -4,8 +4,7 @@ import * as HttpStatusPhrases from 'stoker/http-status-phrases';
 import { jsonContent } from 'stoker/openapi/helpers';
 import { createMessageObjectSchema } from 'stoker/openapi/schemas';
 
-import { findOrgIdsForUser } from '@/domains/user-roles/user-roles.repository';
-import { getRoleId } from '@/domains/user-roles/user-roles.service';
+import { getOrgIdsForUser, getRoleId } from '@/domains/user-roles/user-roles.service';
 import { ZOD_ERROR_CODES, ZOD_ERROR_MESSAGES } from '@/lib/constants';
 import { PERMISSIONS } from '@/lib/permissions';
 import {
@@ -341,7 +340,7 @@ server.openapi(getUserByEmailRoute, async (c) => {
   }
 
   const targetUser = result.data;
-  const targetOrgIds = await findOrgIdsForUser(targetUser.id);
+  const targetOrgIds = await getOrgIdsForUser(targetUser.id);
 
   // Returning 404 instead of 403 to prevent email enumeration across orgs
   if (!UserPolicy.view(policyUser, { id: targetUser.id, orgIds: targetOrgIds })) {

@@ -2,14 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Bible } from '@/domains/bibles/bibles.types';
 
-import * as biblesRepo from '@/domains/bibles/bibles.repository';
+import { getBibleRecordById } from '@/domains/bibles/bibles.service';
 import { getBibles, getBibleText } from '@/lib/services/aquifer/aquifer.client';
 import { ok } from '@/lib/types';
 
 import { getSourceAudioManifest } from './source-audio.service';
 
-vi.mock('@/domains/bibles/bibles.repository', () => ({
-  getById: vi.fn(),
+vi.mock('@/domains/bibles/bibles.service', () => ({
+  getBibleRecordById: vi.fn(),
 }));
 
 vi.mock('@/domains/books/books.service', () => ({
@@ -49,7 +49,7 @@ const fluentBible: Bible = {
 describe('getSourceAudioManifest', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(biblesRepo.getById).mockResolvedValue(ok(fluentBible));
+    vi.mocked(getBibleRecordById).mockResolvedValue(ok(fluentBible));
   });
 
   it('returns empty items when no Aquifer bible matches', async () => {
@@ -106,7 +106,7 @@ describe('getSourceAudioManifest', () => {
 
 describe('legacy source and manifest isolation from explicit playback selections', () => {
   it('manifest still name-matches and retains download metadata while omitting unknown sizes', async () => {
-    vi.mocked(biblesRepo.getById).mockResolvedValue(ok({ ...fluentBible, audioResourceId: 999 }));
+    vi.mocked(getBibleRecordById).mockResolvedValue(ok({ ...fluentBible, audioResourceId: 999 }));
     vi.mocked(getBibles).mockResolvedValue(
       ok([{ id: 11, name: 'Berean Standard Bible', abbreviation: 'BSB', hasAudio: true }])
     );

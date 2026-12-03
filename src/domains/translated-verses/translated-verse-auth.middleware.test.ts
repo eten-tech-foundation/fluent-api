@@ -7,7 +7,7 @@ import type { AppEnv } from '@/server/context.types';
 import * as chapterAssignmentService from '@/domains/chapter-assignments/chapter-assignments.service';
 import * as projectService from '@/domains/projects/projects.service';
 import { resolveIsProjectMember } from '@/domains/projects/users/project-users.service';
-import { getWorkflowStagesByProjectId } from '@/domains/projects/workflow-stages/workflow-stages.repository';
+import { getWorkflowStagesByProjectId } from '@/domains/projects/workflow-stages/workflow-stages.service';
 import { PERMISSIONS } from '@/lib/permissions';
 import { err, ErrorCode, ErrorMessages } from '@/lib/types';
 
@@ -30,7 +30,7 @@ vi.mock('@/domains/chapter-assignments/chapter-assignments.service', () => ({
   getAssignmentForVerse: vi.fn(),
 }));
 
-vi.mock('@/domains/projects/workflow-stages/workflow-stages.repository', () => ({
+vi.mock('@/domains/projects/workflow-stages/workflow-stages.service', () => ({
   getWorkflowStagesByProjectId: vi.fn(),
 }));
 

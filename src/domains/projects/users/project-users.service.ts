@@ -1,7 +1,14 @@
+import type { ChapterAssignmentStatus } from '@/domains/chapter-assignments/chapter-assignments.types';
 import type { ProjectRole } from '@/lib/roles';
-import type { Result } from '@/lib/types';
+import type { DbTransaction, Result } from '@/lib/types';
 
+import { runInTransaction } from '@/db/transaction';
+import * as chapterAssignmentService from '@/domains/chapter-assignments/chapter-assignments.service';
+import { CHAPTER_ASSIGNMENT_STATUS } from '@/domains/chapter-assignments/chapter-assignments.types';
+import { getRoleId, getUserIdsInOrg } from '@/domains/user-roles/user-roles.service';
 import * as usersService from '@/domains/users/users.service';
+import { handleConstraintError } from '@/lib/db-errors';
+import { logger } from '@/lib/logger';
 import { isProjectRole, ROLES } from '@/lib/roles';
 import { err, ErrorCode, ok } from '@/lib/types';
 
@@ -50,6 +57,64 @@ export async function getProjectUsers(projectId: number): Promise<Result<Project
   );
 }
 
+// Grants the role after checking the project, the users' org membership and the role, in
+// that order. Any thrown error becomes a Result here.
+async function grantProjectRole(
+  createdBy: number,
+  projectId: number,
+  userIds: number[],
+  roleId: number,
+  roleName: string
+): Promise<
+  Result<
+    {
+      projectId: number;
+      userId: number;
+      roleId: number;
+      roleName: string;
+      createdAt: Date | null;
+    }[]
+  >
+> {
+  if (userIds.length === 0) return ok([]);
+  try {
+    const orgId = await repo.findProjectOrganization(projectId);
+    if (orgId === null) return err(ErrorCode.PROJECT_NOT_FOUND);
+
+    // Verify all userIds belong to the project's organization to prevent cross-tenant membership leaks
+    const memberIds = await getUserIdsInOrg(orgId, userIds);
+    const nonMember = userIds.find((id) => !memberIds.has(id));
+    if (nonMember) {
+      return err(ErrorCode.USER_NOT_FOUND);
+    }
+
+    // Validate that the provided roleId is one of the three project-level roles
+    const [pmId, ptId, poId] = await Promise.all([
+      getRoleId(ROLES.PROJECT_MANAGER),
+      getRoleId(ROLES.PROJECT_TRANSLATOR),
+      getRoleId(ROLES.PROJECT_OBSERVER),
+    ]);
+    const validProjectRoleIds = new Set([pmId, ptId, poId]);
+    if (!validProjectRoleIds.has(roleId)) {
+      return err(ErrorCode.NOT_FOUND);
+    }
+
+    const inserted = await repo.insertProjectUsers(createdBy, projectId, orgId, userIds, roleId);
+    return ok(inserted.map((r) => ({ ...r, projectId: r.projectId ?? projectId, roleName })));
+  } catch (error) {
+    const constraintResult = handleConstraintError(error);
+    if (!constraintResult.ok && constraintResult.error.code === ErrorCode.DUPLICATE) {
+      return err(ErrorCode.USER_ALREADY_IN_PROJECT);
+    }
+    logger.error({
+      cause: error,
+      message: 'Failed to bulk add users to project',
+      context: { projectId, userIds },
+    });
+    return err(ErrorCode.INTERNAL_ERROR);
+  }
+}
+
 export async function addProjectUsers(
   createdBy: number,
   projectId: number,
@@ -64,7 +129,7 @@ export async function addProjectUsers(
   const missingId = userIds.find((id) => !foundIds.has(id));
   if (missingId) return err(ErrorCode.USER_NOT_FOUND);
 
-  const insertResult = await repo.addProjectUsers(createdBy, projectId, userIds, roleId, roleName);
+  const insertResult = await grantProjectRole(createdBy, projectId, userIds, roleId, roleName);
   if (!insertResult.ok) return insertResult;
 
   const userMap = new Map(usersResult.data.map((u) => [u.id, u]));
@@ -79,12 +144,119 @@ export async function addProjectUsers(
   );
 }
 
-export function removeProjectUser(projectId: number, userId: number) {
-  return repo.removeProjectUser(projectId, userId);
+// Takes the user off the project's chapters and records each change in the chapter-assignment
+// history (FA-R6), in the caller's transaction.
+async function clearUserAssignmentsAndRecordHistory(
+  projectId: number,
+  userId: number,
+  tx: DbTransaction
+): Promise<void> {
+  const affectedAssignments = await repo.clearUserAssignments(projectId, userId, tx);
+
+  // One at a time: every query shares the caller's transaction.
+  for (const ca of affectedAssignments) {
+    const isDrafterRemovable =
+      ca.assignedUserId === userId &&
+      (ca.status === CHAPTER_ASSIGNMENT_STATUS.NOT_STARTED ||
+        ca.status === CHAPTER_ASSIGNMENT_STATUS.DRAFT);
+
+    const isCheckerRemovable =
+      ca.peerCheckerId === userId &&
+      (ca.status === CHAPTER_ASSIGNMENT_STATUS.NOT_STARTED ||
+        ca.status === CHAPTER_ASSIGNMENT_STATUS.DRAFT ||
+        ca.status === CHAPTER_ASSIGNMENT_STATUS.PEER_CHECK);
+
+    if (isDrafterRemovable) {
+      const hasContent = await repo.chapterHasContent(ca, tx);
+      const resultingStatus = hasContent
+        ? (ca.status as ChapterAssignmentStatus)
+        : (CHAPTER_ASSIGNMENT_STATUS.NOT_STARTED as ChapterAssignmentStatus);
+
+      await chapterAssignmentService.recordUserAssignmentHistory(
+        tx,
+        ca.id,
+        userId,
+        'drafter',
+        resultingStatus
+      );
+
+      if (resultingStatus !== ca.status) {
+        await chapterAssignmentService.recordStatusHistory(tx, ca.id, resultingStatus);
+      }
+    }
+
+    if (isCheckerRemovable) {
+      await chapterAssignmentService.recordUserAssignmentHistory(
+        tx,
+        ca.id,
+        userId,
+        'peer_checker',
+        ca.status as ChapterAssignmentStatus
+      );
+    }
+  }
+}
+
+export async function removeProjectUser(projectId: number, userId: number): Promise<Result<void>> {
+  try {
+    return await runInTransaction(async (tx) => {
+      const removed = await repo.removeProjectUser(projectId, userId, tx);
+      if (!removed.ok) return removed;
+
+      await clearUserAssignmentsAndRecordHistory(projectId, userId, tx);
+      return ok(undefined);
+    });
+  } catch (error) {
+    logger.error({
+      cause: error,
+      message: 'Failed to remove user from project',
+      context: { projectId, userId },
+    });
+    return err(ErrorCode.INTERNAL_ERROR);
+  }
 }
 
 export function resolveIsProjectMember(projectId: number, userId: number) {
   return repo.resolveIsProjectMember(projectId, userId);
+}
+
+// Checks the role, then changes it; a Project Observer also comes off the project's chapters,
+// in the same transaction.
+async function changeProjectUserRole(
+  projectId: number,
+  userId: number,
+  roleId: number,
+  roleName: string
+) {
+  try {
+    // Validate that the provided roleId is one of the three project-level roles
+    const [pmId, ptId, poId] = await Promise.all([
+      getRoleId(ROLES.PROJECT_MANAGER),
+      getRoleId(ROLES.PROJECT_TRANSLATOR),
+      getRoleId(ROLES.PROJECT_OBSERVER),
+    ]);
+    const validProjectRoleIds = new Set([pmId, ptId, poId]);
+    if (!validProjectRoleIds.has(roleId)) {
+      return err(ErrorCode.NOT_FOUND);
+    }
+
+    return await runInTransaction(async (tx) => {
+      const updated = await repo.updateProjectUserRole(projectId, userId, roleId, roleName, tx);
+      if (!updated.ok) return updated;
+
+      if (roleId === poId) {
+        await clearUserAssignmentsAndRecordHistory(projectId, userId, tx);
+      }
+      return updated;
+    });
+  } catch (error) {
+    logger.error({
+      cause: error,
+      message: 'Failed to update project user role',
+      context: { projectId, userId, roleId },
+    });
+    return err(ErrorCode.INTERNAL_ERROR);
+  }
 }
 
 export async function updateProjectUserRole(
@@ -102,7 +274,7 @@ export async function updateProjectUserRole(
   if (!userResult.ok) return err(ErrorCode.INTERNAL_ERROR);
   if (userResult.data.length === 0) return err(ErrorCode.USER_NOT_FOUND);
 
-  const result = await repo.updateProjectUserRole(projectId, userId, roleId, roleName);
+  const result = await changeProjectUserRole(projectId, userId, roleId, roleName);
   if (!result.ok) return result;
 
   const targetUser = userResult.data[0];

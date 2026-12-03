@@ -9,7 +9,7 @@ import type {
 import type { Result } from '@/lib/types';
 
 import * as bibleAudioService from '@/domains/bibles/bible-audio/bible-audio.service';
-import * as biblesRepo from '@/domains/bibles/bibles.repository';
+import { getBibleRecordById } from '@/domains/bibles/bibles.service';
 import { getBookByCode } from '@/domains/books/books.service';
 import { logger } from '@/lib/logger';
 import { getBibles, getBibleText } from '@/lib/services/aquifer/aquifer.client';
@@ -286,7 +286,7 @@ async function getDblChapterSourceAudio(
 export async function getChapterSourceAudio(
   input: ChapterSourceAudioInput
 ): Promise<Result<SourceAudioResponse>> {
-  const fluentBibleResult = await biblesRepo.getById(input.fluentBibleId);
+  const fluentBibleResult = await getBibleRecordById(input.fluentBibleId);
   if (!fluentBibleResult.ok) return fluentBibleResult;
 
   const dblResult = await getDblChapterSourceAudio(input, fluentBibleResult.data);
@@ -315,7 +315,7 @@ export async function getChapterSourceAudio(
 export async function getSourceAudioManifest(
   input: SourceAudioManifestInput
 ): Promise<Result<SourceAudioManifestResponse>> {
-  const fluentBibleResult = await biblesRepo.getById(input.fluentBibleId);
+  const fluentBibleResult = await getBibleRecordById(input.fluentBibleId);
   if (!fluentBibleResult.ok) return fluentBibleResult;
 
   const aquiferList = await getBibles(input.languageCode);

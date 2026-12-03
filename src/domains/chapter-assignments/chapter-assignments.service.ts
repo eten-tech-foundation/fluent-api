@@ -51,6 +51,26 @@ export function getAssignmentForVerse(projectUnitId: number, bibleTextId: number
   return repo.findForVerse(projectUnitId, bibleTextId);
 }
 
+/** History for a status change another domain makes in its own transaction (FA-R6). */
+export function recordStatusHistory(
+  tx: DbTransaction,
+  chapterAssignmentId: number,
+  status: ChapterAssignmentStatus
+) {
+  return repo.insertStatusHistory(tx, chapterAssignmentId, status);
+}
+
+/** History for an assignee change another domain makes in its own transaction (FA-R6). */
+export function recordUserAssignmentHistory(
+  tx: DbTransaction,
+  chapterAssignmentId: number,
+  assignedUserId: number,
+  role: 'drafter' | 'peer_checker',
+  status: ChapterAssignmentStatus
+) {
+  return repo.insertUserAssignmentHistory(tx, chapterAssignmentId, assignedUserId, role, status);
+}
+
 export async function createChapterAssignment(data: CreateChapterAssignmentRequestData) {
   const result = await db.transaction(async (tx) => {
     try {

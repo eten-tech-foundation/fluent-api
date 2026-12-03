@@ -32,8 +32,8 @@ vi.mock('@/lib/logger', () => ({
   },
 }));
 
-vi.mock('@/domains/user-roles/user-roles.repository', () => ({
-  findOrgIdsForUser: vi.fn().mockResolvedValue([]),
+vi.mock('@/domains/user-roles/user-roles.service', () => ({
+  getOrgIdsForUser: vi.fn().mockResolvedValue([]),
 }));
 
 const ORG = 1;
