@@ -454,8 +454,13 @@ export function requireChapterAssignmentAccess(action: ChapterAssignmentAction) 
 
     const ctx = result.data;
 
-    // Build policy inputs
-    const policyUser = { id: user.id, roleName: user.roleName, organization: user.organization };
+    // Build policy inputs (grants feed authorize() in the view rule)
+    const policyUser = {
+      id: user.id,
+      roleName: user.roleName,
+      organization: user.organization,
+      grants: user.grants,
+    };
     const policyResource = {
       organizationId: ctx.organizationId,
       projectId: ctx.projectId,
