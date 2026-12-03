@@ -1,7 +1,7 @@
 {
   "name": "fluent-api",
   "type": "module",
-  "version": "26.10.00",
+  "version": "26.12.0",
   "license": "MIT",
   "engines": {
     "node": ">=26.13.0"
