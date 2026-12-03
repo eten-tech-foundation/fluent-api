@@ -399,6 +399,15 @@ Policies are **pure functions** that evaluate access based on user context and r
 ```typescript
 // chapter-assignments.policy.ts
 export const ChapterAssignmentPolicy = {
+  view(user: PolicyUser, assignment: PolicyAssignment, isProjectMember: boolean): boolean {
+    // Organization isolation check
+    if (user.organization !== assignment.organizationId) {
+      return false;
+    }
+    // Project managers and members of the project can read it
+    return user.roleName === ROLES.PROJECT_MANAGER || isProjectMember;
+  },
+
   edit(user: PolicyUser, assignment: PolicyAssignment): boolean {
     // Organization isolation check
     if (user.organization !== assignment.organizationId) {
