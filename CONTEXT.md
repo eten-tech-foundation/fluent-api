@@ -29,6 +29,14 @@ _Avoid_: stage, step (the enum value is the status; the Phase is the UI grouping
 A row in `user_roles` giving a user a Role at a scope: global (no org/project — SuperAdmin), org-scoped (`orgId` set — Org Member, Org Manager), or project-scoped (`orgId` + `projectId` set — Project Manager, Project Translator, Project Observer).
 _Avoid_: permission, membership (Org Member is one specific Role Grant, not a synonym for all of them)
 
+**Project-Level User** (PL User):
+A user who has no email address or password and gets in only through an Access Link. A Project Manager, Org Manager or SuperAdmin creates and manages them, identified by a display name. They hold only Project Translator or Project Observer grants. Today each one works in a single Project, though they are not tied to it by definition. Apart from first-visit terms acceptance, they use Fluent exactly like a normal user with the same role. They are listed under their Project, not in the Organization's user list.
+_Avoid_: project user (every translator works in a project), MTT (a persona, not a user type), guest, anonymous user
+
+**Access Link**:
+The standing URL (also shown as a QR code) that signs a Project-Level User in. It is reusable until a manager regenerates or revokes it.
+_Avoid_: magic link (in this codebase that means the single-use, emailed invitation link), invite link, token
+
 **Seed User**:
 An account created by the seed pipeline from an environment's spec — a `users` row plus its better-auth `auth_user`/`auth_account` credential rows and Role Grants.
 _Avoid_: test user, fixture user
