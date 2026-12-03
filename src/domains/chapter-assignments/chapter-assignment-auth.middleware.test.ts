@@ -7,7 +7,7 @@ import type { AppEnv } from '@/server/context.types';
 
 import * as chapterAssignmentService from '@/domains/chapter-assignments/chapter-assignments.service';
 import { CHAPTER_ASSIGNMENT_ACTIONS } from '@/domains/chapter-assignments/chapter-assignments.types';
-import * as workflowStagesRepo from '@/domains/projects/workflow-stages/workflow-stages.repository';
+import * as workflowStagesService from '@/domains/projects/workflow-stages/workflow-stages.service';
 import { PERMISSIONS } from '@/lib/permissions';
 import { err, ErrorCode, ErrorMessages, ok } from '@/lib/types';
 
@@ -17,7 +17,7 @@ vi.mock('@/domains/chapter-assignments/chapter-assignments.service', () => ({
   getChapterAssignmentWithAuthContext: vi.fn(),
 }));
 
-vi.mock('@/domains/projects/workflow-stages/workflow-stages.repository', () => ({
+vi.mock('@/domains/projects/workflow-stages/workflow-stages.service', () => ({
   getWorkflowStagesByProjectId: vi.fn(),
 }));
 
@@ -97,7 +97,7 @@ function appFor(
 describe('requireChapterAssignmentAccess middleware with dynamic workflow stages', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(workflowStagesRepo.getWorkflowStagesByProjectId).mockResolvedValue(
+    vi.mocked(workflowStagesService.getWorkflowStagesByProjectId).mockResolvedValue(
       defaultStages as never
     );
   });
@@ -114,7 +114,7 @@ describe('requireChapterAssignmentAccess middleware with dynamic workflow stages
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body).toEqual({ reached: true, assignmentId: CHAPTER_ASSIGNMENT_ID });
-      expect(workflowStagesRepo.getWorkflowStagesByProjectId).toHaveBeenCalledWith(PROJECT_ID);
+      expect(workflowStagesService.getWorkflowStagesByProjectId).toHaveBeenCalledWith(PROJECT_ID);
     });
 
     it('allows project member translator to submit a chapter in a custom workflow stage', async () => {
@@ -157,7 +157,7 @@ describe('requireChapterAssignmentAccess middleware with dynamic workflow stages
     });
 
     it('denies submitting when workflow stages list is empty (403)', async () => {
-      vi.mocked(workflowStagesRepo.getWorkflowStagesByProjectId).mockResolvedValue([]);
+      vi.mocked(workflowStagesService.getWorkflowStagesByProjectId).mockResolvedValue([]);
       vi.mocked(chapterAssignmentService.getChapterAssignmentWithAuthContext).mockResolvedValue(
         ok(buildAssignment({ isProjectMember: true }))
       );
@@ -183,7 +183,7 @@ describe('requireChapterAssignmentAccess middleware with dynamic workflow stages
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body).toEqual({ reached: true, assignmentId: CHAPTER_ASSIGNMENT_ID });
-      expect(workflowStagesRepo.getWorkflowStagesByProjectId).toHaveBeenCalledWith(PROJECT_ID);
+      expect(workflowStagesService.getWorkflowStagesByProjectId).toHaveBeenCalledWith(PROJECT_ID);
     });
 
     it('denies user when custom stage is not in project workflow (403)', async () => {

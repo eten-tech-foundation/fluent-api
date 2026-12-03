@@ -4,7 +4,7 @@ import * as HttpStatusCodes from 'stoker/http-status-codes';
 import type { Result } from '@/lib/types';
 import type { AppEnv } from '@/server/context.types';
 
-import { getWorkflowStagesByProjectId } from '@/domains/projects/workflow-stages/workflow-stages.repository';
+import { getWorkflowStagesByProjectId } from '@/domains/projects/workflow-stages/workflow-stages.service';
 import { getHttpStatus } from '@/lib/types';
 
 import type { ChapterAssignmentWithAuthContext } from './chapter-assignments.repository';

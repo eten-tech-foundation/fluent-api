@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Language } from '@/domains/languages/languages.types';
+import type { LanguageResponse } from '@/domains/languages/languages.types';
 import type { DblClient } from '@/lib/services/dbl/dbl.client';
 import type { DblBibleSummary } from '@/lib/services/dbl/dbl.types';
 
@@ -21,8 +21,8 @@ vi.mock('../bibles.repository', () => ({
   getAll: mockGetAllBibles,
 }));
 
-vi.mock('@/domains/languages/languages.repository', () => ({
-  getAll: mockGetAllLanguages,
+vi.mock('@/domains/languages/languages.service', () => ({
+  getAllLanguages: mockGetAllLanguages,
 }));
 
 function bible(overrides: {
@@ -69,7 +69,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockUpsertFromDbl.mockResolvedValue(ok({ inserted: 0, updated: 0 } as DblBibleUpsertSummary));
   mockGetAllBibles.mockResolvedValue(ok([]));
-  mockGetAllLanguages.mockResolvedValue(ok([{ id: 100, langCodeIso6393: 'eng' }] as Language[]));
+  mockGetAllLanguages.mockResolvedValue(
+    ok([{ id: 100, langCodeIso6393: 'eng' }] as LanguageResponse[])
+  );
 });
 
 describe('syncBiblesFromDbl', () => {

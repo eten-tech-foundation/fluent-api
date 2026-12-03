@@ -12,7 +12,7 @@ import * as chapterAssignmentService from '@/domains/chapter-assignments/chapter
 import { ProjectPolicy } from '@/domains/projects/project.policy';
 import * as projectService from '@/domains/projects/projects.service';
 import { resolveIsProjectMember } from '@/domains/projects/users/project-users.service';
-import { getWorkflowStagesByProjectId } from '@/domains/projects/workflow-stages/workflow-stages.repository';
+import { getWorkflowStagesByProjectId } from '@/domains/projects/workflow-stages/workflow-stages.service';
 import { MAX_POSTGRES_INT } from '@/lib/constants';
 import { ErrorMessages, getHttpStatus } from '@/lib/types';
 

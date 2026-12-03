@@ -119,11 +119,6 @@
       "count": 16
     }
   },
-  "src/domains/bibles/bible-audio/bible-audio.service.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 1
-    }
-  },
   "src/domains/bibles/bibles.repository.test.ts": {
     "no-restricted-syntax": {
       "count": 1
@@ -135,11 +130,6 @@
     },
     "ts/no-explicit-any": {
       "count": 4
-    }
-  },
-  "src/domains/bibles/sync/dbl-bible-sync.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 1
     }
   },
   "src/domains/book-details/book-details.repository.test.ts": {
@@ -174,16 +164,6 @@
   "src/domains/books/sync/dbl-book-sync.test.ts": {
     "ts/no-explicit-any": {
       "count": 5
-    }
-  },
-  "src/domains/books/sync/dbl-book-sync.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 1
-    }
-  },
-  "src/domains/chapter-assignments/chapter-assignment-auth.middleware.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 1
     }
   },
   "src/domains/chapter-assignments/chapter-assignments.policy.test.ts": {
@@ -267,11 +247,6 @@
       "count": 1
     }
   },
-  "src/domains/organizations/users/org-users.service.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 1
-    }
-  },
   "src/domains/pericopes/pericopes.test.ts": {
     "no-restricted-syntax": {
       "count": 1
@@ -289,11 +264,6 @@
   },
   "src/domains/playback-audio/playback-audio.service.ts": {
     "fluent-standards/repository-namespace-import": {
-      "count": 1
-    }
-  },
-  "src/domains/projects/chapter-assignments/project-chapter-assignments.service.ts": {
-    "fluent-standards/no-cross-domain-repository": {
       "count": 1
     }
   },
@@ -324,11 +294,6 @@
   "src/domains/projects/projects.service.usfm-import.test.ts": {
     "no-restricted-syntax": {
       "count": 1
-    }
-  },
-  "src/domains/projects/users/project-users.repository.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 2
     }
   },
   "src/domains/projects/users/project-users.service.test.ts": {
@@ -375,16 +340,6 @@
     },
     "ts/no-explicit-any": {
       "count": 6
-    }
-  },
-  "src/domains/source-audio/source-audio.service.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 1
-    }
-  },
-  "src/domains/translated-verses/translated-verse-auth.middleware.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 1
     }
   },
   "src/domains/translated-verses/translated-verses.repository.ts": {
@@ -446,22 +401,9 @@
       "count": 1
     }
   },
-  "src/domains/users/user-auth.middleware.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 1
-    }
-  },
   "src/domains/users/users.repository.ts": {
     "ts/no-explicit-any": {
       "count": 2
-    }
-  },
-  "src/domains/users/users.route.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 1
-    },
-    "no-restricted-imports": {
-      "count": 1
     }
   },
   "src/domains/users/users.service.test.ts": {
@@ -470,11 +412,6 @@
     },
     "ts/no-explicit-any": {
       "count": 22
-    }
-  },
-  "src/domains/users/users.service.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 2
     }
   },
   "src/domains/verse-audio/storage-objects.repository.test.ts": {
@@ -487,11 +424,6 @@
   },
   "src/domains/verse-audio/storage-objects.repository.ts": {
     "fluent-standards/one-repository-per-directory": {
-      "count": 1
-    }
-  },
-  "src/domains/verse-audio/verse-audio-auth.middleware.ts": {
-    "fluent-standards/no-cross-domain-repository": {
       "count": 1
     }
   },
@@ -602,9 +534,6 @@
     }
   },
   "src/middlewares/authenticate.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 1
-    },
     "ts/no-explicit-any": {
       "count": 1
     }

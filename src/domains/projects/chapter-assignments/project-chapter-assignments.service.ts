@@ -9,7 +9,7 @@ import * as chapterAssignmentService from '@/domains/chapter-assignments/chapter
 import { CHAPTER_ASSIGNMENT_STATUS } from '@/domains/chapter-assignments/chapter-assignments.types';
 import * as projectsService from '@/domains/projects/projects.service';
 import { lockProject } from '@/domains/projects/workflow-stages/workflow-stages.service';
-import { findUserIdsInOrg } from '@/domains/user-roles/user-roles.repository';
+import { getUserIdsInOrg } from '@/domains/user-roles/user-roles.service';
 import * as userProjectsService from '@/domains/users/projects/user-projects.service';
 import { logger } from '@/lib/logger';
 import { err, ErrorCode, ok } from '@/lib/types';
@@ -95,7 +95,7 @@ export async function assignAllProjectChapterAssignmentsToUser(
         (id): id is number => id !== undefined
       );
 
-      const validUserIds = await findUserIdsInOrg(projectOrgId, userIds);
+      const validUserIds = await getUserIdsInOrg(projectOrgId, userIds);
       const invalidUsers = userIds.some((id) => !validUserIds.has(id));
       if (invalidUsers) return err(ErrorCode.USER_NOT_IN_ORGANIZATION);
     }
@@ -152,7 +152,7 @@ export async function assignSelectedChapters(
         if (!projectResult.ok) return err(ErrorCode.PROJECT_NOT_FOUND);
         const projectOrgId = projectResult.data.organization;
 
-        const validUserIds = await findUserIdsInOrg(projectOrgId, allUserIds);
+        const validUserIds = await getUserIdsInOrg(projectOrgId, allUserIds);
 
         const invalidUserIds = allUserIds.filter((id) => !validUserIds.has(id));
 

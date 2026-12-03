@@ -5,7 +5,7 @@ import type { Grant } from '@/lib/types';
 import type { AppEnv } from '@/server/context.types';
 
 import { getProjectById } from '@/domains/projects/projects.service';
-import { findOrgIdsForUser } from '@/domains/user-roles/user-roles.repository';
+import { getOrgIdsForUser } from '@/domains/user-roles/user-roles.service';
 import { PERMISSIONS } from '@/lib/permissions';
 import { ROLES } from '@/lib/roles';
 import { err, ErrorCode, ErrorMessages, ok } from '@/lib/types';
@@ -23,8 +23,8 @@ vi.mock('@/domains/projects/projects.service', () => ({
   getProjectById: vi.fn(),
 }));
 
-vi.mock('@/domains/user-roles/user-roles.repository', () => ({
-  findOrgIdsForUser: vi.fn().mockResolvedValue([]),
+vi.mock('@/domains/user-roles/user-roles.service', () => ({
+  getOrgIdsForUser: vi.fn().mockResolvedValue([]),
 }));
 
 vi.mock('./users.service', () => ({
@@ -192,7 +192,7 @@ describe('requireUserAccess on an existing user', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(userService.getUserById).mockResolvedValue(ok(buildTargetUser()));
-    vi.mocked(findOrgIdsForUser).mockResolvedValue([ORG]);
+    vi.mocked(getOrgIdsForUser).mockResolvedValue([ORG]);
   });
 
   describe.each([USER_ACTIONS.UPDATE, USER_ACTIONS.DELETE])('action: %s', (action) => {

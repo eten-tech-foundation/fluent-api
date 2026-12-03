@@ -4,7 +4,7 @@ import * as HttpStatusCodes from 'stoker/http-status-codes';
 import type { AppEnv } from '@/server/context.types';
 
 import * as projectService from '@/domains/projects/projects.service';
-import { findOrgIdsForUser } from '@/domains/user-roles/user-roles.repository';
+import { getOrgIdsForUser } from '@/domains/user-roles/user-roles.service';
 import { MAX_POSTGRES_INT } from '@/lib/constants';
 import { getHttpStatus } from '@/lib/types';
 
@@ -81,7 +81,7 @@ export function requireUserAccess(action: UserAction, paramName = 'id') {
     }
 
     const targetUser = result.data;
-    const targetOrgIds = await findOrgIdsForUser(targetUserId);
+    const targetOrgIds = await getOrgIdsForUser(targetUserId);
     const policyTarget = { id: targetUser.id, orgIds: targetOrgIds };
 
     let allowed = false;
