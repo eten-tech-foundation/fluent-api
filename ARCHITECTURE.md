@@ -400,12 +400,9 @@ Policies are **pure functions** that evaluate access based on user context and r
 // chapter-assignments.policy.ts
 export const ChapterAssignmentPolicy = {
   view(user: PolicyUser, assignment: PolicyAssignment, isProjectMember: boolean): boolean {
-    // Organization isolation check
-    if (user.organization !== assignment.organizationId) {
-      return false;
-    }
-    // Project managers and members of the project can read it
-    return user.roleName === ROLES.PROJECT_MANAGER || isProjectMember;
+    // Permission scoped to the assignment's organization and project, or project membership
+    const scope = { orgId: assignment.organizationId, projectId: assignment.projectId };
+    return authorize(user, PERMISSIONS.CONTENT_VIEW, scope) || isProjectMember;
   },
 
   edit(user: PolicyUser, assignment: PolicyAssignment): boolean {
@@ -461,11 +458,15 @@ export function requireChapterAssignmentAccess(action: ChapterAssignmentAction) 
     const policyUser = { id: user.id, roleName: user.roleName, organization: user.organization };
     const policyResource = {
       organizationId: ctx.organizationId,
+      projectId: ctx.projectId,
       assignedUserId: ctx.assignedUserId,
     };
 
-    // Evaluate policy
-    const allowed = ChapterAssignmentPolicy[action](policyUser, policyResource);
+    // Evaluate policy (read is the view rule, which also takes project membership)
+    const allowed =
+      action === 'read'
+        ? ChapterAssignmentPolicy.view(policyUser, policyResource, ctx.isProjectMember)
+        : ChapterAssignmentPolicy[action](policyUser, policyResource);
 
     if (!allowed) {
       // 403 only when the caller can still read the record; otherwise the same 404 as a
