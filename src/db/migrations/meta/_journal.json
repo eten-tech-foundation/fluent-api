@@ -295,6 +295,13 @@
       "when": 1793897939935,
       "tag": "0041_assistant_artifacts",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796422578717,
+      "tag": "0042_integration_clients",
+      "breakpoints": true
     }
   ]
 }
