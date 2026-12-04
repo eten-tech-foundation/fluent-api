@@ -31,7 +31,7 @@ export const INTEGRATION_KEY_PREFIX_LENGTH = 12;
 
 // ─── Script inputs ────────────────────────────────────────────────────────────
 
-export const integrationClientSlugSchema = z
+const integrationClientSlugSchema = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,49}$/, 'Slug must be lowercase letters, digits and hyphens');
 

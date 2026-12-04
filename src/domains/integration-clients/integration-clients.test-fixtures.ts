@@ -13,7 +13,7 @@ export function buildRawKey(): string {
   return `flk_${randomBytes(32).toString('base64url')}`;
 }
 
-export function buildClientRecord(
+function buildClientRecord(
   overrides: Partial<IntegrationClientRecord> = {}
 ): IntegrationClientRecord {
   return {

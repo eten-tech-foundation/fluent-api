@@ -158,7 +158,7 @@ export async function grantOrgs(
 }
 
 /** Issues a new key for the client. The raw key is in the result and nowhere else. */
-export async function issueKey(
+async function issueKey(
   clientId: number,
   tx?: DbTransaction
 ): Promise<Result<{ keyId: number; keyPrefix: string; rawKey: string }>> {
