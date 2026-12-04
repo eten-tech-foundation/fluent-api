@@ -94,6 +94,14 @@ export function requireChapterAssignmentAccess(
     }
 
     if (!allowed) {
+      // FA-R4: a denied action other than read is a 403 for a caller who can view the
+      // assignment. Anyone else gets the same 404 as a missing assignment.
+      if (
+        action !== CHAPTER_ASSIGNMENT_ACTIONS.READ &&
+        ChapterAssignmentPolicy.view(policyUser, policyAssignment, ctx.isProjectMember)
+      ) {
+        return c.json({ message: 'Forbidden' }, HttpStatusCodes.FORBIDDEN);
+      }
       return c.json({ message: 'Chapter assignment not found' }, HttpStatusCodes.NOT_FOUND);
     }
 

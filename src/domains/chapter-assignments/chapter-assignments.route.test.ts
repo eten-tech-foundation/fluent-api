@@ -85,12 +85,6 @@ const TRANSLATOR = {
   status: 'verified' as const,
 };
 
-const PM = {
-  id: 20,
-  email: 'pm@example.com',
-  status: 'verified' as const,
-};
-
 function asUser(user: typeof TRANSLATOR, permissions: string[]) {
   (auth.api.getSession as any).mockResolvedValue({
     session: { id: 's1', updatedAt: new Date(), expiresAt: new Date(Date.now() + 1e9) },
@@ -213,17 +207,10 @@ describe('POST /chapter-assignments/:id/claim', () => {
     expect(body.peerCheckerId).toBe(88);
   });
 
-  it('returns 404 when claim access is denied (missing id / non-DRAFT / role)', async () => {
+  // Which status a denied claim gets (403 or 404) is tested on the real middleware in
+  // chapter-assignment-auth.middleware.test.ts; here the middleware is a stub.
+  it('passes the middleware answer through without calling the service', async () => {
     asUser(TRANSLATOR, [PERMISSIONS.CONTENT_UPDATE]);
-    allowClaimAccess.value = false;
-
-    const res = await claimChapter(1);
-    expect(res.status).toBe(404);
-    expect(chapterAssignmentService.claimChapterAssignment).not.toHaveBeenCalled();
-  });
-
-  it('returns 404 when a PM with content:assign tries to claim', async () => {
-    asUser(PM, [PERMISSIONS.CONTENT_ASSIGN, PERMISSIONS.CONTENT_UPDATE]);
     allowClaimAccess.value = false;
 
     const res = await claimChapter(1);

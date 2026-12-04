@@ -250,11 +250,11 @@ const claimChapterAssignmentRoute = createRoute({
     ),
     [HttpStatusCodes.FORBIDDEN]: jsonContent(
       createMessageObjectSchema('Forbidden'),
-      'Permission denied (e.g. inactive user)'
+      'Inactive user, or claim denied on an assignment the caller can view (content:assign, missing content:update, same-user non-DRAFT, or rival holds complete/terminal work)'
     ),
     [HttpStatusCodes.NOT_FOUND]: jsonContent(
       createMessageObjectSchema(HttpStatusPhrases.NOT_FOUND),
-      'No assignment for this id, or claim denied (content:assign, missing content:update, same-user non-DRAFT, or rival holds complete/terminal work). Not the another-user conflict response.'
+      'No assignment for this id, the caller cannot view it, or the claim was not applied because the assignment changed during the request. Not the another-user conflict response.'
     ),
     [HttpStatusCodes.INTERNAL_SERVER_ERROR]: jsonContent(
       createMessageObjectSchema(HttpStatusPhrases.INTERNAL_SERVER_ERROR),
@@ -263,7 +263,7 @@ const claimChapterAssignmentRoute = createRoute({
   },
   summary: 'Translator self-claim on first recording',
   description:
-    '200 is a clean claim, a same-user DRAFT retry, or a conflict: another user holds non-terminal work (hasClaimConflict; claimConflictUserId = first losing claimant; assignee unchanged). 404 is a missing id or an auth denial (content:assign, missing content:update, same user past DRAFT, rival on complete). Permissions are unchanged.',
+    '200 is a clean claim, a same-user DRAFT retry, or a conflict: another user holds non-terminal work (hasClaimConflict; claimConflictUserId = first losing claimant; assignee unchanged). 403 is a claim denied on an assignment the caller can view (content:assign, missing content:update, same user past DRAFT, rival on complete). 404 is a missing id, an assignment the caller cannot view, or a claim not applied because the assignment changed during the request. Permissions are unchanged.',
 });
 
 server.openapi(claimChapterAssignmentRoute, async (c) => {

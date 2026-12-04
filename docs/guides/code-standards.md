@@ -169,16 +169,11 @@ Each item is its own PR. None of them goes into an unrelated change as a drive-b
    services onto `runInTransaction`. Replace `throw new Error('CODE')` and the
    `error.message === 'CODE'` matching in their `catch` blocks with `return err(...)`, then
    prune the FA-L9 suppressions.
-3. **403 for denied actions on a readable resource (FA-R4), #416.** Resource middlewares
-   return 404 for every denied action. Keep 404 when read is denied and return 403 when the
-   caller can read the resource but the action is denied; `ai-suggestions` returns 403 when
-   read is denied and moves to 404. Clients will see this change: update the OpenAPI
-   responses, `docs/permissions.md`, and tell the web and mobile clients.
-4. **Cross-domain repository access (FA-L1), #417.** Add service functions to `user-roles` and
+3. **Cross-domain repository access (FA-L1), #417.** Add service functions to `user-roles` and
    `projects/workflow-stages` and move the auth middlewares and other callers onto them.
-5. **404 on lookup errors (FA-R4), #419.** Some auth middlewares return 404 for any failed
+4. **404 on lookup errors (FA-R4), #419.** Some auth middlewares return 404 for any failed
    lookup, including database errors, and for malformed IDs. Return the error's own status
    and 400 for a malformed ID.
-6. **Active-org route (FA-L3), #425.** `PATCH /users/me/active-org` runs its own transaction
+5. **Active-org route (FA-L3), #425.** `PATCH /users/me/active-org` runs its own transaction
    in the route. Move it into the users service on `runInTransaction`, and mock the service
    instead of `@/db` in its test.
