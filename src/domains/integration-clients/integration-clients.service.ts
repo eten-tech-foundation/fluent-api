@@ -15,6 +15,7 @@ import type {
   OrgGrantInput,
   ProvisionIntegrationKeyInput,
   RevokedIntegrationKey,
+  WhoamiResponse,
 } from './integration-clients.types';
 
 import * as repo from './integration-clients.repository';
@@ -105,6 +106,11 @@ export async function authenticateKey(
     scopes: knownScopes(key.client),
     allowedOrgIds: key.allowedOrgIds,
   });
+}
+
+/** The credential check a client sees from `GET /integrations/v1/whoami`. */
+export function toWhoamiResponse(client: AuthenticatedIntegrationClient): WhoamiResponse {
+  return { slug: client.slug, scopes: client.scopes, allowedOrgIds: client.allowedOrgIds };
 }
 
 // ─── Provisioning (used by src/db/scripts) ───────────────────────────────────

@@ -17,11 +17,14 @@ const MOBILE_ROLLING_MS = MOBILE_ROLLING_DAYS * 24 * 60 * 60 * 1000;
 const MOBILE_ROLL_THRESHOLD_MS = 30 * 24 * 60 * 60 * 1000; // Roll when < 30 days remain
 const MOBILE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000; // Check at most once per 24h
 
-// Machine-facing route prefixes authenticated via requireServiceAuth (service-key
-// bearer token) instead of a BetterAuth session. Listed explicitly — do not match
-// on a bare '/internal/' substring, since that would silently skip session auth
-// for any future route that happens to contain it anywhere in its path.
-const SERVICE_AUTH_PATH_PREFIXES = ['/ai-suggestions/internal/'];
+// Machine-facing route prefixes that authenticate with their own bearer key instead
+// of a BetterAuth session:
+// - '/ai-suggestions/internal/' — requireServiceAuth (fluent-ai service key)
+// - '/integrations/' — requireIntegrationClient (per-client integration API keys)
+// Listed explicitly — do not match on a bare '/internal/' substring, since that would
+// silently skip session auth for any future route that happens to contain it anywhere
+// in its path.
+const SERVICE_AUTH_PATH_PREFIXES = ['/ai-suggestions/internal/', '/integrations/'];
 
 /**
  * Authentication Middleware
