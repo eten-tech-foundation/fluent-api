@@ -53,7 +53,7 @@ describe('getSourceAudioManifest', () => {
   });
 
   it('rejects YouVersion without querying Aquifer', async () => {
-    vi.mocked(biblesRepo.getById).mockResolvedValue(
+    vi.mocked(getBibleRecordById).mockResolvedValue(
       ok({ ...fluentBible, provider: 'youversion', externalId: '1' })
     );
     expect(
