@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as bibleAudioService from '@/domains/bibles/bible-audio/bible-audio.service';
-import * as biblesRepo from '@/domains/bibles/bibles.repository';
+import { getBibleRecordById } from '@/domains/bibles/bibles.service';
 import { getBibles, getBibleText } from '@/lib/services/aquifer/aquifer.client';
 import { err, ErrorCode, ok } from '@/lib/types';
 import { makeBible } from '@/test/utils/test-helpers';
 
 import { getChapterSourceAudio, matchAquiferBible } from './source-audio.service';
 
-vi.mock('@/domains/bibles/bibles.repository', () => ({ getById: vi.fn() }));
+vi.mock('@/domains/bibles/bibles.service', () => ({ getBibleRecordById: vi.fn() }));
 vi.mock('@/domains/books/books.service', () => ({ getBookByCode: vi.fn() }));
 vi.mock('@/domains/bibles/bible-audio/bible-audio.service', () => ({ getSourceAudio: vi.fn() }));
 vi.mock('@/lib/services/aquifer/aquifer.client', () => ({
@@ -41,7 +41,7 @@ describe('source audio provider routing', () => {
   });
 
   it('rejects YouVersion before DBL or Aquifer calls', async () => {
-    vi.mocked(biblesRepo.getById).mockResolvedValue(ok({ ...fluentBible, provider: 'youversion' }));
+    vi.mocked(getBibleRecordById).mockResolvedValue(ok({ ...fluentBible, provider: 'youversion' }));
     expect(
       await getChapterSourceAudio({
         languageCode: 'eng',
@@ -59,7 +59,7 @@ describe('source audio provider routing', () => {
     { provider: 'aquifer', externalId: '11' },
     { provider: 'dbl', externalId: null },
   ] as const)('routes $provider/$externalId straight to Aquifer', async (identity) => {
-    vi.mocked(biblesRepo.getById).mockResolvedValue(ok({ ...fluentBible, ...identity }));
+    vi.mocked(getBibleRecordById).mockResolvedValue(ok({ ...fluentBible, ...identity }));
     vi.mocked(getBibles).mockResolvedValue(ok([]));
     const result = await getChapterSourceAudio({
       languageCode: 'eng',
