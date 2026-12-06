@@ -61,7 +61,9 @@ const input = z
     origin: z.enum(['typed', 'suggested_question']),
   })
   .strict();
-const prefix = z.object({ markdown, sequence: integer, complete: z.boolean(), receipt }).strict();
+const prefix = z
+  .object({ markdown, sequence: integer, complete: z.boolean(), receipt: receipt.optional() })
+  .strict();
 const attempt = z
   .object({
     attemptId: id,
@@ -96,7 +98,7 @@ export const assistantTurnRequestSchema = z
     activeVerse: integer.min(1),
     outputLanguage: z.string().min(1).max(20),
     grounding: z.enum(['configured', 'output_language', 'english']),
-    contextReceipt: receipt,
+    contextReceipt: receipt.optional(),
     briefing: prefix,
     turns: z.array(turn).max(TURN_LIMITS.turns),
     submission: z
@@ -177,8 +179,8 @@ export const turnContextSchema = z
 export type TurnContext = z.infer<typeof turnContextSchema>;
 
 // Canonical signing bytes are UTF-8 JSON.stringify(schema.parse(payload)); schema field
-// order is protocol order. The optional authenticated digest algorithm is absent in legacy
-// receipts. No timestamps, cache ids, or execution ids are signed.
+// order is protocol order. Only current-format clean-lineage receipts are accepted.
+// No timestamps, cache ids, or execution ids are signed.
 const binding = {
   protocol: z.literal(TURN_PROTOCOL),
   keyId: id,
@@ -198,7 +200,8 @@ export const turnReceiptPayloadSchema = z.discriminatedUnion('kind', [
       outputDigest: digest,
       sequence: integer,
       complete: z.boolean(),
-      outputDigestAlgorithm: z.literal(OUTPUT_DIGEST_ALGORITHM).optional(),
+      outputDigestAlgorithm: z.literal(OUTPUT_DIGEST_ALGORITHM),
+      shareable: z.literal(true),
     })
     .strict(),
 ]);
@@ -227,7 +230,7 @@ export const assistantTurnEventSchema = z.discriminatedUnion('type', [
       ...eventBinding,
       type: z.literal('turn_started'),
       outputContractVersion: z.literal('fluent-widgets-v1').optional(),
-      contextReceipt: receipt,
+      contextReceipt: receipt.optional(),
       projection: omissions,
     })
     .strict(),
@@ -237,7 +240,7 @@ export const assistantTurnEventSchema = z.discriminatedUnion('type', [
       type: z.literal('turn_delta'),
       delta: markdown,
       sequence: integer,
-      receipt,
+      receipt: receipt.optional(),
     })
     .strict(),
   z
@@ -246,11 +249,16 @@ export const assistantTurnEventSchema = z.discriminatedUnion('type', [
       type: z.literal('turn_replace'),
       markdown,
       sequence: integer,
-      receipt,
+      receipt: receipt.optional(),
     })
     .strict(),
   z
-    .object({ ...eventBinding, type: z.literal('turn_complete'), sequence: integer, receipt })
+    .object({
+      ...eventBinding,
+      type: z.literal('turn_complete'),
+      sequence: integer,
+      receipt: receipt.optional(),
+    })
     .strict(),
   z
     .object({
@@ -269,8 +277,11 @@ export const assistantTurnEventSchema = z.discriminatedUnion('type', [
 export const briefingIntegrityMetadataSchema = z
   .object({
     protocol: z.literal(TURN_PROTOCOL),
-    contextReceipt: receipt,
+    contextReceipt: receipt.optional(),
     operationId: id,
-    prefix: z.object({ sequence: integer, complete: z.boolean(), receipt }).strict().optional(),
+    prefix: z
+      .object({ sequence: integer, complete: z.boolean(), receipt: receipt.optional() })
+      .strict()
+      .optional(),
   })
   .strict();

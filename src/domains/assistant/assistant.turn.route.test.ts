@@ -118,7 +118,7 @@ describe('POST guarded turns', () => {
     expect((await post({ ...request(), historyWindow: 50 })).status).toBe(400);
   });
   it.each(['tamper', 'source', 'actor'])(
-    'returns context_changed before start/cache (%s)',
+    'continues privately without clean proof (%s)',
     async (mode) => {
       const body = request();
       if (mode === 'tamper') body.briefing.markdown += '!';
@@ -128,11 +128,11 @@ describe('POST guarded turns', () => {
           verses: [{ ...passage.verses[0], text: 'changed' }],
         });
       if (mode === 'actor') user.id++;
-      expect(await events(await post(body))).toEqual([
-        { protocol: 'fluent-turn-v1', type: 'context_changed' },
-      ]);
-      expect(cache.findCompletedArtifact).not.toHaveBeenCalled();
-      expect(BtServantClient).not.toHaveBeenCalled();
+      body.dont_cache = false;
+      const result = await events(await post(body));
+      expect(result.at(-1)?.type).toBe('turn_complete');
+      expect(result.every((event) => !('receipt' in event))).toBe(true);
+      expect(cache.publishCompletedArtifact).not.toHaveBeenCalled();
     }
   );
   it.each(['key', 'provider', 'window'])('fails closed with missing/invalid %s', async (mode) => {
@@ -145,11 +145,15 @@ describe('POST guarded turns', () => {
   });
   it('delivers exact verified projection, stable actor identity and verifiable completion', async () => {
     const body = request();
+    body.dont_cache = false;
     const result = await events(await post(body));
     expect(result.map((e) => e.type)).toEqual(['turn_started', 'turn_delta', 'turn_complete']);
     const instance = vi.mocked(BtServantClient).mock.results[0].value as MockBtInstance;
     const receipts = new receiptsModule.TurnReceipts(key, user.id, context());
-    const verified = verifyTurnTranscript(receipts, context(), body, 5);
+    const verified = verifyTurnTranscript(receipts, context(), body, 5, {
+      cacheEpoch: '1',
+      maxOutputBytes: 8 * 1024 * 1024,
+    });
     expect(verified.ok).toBe(true);
     if (!verified.ok) return;
     expect(instance.stream).toHaveBeenCalledWith(
@@ -173,10 +177,10 @@ describe('POST guarded turns', () => {
         verified.binding
       )
     ).toBe(true);
-    expect(cache.publishCompletedArtifact).not.toHaveBeenCalled();
+    expect(cache.publishCompletedArtifact).toHaveBeenCalledOnce();
   });
   it.each([undefined, true])(
-    'default/true reads hit with fresh actor receipts (%s)',
+    'default/true reads completed hits without restoring clean proof (%s)',
     async (dont_cache) => {
       vi.mocked(cache.findCompletedArtifact).mockResolvedValue({
         cacheKey: 'a'.repeat(64),
@@ -190,6 +194,7 @@ describe('POST guarded turns', () => {
       const second = await events(await post({ ...request(), dont_cache }));
       expect(vi.mocked(cache.findCompletedArtifact).mock.calls[1][0]).toBe(firstKey);
       expect(second.at(-1)).not.toEqual(first.at(-1));
+      expect([...first, ...second].every((event) => !('receipt' in event))).toBe(true);
       expect(BtServantClient).not.toHaveBeenCalled();
     }
   );
@@ -389,6 +394,7 @@ it('cache identity ignores execution and duplicate policy labels but preserves e
 
 it('verifies all history before retaining the configured newest five pairs', async () => {
   const body = request();
+  body.dont_cache = false;
   const receipts = new receiptsModule.TurnReceipts(key, user.id, context());
   for (let index = 0; index < 7; index++) {
     body.submission = {
@@ -397,7 +403,10 @@ it('verifies all history before retaining the configured newest five pairs', asy
       attemptId: `attempt-${index}`,
       input: { text: `Question ${index}`, origin: 'typed' },
     };
-    const verified = verifyTurnTranscript(receipts, context(), body, 5);
+    const verified = verifyTurnTranscript(receipts, context(), body, 5, {
+      cacheEpoch: '1',
+      maxOutputBytes: 8 * 1024 * 1024,
+    });
     expect(verified.ok).toBe(true);
     if (!verified.ok) return;
     const prefix = { markdown: `Answer ${index}`, sequence: 1, complete: true };
@@ -437,10 +446,11 @@ it('verifies all history before retaining the configured newest five pairs', asy
   expect(instance.stream.mock.calls[0][0].history).toHaveLength(5);
   vi.mocked(cache.findCompletedArtifact).mockClear();
   body.turns[0].attempts[0].prefix!.markdown += 'tampered';
-  expect(await events(await post(body))).toEqual([
-    { protocol: 'fluent-turn-v1', type: 'context_changed' },
-  ]);
-  expect(cache.findCompletedArtifact).not.toHaveBeenCalled();
+  vi.mocked(cache.publishCompletedArtifact).mockClear();
+  const privateResult = await events(await post(body));
+  expect(privateResult.at(-1)?.type).toBe('turn_complete');
+  expect(privateResult.every((event) => !('receipt' in event))).toBe(true);
+  expect(cache.publishCompletedArtifact).not.toHaveBeenCalled();
 });
 
 it('normalizes JSON syntax failures without logging submitted content', async () => {

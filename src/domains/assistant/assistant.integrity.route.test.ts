@@ -60,6 +60,7 @@ function continuation(events: Awaited<ReturnType<typeof delivery>>) {
     protocol: 'fluent-turn-v1',
     ...validBody,
     grounding: 'configured',
+    dont_cache: false,
     contextReceipt: events[0].contextReceipt,
     briefing: { markdown: 'brief', ...final.prefix },
     turns: [],
@@ -88,7 +89,7 @@ describe('guarded briefing integrity integration', () => {
     expect(assistantRouteMocks.findCompletedArtifact).not.toHaveBeenCalled();
   });
   it.each([true, false])(
-    'signs private/shared delivery (private=%s) against the current actor/context',
+    'issues clean proof only for shared delivery (private=%s)',
     async (privateDelivery) => {
       const events = await delivery(privateDelivery);
       const receipts = new receiptModule.TurnReceipts(key, 17, context());
@@ -107,15 +108,22 @@ describe('guarded briefing integrity integration', () => {
           }).success
         ).toBe(true);
       }
-      expect(verifyTurnTranscript(receipts, context(), continuation(events), 5).ok).toBe(true);
+      expect(
+        verifyTurnTranscript(receipts, context(), continuation(events), 5, {
+          cacheEpoch: '1',
+          maxOutputBytes: 8 * 1024 * 1024,
+        })
+      ).toMatchObject({ ok: true, shareable: !privateDelivery });
+      expect(Boolean(events.at(-1).prefix.receipt)).toBe(!privateDelivery);
       expect(
         verifyTurnTranscript(
           new receiptModule.TurnReceipts(key, 18, context()),
           context(),
           continuation(events),
-          5
+          5,
+          { cacheEpoch: '1', maxOutputBytes: 8 * 1024 * 1024 }
         )
-      ).toEqual({ ok: false, code: 'context_changed' });
+      ).toMatchObject({ ok: true, shareable: false });
     }
   );
   it('mints cached actor-specific receipts and verifies after the cache row disappears', async () => {
@@ -139,7 +147,8 @@ describe('guarded briefing integrity integration', () => {
         new receiptModule.TurnReceipts(key, 18, context()),
         context(),
         continuation(second),
-        5
+        5,
+        { cacheEpoch: '1', maxOutputBytes: 8 * 1024 * 1024 }
       ).ok
     ).toBe(true);
     expect(assistantRouteMocks.findCompletedArtifact).toHaveBeenCalledTimes(lookups);

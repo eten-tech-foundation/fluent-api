@@ -23,9 +23,13 @@ import * as cache from './cache/assistant-cache.repository';
 const { BtServantClient } = assistantRouteMocks;
 function laterRequest(answer = 'Earlier answer') {
   const body = request();
+  body.dont_cache = false;
   body.submission.input = { text: 'Typed earlier question', origin: 'typed' };
   const receipts = new receiptsModule.TurnReceipts(key, user.id, context());
-  const verified = verifyTurnTranscript(receipts, context(), body, 5);
+  const verified = verifyTurnTranscript(receipts, context(), body, 5, {
+    cacheEpoch: '1',
+    maxOutputBytes: 8 * 1024 * 1024,
+  });
   if (!verified.ok) throw new Error('Invalid fixture');
   const prefix = { markdown: answer, sequence: 1, complete: true };
   body.turns.push({
@@ -73,7 +77,7 @@ beforeEach(async () => {
   vi.mocked(cache.publishCompletedArtifact).mockResolvedValue(true);
 });
 it.each([false, true])(
-  'reads later exact artifacts with dont_cache %s after typed ancestry',
+  'reads later exact artifacts with dont_cache %s after intentionally explicit-false typed input with clean history',
   async (dont_cache) => {
     await events(await post(laterRequest()));
     const published = vi.mocked(cache.publishCompletedArtifact).mock.calls[0][0];

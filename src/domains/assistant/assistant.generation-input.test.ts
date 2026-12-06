@@ -5,7 +5,6 @@ import type { AssistantGenerationInput } from './assistant.generation-input';
 import { generationInputFingerprint, providerRequest } from './assistant.generation-input';
 
 const input = (overrides: Partial<AssistantGenerationInput> = {}): AssistantGenerationInput => ({
-  artifactKind: 'passage_briefing',
   message: 'exact prompt',
   history: [],
   responseLanguageHint: 'en',
@@ -21,7 +20,6 @@ const input = (overrides: Partial<AssistantGenerationInput> = {}): AssistantGene
 
 describe('canonical Assistant generation input', () => {
   it.each([
-    ['artifact kind', { artifactKind: 'passage_turn' as const }],
     ['message', { message: 'changed prompt' }],
     ['history', { history: [{ user_message: 'q', assistant_response: 'a' }] }],
     ['language', { responseLanguageHint: 'hi' }],
@@ -42,7 +40,6 @@ describe('canonical Assistant generation input', () => {
       responseLanguageHint: canonical.responseLanguageHint,
     });
     expect(Object.keys(canonical).sort()).toEqual([
-      'artifactKind',
       'cacheEpoch',
       'history',
       'message',

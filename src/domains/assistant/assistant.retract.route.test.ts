@@ -79,7 +79,10 @@ it('replaces only the current turn, signs every state and caches only the author
     'turn_complete',
   ]);
   const receipts = new receiptsModule.TurnReceipts(key, user.id, context());
-  const verified = verifyTurnTranscript(receipts, context(), body, 5);
+  const verified = verifyTurnTranscript(receipts, context(), body, 5, {
+    cacheEpoch: '1',
+    maxOutputBytes: 8 * 1024 * 1024,
+  });
   expect(verified.ok).toBe(true);
   if (!verified.ok) return;
   let markdown = '';

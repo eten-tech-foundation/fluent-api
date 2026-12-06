@@ -48,6 +48,23 @@ describe('authoritative BT replacement operations', () => {
     ]);
     expect(JSON.stringify(result.warn.mock.calls)).not.toContain('private');
   });
+  it('logs distinct provider, UTF-16, code point and UTF-8 counts without content', async () => {
+    const { warn } = await run([
+      progress('A😀漢'),
+      { type: 'retract', chars: 99, iteration: 1 },
+      complete('final'),
+    ]);
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reportedChars: 99,
+        utf16CodeUnits: 4,
+        unicodeCodePoints: 3,
+        utf8Bytes: 8,
+      }),
+      'Assistant upstream retract'
+    );
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('A😀漢');
+  });
   it('repairs a mismatching complete once and logs byte counts without content', async () => {
     const { events, warn } = await run([
       progress('private draft'),

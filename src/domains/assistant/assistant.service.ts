@@ -5,17 +5,9 @@ import type { Result } from '@/lib/types';
 
 import { ok } from '@/lib/types';
 
-import type { RetainedAssistantGeneration } from './assistant.cache';
-import type { BriefingEvent, BtServantClient } from './assistant.client';
+import type { BriefingEvent } from './assistant.client';
 import type { AssistantError, PublicBriefingEvent } from './assistant.types';
-import type { CompletedAssistantArtifact } from './cache/assistant-cache.repository';
 
-import {
-  beginGenerationCacheLookup,
-  findInFlightGeneration,
-  installOrJoinGeneration,
-  removeInFlightGeneration,
-} from './assistant.cache';
 import {
   assistantLanguageConfigurationFailure,
   loadAssistantConfig,
@@ -24,12 +16,9 @@ import {
   selectOutputLanguage,
 } from './assistant.config';
 import { resolveTurnContext } from './assistant.context';
+import { coordinateAssistantGeneration } from './assistant.coordinator';
 import { signBriefingDelivery } from './assistant.delivery';
-import {
-  acquireGeneration,
-  createAssistantClient,
-  releasePrivateGeneration,
-} from './assistant.generation';
+import { createAssistantClient, releasePrivateGeneration } from './assistant.generation';
 import {
   createBriefingGenerationInput,
   generationInputFingerprint,
@@ -38,7 +27,7 @@ import {
 import { btUserId, SHARED_ASSISTANT_ACTIONS, WIDGET_CONTRACT_VERSION } from './assistant.prompt';
 import * as repo from './assistant.repository';
 import { assistantBriefingRequestSchema, assistantFailure } from './assistant.types';
-import * as cacheRepo from './cache/assistant-cache.repository';
+import { boundedAssistantEvents } from './lib/output';
 
 interface AssistantLogger {
   info: (data: unknown, message: string) => void;
@@ -78,140 +67,6 @@ function completeEvent(
   return { ...event, ...metadata, outputContractVersion: WIDGET_CONTRACT_VERSION, cacheHit };
 }
 
-async function produceSharedBriefing(input: {
-  producer: RetainedAssistantGeneration;
-  cacheKey: string;
-  artifactMetadata: Omit<CompletedAssistantArtifact, 'cacheKey' | 'markdown'>;
-  client: BtServantClient;
-  request: { userId: string; message: string; responseLanguageHint: string };
-  onCacheWriteFailure: () => void;
-}): Promise<void> {
-  let settled = false;
-  try {
-    for await (const event of input.client.stream(input.request, input.producer.upstreamSignal)) {
-      if (event.type === 'briefing_complete') {
-        if (!event.markdown.trim()) {
-          input.producer.publish({
-            type: 'briefing_error',
-            code: 'malformed_upstream_response',
-            retryable: false,
-          });
-          settled = true;
-          break;
-        }
-        input.producer.beginCompletionWrite();
-        try {
-          await cacheRepo.publishCompletedArtifact(
-            { cacheKey: input.cacheKey, markdown: event.markdown, ...input.artifactMetadata },
-            input.producer.upstreamSignal
-          );
-        } catch {
-          input.onCacheWriteFailure();
-        }
-        input.producer.finishCompletionWrite(event);
-        settled = true;
-        break;
-      }
-      if (!input.producer.publish(event) || event.type === 'briefing_error') {
-        settled = true;
-        break;
-      }
-    }
-  } catch {
-    input.producer.publish({
-      type: 'briefing_error',
-      code: 'temporarily_unavailable',
-      retryable: true,
-    });
-    settled = true;
-  } finally {
-    if (!settled)
-      input.producer.publish({
-        type: 'briefing_error',
-        code: 'malformed_upstream_response',
-        retryable: false,
-      });
-    removeInFlightGeneration(input.cacheKey, input.producer);
-  }
-}
-
-function privateEvents(input: {
-  started: Extract<PublicBriefingEvent, { type: 'briefing_started' }>;
-  client: BtServantClient;
-  request: { userId: string; message: string; responseLanguageHint: string };
-  signal: AbortSignal;
-  metadata: { operationVersion: string; cacheEpoch: string; outputLanguage: string };
-  logTerminal: (event: BriefingEvent | { type: 'detached' }) => void;
-  release: () => void;
-}): AsyncGenerator<PublicBriefingEvent> {
-  return releasePrivateGeneration(
-    (async function* () {
-      try {
-        yield input.started;
-        for await (const event of input.client.stream(input.request, input.signal)) {
-          if (event.type === 'briefing_complete' && !event.markdown.trim()) {
-            const failure = {
-              type: 'briefing_error',
-              code: 'malformed_upstream_response',
-              retryable: false,
-            } as const;
-            yield failure;
-            input.logTerminal(failure);
-            return;
-          }
-          yield event.type === 'briefing_complete'
-            ? completeEvent(event, input.metadata, false)
-            : event;
-          if (event.type === 'briefing_complete' || event.type === 'briefing_error')
-            input.logTerminal(event);
-        }
-      } finally {
-        if (input.signal.aborted) input.logTerminal({ type: 'detached' });
-      }
-    })(),
-    input.release,
-    input.signal
-  );
-}
-
-function replayedEvents(
-  started: Extract<PublicBriefingEvent, { type: 'briefing_started' }>,
-  completed: CompletedAssistantArtifact,
-  metadata: { operationVersion: string; cacheEpoch: string; outputLanguage: string },
-  logTerminal: (event: BriefingEvent) => void
-): AsyncGenerator<PublicBriefingEvent> {
-  return (async function* () {
-    yield started;
-    yield { type: 'briefing_delta', delta: completed.markdown };
-    const event = { type: 'briefing_complete', markdown: completed.markdown } as const;
-    yield completeEvent(event, metadata, true);
-    logTerminal(event);
-  })();
-}
-
-function sharedEvents(input: {
-  started: Extract<PublicBriefingEvent, { type: 'briefing_started' }>;
-  producer: RetainedAssistantGeneration;
-  signal: AbortSignal;
-  metadata: { operationVersion: string; cacheEpoch: string; outputLanguage: string };
-  logTerminal: (event: BriefingEvent | { type: 'detached' }) => void;
-}): AsyncGenerator<PublicBriefingEvent> {
-  return (async function* () {
-    yield input.started;
-    try {
-      for await (const event of input.producer.subscribe(input.signal)) {
-        yield event.type === 'briefing_complete'
-          ? completeEvent(event, input.metadata, false)
-          : event;
-        if (event.type === 'briefing_complete' || event.type === 'briefing_error')
-          input.logTerminal(event);
-      }
-    } finally {
-      if (input.signal.aborted) input.logTerminal({ type: 'detached' });
-    }
-  })();
-}
-
 export async function createPassageBriefing(
   input: CreateBriefingInput
 ): Promise<BriefingServiceResult> {
@@ -227,12 +82,29 @@ export async function createPassageBriefing(
   const language = config.languages[parsed.data.outputLanguage];
   const grounding = resolveGrounding(language, parsed.data.grounding);
   if (!grounding) return assistantFailure('unsupported_language');
-  const passage = await repo.resolveCanonicalPassage({
-    projectId: input.projectId,
-    bookCode: parsed.data.bookCode,
-    chapter: parsed.data.chapter,
-    activeVerse: parsed.data.activeVerse,
-  });
+  const attemptId = crypto.randomUUID();
+  let passage;
+  try {
+    passage = await repo.resolveCanonicalPassage({
+      projectId: input.projectId,
+      bookCode: parsed.data.bookCode,
+      chapter: parsed.data.chapter,
+      activeVerse: parsed.data.activeVerse,
+    });
+  } catch (error) {
+    input.logger.warn(
+      {
+        err: error,
+        operationId: attemptId,
+        projectId: input.projectId,
+        bookCode: parsed.data.bookCode,
+        chapter: parsed.data.chapter,
+        activeVerse: parsed.data.activeVerse,
+      },
+      'Assistant canonical passage resolution failed'
+    );
+    return assistantFailure('temporarily_unavailable');
+  }
   if (!passage) return assistantFailure('invalid_request');
   const sharedCache = !parsed.data.ignore_cache;
   const generationInput = createBriefingGenerationInput({
@@ -257,10 +129,6 @@ export async function createPassageBriefing(
     resourceLanguage: grounding.resourceLanguage,
     groundingInstruction: grounding.instruction,
   });
-  const generationFingerprint = generationInputFingerprint(generationInput);
-  const delivery = (events: AsyncGenerator<PublicBriefingEvent>) =>
-    signBriefingDelivery(events, input.userId, context, generationFingerprint);
-  const attemptId = crypto.randomUUID();
   const contextHash = createHash('sha256')
     .update(
       JSON.stringify({
@@ -290,7 +158,6 @@ export async function createPassageBriefing(
     );
   };
   input.signal.addEventListener('abort', () => logTerminal({ type: 'detached' }), { once: true });
-  const createClient = () => createAssistantClient(config, input.logger.warn.bind(input.logger));
   const metadata = {
     operationVersion: config.operationVersion,
     cacheEpoch: config.cacheEpoch,
@@ -304,90 +171,54 @@ export async function createPassageBriefing(
     outputContractVersion: WIDGET_CONTRACT_VERSION,
     references: passage.verses.map((verse) => `${verse.bookCode} ${verse.chapter}:${verse.verse}`),
   } as const;
-  const request = providerRequest(generationInput, btUserId(input.userId));
-  if (parsed.data.ignore_cache) {
-    const release = acquireGeneration(input.userId);
-    if (!release)
-      return { ok: false, error: { code: 'generation_busy', retryable: true, retryAfter: 1 } };
-    return ok({
-      events: delivery(
-        privateEvents({
-          started,
-          client: createClient(),
-          request,
-          signal: input.signal,
-          metadata,
-          logTerminal,
-          release,
-        })
+  const coordinated = await coordinateAssistantGeneration({
+    mode: sharedCache ? 'shared' : 'full-bypass',
+    canonical: generationInput,
+    privateInput: generationInput,
+    userId: input.userId,
+    signal: input.signal,
+    source: (generation, signal) =>
+      boundedAssistantEvents(
+        createAssistantClient(config, input.logger.warn.bind(input.logger)).stream(
+          providerRequest(generation, btUserId(input.userId)),
+          signal
+        ),
+        config.budgets,
+        input.logger.warn.bind(input.logger),
+        signal
       ),
-    });
-  }
-  const cacheKey = generationFingerprint;
-  let producer = findInFlightGeneration(cacheKey);
-  let completed: CompletedAssistantArtifact | null = null;
-  let installed = false;
-  if (!producer) {
-    const releaseLookup = beginGenerationCacheLookup(cacheKey);
+    warn: (reason) =>
+      input.logger.warn(
+        { attemptId },
+        reason === 'incompatible'
+          ? 'Assistant briefing cached artifact incompatible'
+          : 'Assistant briefing cache unavailable'
+      ),
+  });
+  if (!coordinated.ok) return coordinated;
+  const { events, cacheHit, releasePrivate } = coordinated.data;
+  const publicEvents = (async function* () {
     try {
-      completed = await cacheRepo.findCompletedArtifact(cacheKey);
-      if (
-        completed &&
-        (!completed.markdown.trim() ||
-          completed.cacheEpoch !== config.cacheEpoch ||
-          completed.outputContractVersion !== WIDGET_CONTRACT_VERSION)
-      ) {
-        input.logger.warn({ attemptId }, 'Assistant briefing cached artifact incompatible');
-        completed = null;
+      yield started;
+      for await (const event of events) {
+        yield event.type === 'briefing_complete' ? completeEvent(event, metadata, cacheHit) : event;
+        if (event.type === 'briefing_complete' || event.type === 'briefing_error')
+          logTerminal(event);
       }
-    } catch {
-      input.logger.warn({ attemptId }, 'Assistant briefing cache read failed');
     } finally {
-      if (!completed) {
-        const installation = installOrJoinGeneration(cacheKey);
-        producer = installation.producer;
-        installed = installation.installed;
-      }
-      releaseLookup();
+      if (input.signal.aborted) logTerminal({ type: 'detached' });
     }
-  }
-  cacheRepo.requestExpiredArtifactCleanup(() =>
-    input.logger.warn({ attemptId }, 'Assistant briefing cache cleanup failed')
+  })();
+  const delivery = signBriefingDelivery(
+    publicEvents,
+    input.userId,
+    context,
+    generationInputFingerprint(coordinated.data.generationInput),
+    sharedCache
   );
-  if (completed)
-    return ok({
-      events: delivery(replayedEvents(started, completed, metadata, logTerminal)),
-    });
-  if (!producer) return assistantFailure('temporarily_unavailable');
-  if (installed) {
-    const release = acquireGeneration(input.userId);
-    if (!release) {
-      producer.publish({
-        type: 'briefing_error',
-        code: 'generation_busy',
-        retryable: true,
-        retryAfter: 1,
-      });
-      removeInFlightGeneration(cacheKey, producer, false);
-      return { ok: false, error: { code: 'generation_busy', retryable: true, retryAfter: 1 } };
-    }
-    const production = produceSharedBriefing({
-      producer,
-      cacheKey,
-      artifactMetadata: {
-        cacheEpoch: config.cacheEpoch,
-        outputContractVersion: WIDGET_CONTRACT_VERSION,
-      },
-      client: createClient(),
-      request,
-      onCacheWriteFailure: () =>
-        input.logger.warn({ attemptId }, 'Assistant briefing cache write failed'),
-    }).finally(release);
-    producer.attachProduction(production);
-  }
   return ok({
-    events: delivery(
-      sharedEvents({ started, producer, signal: input.signal, metadata, logTerminal })
-    ),
+    events: releasePrivate
+      ? releasePrivateGeneration(delivery, releasePrivate, input.signal)
+      : delivery,
   });
 }

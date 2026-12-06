@@ -47,9 +47,9 @@ IME composition does not submit. An immediately rejected suggested question repl
 draft with the full question. After admission, terminal and `context_changed` recovery restores the
 question only when the composer has not been edited since submission; newer edits are preserved.
 Intermediate busy retries do not trigger recovery, and cancelled, superseded, or stale attempts
-cannot replace a newer conversation's draft. Typed submission waits for a complete briefing unless
-an early suggested-question click has already established a signed frozen branch. The draft remains
-editable.
+cannot replace a newer conversation's draft. Both typed questions and suggested questions can interrupt an initial briefing once a visible
+snapshot with continuation metadata exists, including a signed partial prefix. Submission pins that
+exact snapshot; later output cannot rewrite it. The draft remains editable.
 
 A new question during generation freezes the visible prefix and starts a separate branch. Later
 output from the old attempt cannot alter that branch. Originally cacheable production may finish
@@ -57,7 +57,7 @@ and publish its completed artifact; originally private production remains no-wri
 
 Retry belongs only to the latest failed/interrupted user turn, keeps the same logical question,
 and excludes its failed attempt from provider history. A deliberate new question can include a
-nonempty signed partial answer, explicitly marked incomplete. Empty failures produce no history pair.
+nonempty partial answer, explicitly marked incomplete; sharing additionally requires clean signed evidence. Empty failures produce no history pair.
 
 One conversation owner lives for the drafting workspace, above panel remounts. Closing the sidebar
 or switching to Resources/Checks preserves the thread/draft and lets an already requested answer
@@ -69,8 +69,8 @@ is unchanged since submission, restores the pending question as an unsent draft 
 resubmission.
 
 New briefing generation starts while the pane is open. After a current foreground completion,
-Web may touch exactly the next pericope; historical completions do not trigger it and it never
-recurses. This includes read-only users, whose completed outputs can also benefit other authorized users. This optimization has speculative provider cost and can compete for the same user's generation slot; the read-only policy remains a product tradeoff.
+Web may touch exactly the next pericope. Navigation to an already warmed pericope can warm its
+successor in turn; background completion alone never recursively walks onward. This includes read-only users, whose completed outputs can also benefit other authorized users. This optimization has speculative provider cost and can compete for the same user's generation slot; the read-only policy remains a product tradeoff.
 
 ## Data flow and integrity
 
@@ -78,8 +78,8 @@ Briefing requests contain canonical selectors, output language, and bounded diag
 For any generation that can create, publish, or join a shared artifact, API supplies the fixed
 server-owned `suggested_question` action catalog and ignores the client catalog for prompting. A
 guaranteed no-write private turn may use Web's structurally bounded declarative catalog.
-Turn requests additionally contain the frozen briefing, bounded ordered visible exchanges, signed
-context/output receipts and the explicitly submitted message. API does not accept browser-selected
+Turn requests additionally contain the frozen briefing, bounded ordered visible exchanges, optional signed
+context/output receipts for clean sharing and the explicitly submitted message. API does not accept browser-selected
 provider identity, credentials, source Bible wording, system policy or automatic editor context.
 
 The API sends the exact reference-labelled configured source passage to BT Servant, together with
@@ -95,24 +95,30 @@ That identity is excluded from semantic artifact keys and does not grant Fluent 
 `POST /projects/{projectId}/assistant/turns` repeats project authorization and canonical resolution
 before cache/provider access. HMAC-SHA256 receipts with a dedicated configured key bind authenticated
 actor and canonical context, including source content/references, language, resource scope and semantic
-versions. Each visible output prefix has a signed exact-source, sequence, completeness and logical
-branch binding. Web commits text and receipt together. API verifies the full submitted branch before
-projecting history; tampering, reordering, omitted middle exchanges and incompatible branches cannot
-be promoted to trusted assistant output. Receipts are integrity evidence, not access permission.
+versions. Clean shared output carries signed exact-source, sequence, completeness and logical branch
+bindings. Web commits text and optional receipt together. Before permitting shared publication, API
+verifies every submitted clean prefix and its full branch, including exchanges omitted from provider
+history. Modified, augmented, reordered, unsigned or privately generated history cannot authorize
+shared publication. Eligible signed exact partial prefixes can continue clean chains after interruption.
 
-Cached artifacts contain no actor-specific receipts. Authorized deliveries receive fresh receipts;
-cache eviction does not invalidate an otherwise valid conversation. Missing receipt configuration
-makes turns unavailable while briefing remains usable. Key rotation deliberately invalidates previous
-receipts and requires a new briefing. Cache TTL is not a receipt lifetime. Keys and receipts are not
-logged.
+Private history is bounded untrusted context, not cryptographic sharing evidence. It can continue
+without reconstructing historical receipt/catalog digests, including when a private action catalog
+changes. Missing or invalid clean evidence selects private handling rather than blocking the conversation.
+Reusing older valid clean evidence while omitting private descendants starts a new clean branch.
+Receipts never replace fresh project authorization and canonical source resolution.
+
+Cached artifacts contain no actor-specific receipts. Only clean authorized delivery issues shareable
+lineage proof; a private completed-cache hit never restores it. Cache eviction does not invalidate an
+otherwise valid clean chain. Missing receipt configuration makes turns unavailable while briefing remains
+usable. Key rotation invalidates old clean evidence, so existing history can continue privately.
+Cache TTL is not a receipt lifetime. Keys and receipts are not logged.
 
 The concrete BT client receives API-built history, suppression flags and trusted operation/language
 instructions preceding labelled JSON user data. Literal user `#mode`/`@language` text is data rather
 than a leading transport command; this does not claim to solve model prompt injection generally.
 
 The canonical passage, selected language, grounding policy and frozen briefing appear in every
-current provider message independently of the retained history window. After full transcript
-verification, the newest whole nonempty exchanges are retained in chronological order. Default
+current provider message independently of the retained history window. After bounded transcript validation (and clean evidence verification for sharing), the newest whole nonempty exchanges are retained in chronological order. Default
 `ASSISTANT_HISTORY_WINDOW` is five pairs, configurable from 1–50 and required to match the deployed
 provider configuration. Omitted-turn metadata drives the visible reduced-context notice. The full
 local transcript remains visible; there is no automatic summary or silent per-message truncation.
@@ -131,14 +137,14 @@ The existing `{{fluent:v1:suggested_question|QUESTION}}` macro is preserved. Web
 
 The generation identity is one canonical object containing the exact provider-visible current message,
 exact provider-visible history, exact response-language hint, output-validity and contract constraints,
-cache epoch, and an artifact-kind hash-domain separator. Its fingerprint is both the shared artifact
+and cache epoch. Its fingerprint is both the shared artifact
 key and the signed turn projection digest. User, project, and organization identity, endpoint,
 operation/request/receipt identifiers, and transport timing do not enter it. A separate receipt MAC
 continues to bind the authenticated actor and authorized context and prevents history tampering and
 cross-user reuse.
 
 Provider-request construction consumes that same canonical object. An exact prompt, history, language,
-output constraint, kind, or epoch change intentionally produces a cold cache. There is no separate
+output constraint or epoch change intentionally produces a cold cache. There is no separate
 catalog digest: a catalog matters only through the exact provider prompt in the canonical generation
 input. The server canonical catalog protects shared generation, while bounded client catalog changes
 affect only guaranteed no-write private generation.
@@ -187,14 +193,24 @@ cleanup tags and are checked after lookup before replay. Publication remains fir
 database-clock expiry, bounded cleanup, and shutdown.
 
 The migration deliberately performs no data migration or legacy lookup. QA accepts a cold artifact
-cache and ephemeral receipt reset, and repopulation occurs through normal authorized generation. For turns, `dont_cache` defaults true. Exact completed artifacts may still be read; on a miss,
-true forbids in-flight joining and publication. API trusts this user-controlled preference after authorization,
-context resolution, and full signed-transcript verification. `dont_cache: false` permits
-exact-key reuse and publication at any conversation depth, without origin or ancestry gates.
-Web sends false for every new suggested-question click and true for typed submissions and
-retries. A modified client may opt its own typed content into caching. Shared generation uses
-server-canonical actions and the exact verified provider message and history as identity.
-The briefing debug `ignore_cache` bypass likewise skips reads, joining, and writes.
+cache and ephemeral receipt reset, and repopulation occurs through normal authorized generation.
+One small coordinator handles three modes after authorization and exact provider-input construction:
+shared lookup/join/publication; completed-read with private generation on miss; and full bypass.
+Briefing and follow-up public delivery remain separate. Compatibility checks are single-sourced.
+
+For turns, `dont_cache` defaults true. True is an unconditional browser veto: exact completed canonical
+artifacts can still be read, but a miss never joins or publishes. False permits sharing only with an
+authenticated clean history. Missing or invalid clean history also selects completed-read/private-miss.
+Private misses use the bounded client catalog and cannot publish under the canonical key. Private cache
+hits and misses issue no further shareable-lineage proof.
+
+Normal Web sends true for typed input, retries and every later button after typed/private ancestry.
+False is deliberately trusted for the current input after clean-history verification: API does not parse
+Markdown or prove that a button was clicked. A modified client can submit arbitrary current text with
+false and valid clean history; its exact full provider input is the shared identity. This is an intentional
+policy, not a claim that arbitrary current questions were server approved. Canonical shared actions remain
+server-owned. The briefing debug `ignore_cache` bypass skips reads, joining and writes.
+
 Cross-replica miss duplication remains possible; no distributed coordinator is introduced.
 
 Conversation state exists only in browser memory, not localStorage, IndexedDB or briefing query data.
@@ -309,12 +325,12 @@ BT progress appends Markdown; a `retract` replaces only the current assistant an
 empty string. Optional `iteration` and `chars` metadata never control retraction. Complete is
 authoritative: a different final answer emits one full replacement before completion. Matching
 completion emits none. Initial `briefing_replace` and follow-up `turn_replace` carry `markdown`
-and the next signed sequence/receipt, committing the new full state immediately. Earlier turns,
+and the next sequence plus an optional clean-lineage receipt, committing the new full state immediately. Earlier turns,
 questions and composer drafts remain intact. Existing actor-bound signed snapshots remain valid
 after later replacements, including an interruption request already in flight.
 
-Shared producers retain all ordered normalized events, including discarded text and empty
-replacements, for late subscribers. Completed cache artifacts contain only final Markdown.
+Shared producers retain ordered state-changing normalized events, including discarded text and empty
+replacements, for late subscribers. Empty append deltas are no-ops and are skipped. Completed cache artifacts contain only final Markdown.
 Current-answer bytes are measured after replacement; retained bytes include serialized normalized
 events (including completion), without compaction. There is no character-count answer limit.
 The configurable emergency ceilings above are deliberately far beyond normal answers. Web uses
@@ -322,7 +338,8 @@ the API configuration maxima, so it cannot impose a stricter answer ceiling. Fra
 bounds remain independent. A `response_safety_limit` terminal preserves visible partial output
 and shows a localized warning that it may be incomplete and repeated failures should be reported
 to the deployment administrator. This is distinct from oversized input/context. Diagnostics include
-only byte counts, ceilings, provider and metadata-validity flags, never answer or diagnostic text.
+only counts, ceilings, provider and metadata-validity flags, never answer or diagnostic text. Retraction
+diagnostics distinguish the provider-reported count, UTF-16 code units, Unicode code points and UTF-8 bytes.
 
 ### Incremental snapshots and emitted framing
 
@@ -330,9 +347,9 @@ Append accounting scans only new text and adjusts UTF-8 size for surrogate pairs
 deltas. Replacements reset accounting once. Streamed receipts sign a domain-separated SHA-256
 digest of exact UTF-16LE code units, marked by authenticated `outputDigestAlgorithm:
 "sha256-utf16le-v1"`. Hash-state copies produce exact prefix snapshots in constant work per
-commit; replacement starts a new hash. Lone surrogates remain distinguishable. Receipts without
-the marker retain the original canonical-JSON digest verification, and their canonical serialization
-is unchanged. Old valid snapshots therefore remain usable after newer receipts are issued.
+commit; replacement starts a new hash. Lone surrogates remain distinguishable. The digest marker and authenticated `shareable: true` lineage marker are required. Legacy receipt
+issuance and verification are removed; private delivery emits no shareable receipt. Older valid snapshots
+in the current format remain usable after newer snapshots are issued.
 
 The emitted-frame ceiling counts the entire UTF-8 SSE frame, including JSON escaping, id/event/data
 fields and its terminating blank line. The factor of six covers worst-case JSON control-character

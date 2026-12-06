@@ -285,9 +285,11 @@ export class BtServantClient {
             this.options.warn?.(
               {
                 provider: 'bt-servant',
-                previousBytes: Buffer.byteLength(accumulated),
+                reportedChars: typeof eventRecord.chars === 'number' ? eventRecord.chars : null,
                 iterationValid: Number.isSafeInteger(eventRecord.iteration),
-                charsMatch: eventRecord.chars === accumulated.length,
+                utf16CodeUnits: accumulated.length,
+                unicodeCodePoints: [...accumulated].length,
+                utf8Bytes: Buffer.byteLength(accumulated),
               },
               'Assistant upstream retract'
             );

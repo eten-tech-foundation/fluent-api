@@ -30,9 +30,13 @@ it.each(['briefing', 'turn'] as const)(
     const receipts = new receiptModule.TurnReceipts(key, 17, context);
     vi.spyOn(receiptModule, 'loadReceiptKey').mockReturnValue(key);
     const request = assistantTurnRequestSchema.parse(fixture.request);
+    request.dont_cache = false;
     request.contextReceipt = receipts.contextReceipt();
     request.briefing.receipt = receipts.prefix(receipts.briefingBinding(), request.briefing);
-    const verified = verifyTurnTranscript(receipts, context, request, 5);
+    const verified = verifyTurnTranscript(receipts, context, request, 5, {
+      cacheEpoch: '1',
+      maxOutputBytes: 8 * 1024 * 1024,
+    });
     if (!verified.ok) throw new Error('Invalid work fixture');
     const total = ASSISTANT_SAFETY_LIMITS.answerBytes;
     const chunk = 'x'.repeat(1024);
@@ -72,7 +76,7 @@ it.each(['briefing', 'turn'] as const)(
       if (typeof value === 'string') scannedUnits += value.length;
       return originalByteLength(value, encoding);
     });
-    const legacy = vi.spyOn(receiptModule.TurnReceipts.prototype, 'prefix');
+    const oneShot = vi.spyOn(receiptModule.TurnReceipts.prototype, 'prefix');
     const events =
       operation === 'briefing'
         ? signBriefingDelivery(briefing(), 17, context)
@@ -84,7 +88,7 @@ it.each(['briefing', 'turn'] as const)(
             new AbortController().signal
           );
     let commits = 0;
-    let terminal: { sequence: number; complete: boolean; receipt: string } | undefined;
+    let terminal: { sequence: number; complete: boolean; receipt?: string } | undefined;
     for await (const event of events) {
       if (event.type === 'briefing_delta' || event.type === 'turn_delta') commits++;
       if (event.type === 'briefing_complete' && 'prefix' in event) terminal = event.prefix;
@@ -92,7 +96,7 @@ it.each(['briefing', 'turn'] as const)(
         terminal = { sequence: event.sequence, complete: true, receipt: event.receipt };
     }
     expect(commits).toBe(total / chunk.length); // retain smooth, immediate visible commits
-    expect(legacy).not.toHaveBeenCalled();
+    expect(oneShot).not.toHaveBeenCalled();
     expect(scannedUnits).toBeLessThan(total * 8);
     // SHA-256 copying/final padding touches at most two fixed-size blocks per receipt.
     expect(hashBytes + copies.mock.calls.length * 128).toBeLessThan(total * 3);

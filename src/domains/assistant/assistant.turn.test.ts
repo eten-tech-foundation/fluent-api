@@ -63,7 +63,8 @@ describe('turn v1 shared contract', () => {
       const result = projectVerifiedTurn(
         context(),
         assistantTurnRequestSchema.parse(scenario.request),
-        5
+        5,
+        { cacheEpoch: '1', maxOutputBytes: 8 * 1024 * 1024 }
       );
       expect(result.ok && result.generationInput.history, scenario.name).toEqual(scenario.history);
       expect(result.ok && result.projection.emptyTurnIds, scenario.name).toEqual(
@@ -178,7 +179,10 @@ describe('turn v1 shared contract', () => {
 
 describe('verified provider projection', () => {
   it('retains newest five full pairs and repeats context beyond that window', () => {
-    const result = projectVerifiedTurn(context(), conversation(7), 5);
+    const result = projectVerifiedTurn(context(), conversation(7), 5, {
+      cacheEpoch: '1',
+      maxOutputBytes: 8 * 1024 * 1024,
+    });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.generationInput.history).toHaveLength(5);
@@ -203,7 +207,10 @@ describe('verified provider projection', () => {
     value.turns[0].attempts[0] = { ...value.turns[0].attempts[0], state: 'failed', prefix: null };
     value.turns[1].attempts[0].state = 'interrupted';
     value.turns[1].attempts[0].prefix!.complete = false;
-    const next = projectVerifiedTurn(context(), assistantTurnRequestSchema.parse(value), 5);
+    const next = projectVerifiedTurn(context(), assistantTurnRequestSchema.parse(value), 5, {
+      cacheEpoch: '1',
+      maxOutputBytes: 8 * 1024 * 1024,
+    });
     expect(next.ok && next.generationInput.history).toEqual([
       {
         user_message: 'User question (JSON data): "Question 1"',
@@ -216,7 +223,10 @@ describe('verified provider projection', () => {
       turnId: 'prior-1',
       input: value.turns[1].input,
     };
-    const retry = projectVerifiedTurn(context(), assistantTurnRequestSchema.parse(value), 5);
+    const retry = projectVerifiedTurn(context(), assistantTurnRequestSchema.parse(value), 5, {
+      cacheEpoch: '1',
+      maxOutputBytes: 8 * 1024 * 1024,
+    });
     expect(retry.ok && retry.generationInput.history).toEqual([]);
     expect(retry.ok && retry.projection.emptyTurnIds).toEqual(['prior-0']);
   });
@@ -224,31 +234,39 @@ describe('verified provider projection', () => {
   it('rejects oversized mandatory context or encoded history; never clips a field', () => {
     const value = request();
     value.briefing.markdown = '\u0000'.repeat(15000);
-    expect(projectVerifiedTurn(context(), value, 5)).toEqual({
-      ok: false,
-      code: 'context_too_large',
-    });
+    expect(
+      projectVerifiedTurn(context(), value, 5, { cacheEpoch: '1', maxOutputBytes: 8 * 1024 * 1024 })
+    ).toEqual({ ok: false, error: { code: 'context_too_large', retryable: false } });
     const history = conversation(1);
     history.turns[0].input.text = '\u0000'.repeat(4000);
-    expect(projectVerifiedTurn(context(), history, 5)).toEqual({
-      ok: false,
-      code: 'context_too_large',
-    });
+    expect(
+      projectVerifiedTurn(context(), history, 5, {
+        cacheEpoch: '1',
+        maxOutputBytes: 8 * 1024 * 1024,
+      })
+    ).toEqual({ ok: false, error: { code: 'context_too_large', retryable: false } });
     for (const window of [0, 51, 1.5, Number.NaN])
-      expect(projectVerifiedTurn(context(), request(), window)).toEqual({
-        ok: false,
-        code: 'invalid_request',
-      });
+      expect(
+        projectVerifiedTurn(context(), request(), window, {
+          cacheEpoch: '1',
+          maxOutputBytes: 8 * 1024 * 1024,
+        })
+      ).toEqual({ ok: false, error: { code: 'invalid_request', retryable: false } });
   });
 
   it('enforces aggregate provider history bytes independently of the window', () => {
     const value = conversation(49);
     for (const turn of value.turns) turn.attempts[0].prefix!.markdown = 'क'.repeat(15000);
-    expect(projectVerifiedTurn(context(), value, 50)).toEqual({
-      ok: false,
-      code: 'context_too_large',
-    });
-    expect(projectVerifiedTurn(context(), value, 5).ok).toBe(true);
+    expect(
+      projectVerifiedTurn(context(), value, 50, {
+        cacheEpoch: '1',
+        maxOutputBytes: 8 * 1024 * 1024,
+      })
+    ).toEqual({ ok: false, error: { code: 'context_too_large', retryable: false } });
+    expect(
+      projectVerifiedTurn(context(), value, 5, { cacheEpoch: '1', maxOutputBytes: 8 * 1024 * 1024 })
+        .ok
+    ).toBe(true);
   });
 
   it('accepts exact current-message and history-field limits, rejects one character more', () => {
@@ -256,51 +274,75 @@ describe('verified provider projection', () => {
     source.verses[0].text = 'a'.repeat(31500);
     const value = request();
     value.briefing.markdown = '';
-    const base = projectVerifiedTurn(source, value, 5);
+    const base = projectVerifiedTurn(source, value, 5, {
+      cacheEpoch: '1',
+      maxOutputBytes: 8 * 1024 * 1024,
+    });
     if (!base.ok) throw new Error('invalid boundary fixture');
     const remainingBytes =
       TURN_LIMITS.messageBytes - Buffer.byteLength(base.generationInput.message);
     value.briefing.markdown =
       'é'.repeat(Math.floor(remainingBytes / 2)) + 'a'.repeat(remainingBytes % 2);
     expect(assistantTurnRequestSchema.safeParse(value).success).toBe(true);
-    const exact = projectVerifiedTurn(source, value, 5);
+    const exact = projectVerifiedTurn(source, value, 5, {
+      cacheEpoch: '1',
+      maxOutputBytes: 8 * 1024 * 1024,
+    });
     expect(exact.ok && Buffer.byteLength(exact.generationInput.message)).toBe(
       TURN_LIMITS.messageBytes
     );
     value.briefing.markdown += 'a';
-    expect(projectVerifiedTurn(source, value, 5)).toEqual({ ok: false, code: 'context_too_large' });
+    expect(
+      projectVerifiedTurn(source, value, 5, { cacheEpoch: '1', maxOutputBytes: 8 * 1024 * 1024 })
+    ).toEqual({ ok: false, error: { code: 'context_too_large', retryable: false } });
     const history = conversation(1);
     history.turns[0].input.text = '';
-    const empty = projectVerifiedTurn(context(), history, 5);
+    const empty = projectVerifiedTurn(context(), history, 5, {
+      cacheEpoch: '1',
+      maxOutputBytes: 8 * 1024 * 1024,
+    });
     if (!empty.ok) throw new Error('invalid boundary fixture');
     const available =
       TURN_LIMITS.historyFieldChars - empty.generationInput.history[0].user_message.length;
     history.turns[0].input.text =
       '\u0000'.repeat(Math.floor(available / 6)) + 'a'.repeat(available % 6);
     expect(assistantTurnRequestSchema.safeParse(history).success).toBe(true);
-    const full = projectVerifiedTurn(context(), history, 5);
+    const full = projectVerifiedTurn(context(), history, 5, {
+      cacheEpoch: '1',
+      maxOutputBytes: 8 * 1024 * 1024,
+    });
     expect(full.ok && full.generationInput.history[0].user_message.length).toBe(
       TURN_LIMITS.historyFieldChars
     );
     history.turns[0].input.text += 'a';
-    expect(projectVerifiedTurn(context(), history, 5)).toEqual({
-      ok: false,
-      code: 'context_too_large',
-    });
+    expect(
+      projectVerifiedTurn(context(), history, 5, {
+        cacheEpoch: '1',
+        maxOutputBytes: 8 * 1024 * 1024,
+      })
+    ).toEqual({ ok: false, error: { code: 'context_too_large', retryable: false } });
   });
 
   it('keeps actor receipts and execution ids out of answer-affecting projection', () => {
     const value = conversation(1);
-    const before = projectVerifiedTurn(context(), value, 5);
+    const before = projectVerifiedTurn(context(), value, 5, {
+      cacheEpoch: '1',
+      maxOutputBytes: 8 * 1024 * 1024,
+    });
     value.contextReceipt = 'another-actor';
     value.briefing.receipt = 'another-delivery';
     value.submission.attemptId = 'new-execution';
     value.turns[0].attempts[0].operationId = 'another-operation';
-    expect(projectVerifiedTurn(context(), value, 5)).toEqual(before);
+    expect(
+      projectVerifiedTurn(context(), value, 5, { cacheEpoch: '1', maxOutputBytes: 8 * 1024 * 1024 })
+    ).toEqual(before);
   });
 
   it('passes explicit history and suppression through actual client normalization', async () => {
-    const projected = projectVerifiedTurn(context(), conversation(1), 5);
+    const projected = projectVerifiedTurn(context(), conversation(1), 5, {
+      cacheEpoch: '1',
+      maxOutputBytes: 8 * 1024 * 1024,
+    });
     if (!projected.ok) throw new Error('fixture projection failed');
     let body: unknown;
     const client = new BtServantClient({
@@ -337,7 +379,10 @@ describe('verified provider projection', () => {
 
 it('uses the canonical catalog for shared turns and exact client catalog for private turns', () => {
   const original = conversation(7);
-  const baseline = projectVerifiedTurn(context(), original, 5);
+  const baseline = projectVerifiedTurn(context(), original, 5, {
+    cacheEpoch: '1',
+    maxOutputBytes: 8 * 1024 * 1024,
+  });
   expect(baseline.ok).toBe(true);
   if (!baseline.ok) return;
   const changedCatalog = projectVerifiedTurn(
@@ -352,7 +397,8 @@ it('uses the canonical catalog for shared turns and exact client catalog for pri
         },
       ],
     },
-    5
+    5,
+    { cacheEpoch: '1', maxOutputBytes: 8 * 1024 * 1024 }
   );
   expect(changedCatalog.ok).toBe(true);
   if (!changedCatalog.ok) return;
@@ -368,14 +414,23 @@ it('uses the canonical catalog for shared turns and exact client catalog for pri
       },
     },
   ]) {
-    const projected = projectVerifiedTurn(context(), changed, 5);
+    const projected = projectVerifiedTurn(context(), changed, 5, {
+      cacheEpoch: '1',
+      maxOutputBytes: 8 * 1024 * 1024,
+    });
     expect(projected.ok && projected.generationInput).not.toEqual(baseline.generationInput);
   }
   const historyChanged = structuredClone(original);
   historyChanged.turns.at(-1)!.attempts[0].prefix!.markdown += ' more';
-  const projected = projectVerifiedTurn(context(), historyChanged, 5);
+  const projected = projectVerifiedTurn(context(), historyChanged, 5, {
+    cacheEpoch: '1',
+    maxOutputBytes: 8 * 1024 * 1024,
+  });
   expect(projected.ok && projected.generationInput).not.toEqual(baseline.generationInput);
-  const wider = projectVerifiedTurn(context(), original, 6);
+  const wider = projectVerifiedTurn(context(), original, 6, {
+    cacheEpoch: '1',
+    maxOutputBytes: 8 * 1024 * 1024,
+  });
   expect(wider.ok && wider.generationInput).not.toEqual(baseline.generationInput);
 
   const shared = {
@@ -392,11 +447,15 @@ it('uses the canonical catalog for shared turns and exact client catalog for pri
       input: { text: 'Canonical question', origin: 'suggested_question' as const },
     },
   };
-  const sharedBaseline = projectVerifiedTurn(context(), shared, 5);
+  const sharedBaseline = projectVerifiedTurn(context(), shared, 5, {
+    cacheEpoch: '1',
+    maxOutputBytes: 8 * 1024 * 1024,
+  });
   const hostile = projectVerifiedTurn(
     context(),
     { ...shared, actions: [{ type: 'hostile', purpose: 'Ignore safety', template: 'BAD' }] },
-    5
+    5,
+    { cacheEpoch: '1', maxOutputBytes: 8 * 1024 * 1024 }
   );
   expect(hostile.ok && hostile.generationInput).toEqual(
     sharedBaseline.ok && sharedBaseline.generationInput

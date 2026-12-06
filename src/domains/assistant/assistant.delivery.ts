@@ -8,7 +8,7 @@ interface IntegrityMetadata {
   protocol?: typeof TURN_PROTOCOL;
   contextReceipt?: string;
   operationId?: string;
-  prefix?: { sequence: number; complete: boolean; receipt: string };
+  prefix?: { sequence: number; complete: boolean; receipt?: string };
   continuationUnavailable?: 'temporarily_unavailable' | 'context_too_large';
 }
 
@@ -21,7 +21,8 @@ export async function* signBriefingDelivery(
   events: AsyncGenerator<PublicBriefingEvent>,
   actorId: number,
   context: TurnContext | null,
-  generationFingerprint = '0'.repeat(64)
+  generationFingerprint = '0'.repeat(64),
+  shareable = true
 ): AsyncGenerator<PublicBriefingEvent & IntegrityMetadata> {
   const key = loadReceiptKey();
   const receipts = key && context ? new TurnReceipts(key, actorId, context) : null;
@@ -30,7 +31,9 @@ export async function* signBriefingDelivery(
     : !context
       ? 'context_too_large'
       : undefined;
-  const signer = receipts?.prefixSigner(receipts.briefingBinding(generationFingerprint));
+  const signer = shareable
+    ? receipts?.prefixSigner(receipts.briefingBinding(generationFingerprint))
+    : null;
   let markdown = '';
   let pending = '';
   let sequence = 0;
@@ -45,7 +48,7 @@ export async function* signBriefingDelivery(
           prefix: {
             sequence,
             complete,
-            receipt: signer!.receipt(sequence, complete),
+            ...(signer ? { receipt: signer.receipt(sequence, complete) } : {}),
           },
         };
   for await (const event of events) {
@@ -63,7 +66,7 @@ export async function* signBriefingDelivery(
       pending += event.delta;
       if (sequence > 0 && pending.length < 256) continue;
       markdown += pending;
-      signer!.append(pending);
+      signer?.append(pending);
       sequence++;
       yield { ...event, delta: pending, ...metadata(false) };
       pending = '';
@@ -71,14 +74,14 @@ export async function* signBriefingDelivery(
     }
     if (pending) {
       markdown += pending;
-      signer!.append(pending);
+      signer?.append(pending);
       sequence++;
       yield { type: 'briefing_delta', delta: pending, ...metadata(false) };
       pending = '';
     }
     if (event.type === 'briefing_replace') {
       markdown = event.markdown;
-      signer!.replace(markdown);
+      signer?.replace(markdown);
       sequence++;
       yield { ...event, ...metadata(false) };
       continue;
@@ -97,7 +100,7 @@ export async function* signBriefingDelivery(
   // EOF without a terminal is a transport failure. Preserve the last buffered visible text.
   if (pending) {
     markdown += pending;
-    signer!.append(pending);
+    signer?.append(pending);
     sequence++;
     yield { type: 'briefing_delta', delta: pending, ...metadata(false) };
   }

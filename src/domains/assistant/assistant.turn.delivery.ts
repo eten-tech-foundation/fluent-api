@@ -7,7 +7,7 @@ import { TURN_PROTOCOL } from './assistant.turn.types';
 
 type Verified = Extract<ReturnType<typeof verifyTurnTranscript>, { ok: true }>;
 
-/** Each subscriber gets actor-bound receipts; pending text and its receipt commit together. */
+/** Only clean subscribers get actor-bound lineage receipts; text and optional proof commit together. */
 export async function* deliverTurn(
   events: AsyncIterable<BriefingEvent>,
   receipts: TurnReceipts,
@@ -29,11 +29,11 @@ export async function* deliverTurn(
     contextReceipt: receipts.contextReceipt(),
     projection: verified.projection.projection,
   };
-  const signer = receipts.prefixSigner(verified.binding);
+  const signer = verified.shareable ? receipts.prefixSigner(verified.binding) : null;
   let pending = '';
   let sequence = 0;
   const delta = () => {
-    signer.append(pending);
+    signer?.append(pending);
     const text = pending;
     pending = '';
     sequence++;
@@ -42,7 +42,7 @@ export async function* deliverTurn(
       type: 'turn_delta' as const,
       delta: text,
       sequence,
-      receipt: signer.receipt(sequence, false),
+      ...(signer ? { receipt: signer.receipt(sequence, false) } : {}),
     };
   };
   for await (const event of events) {
@@ -54,14 +54,14 @@ export async function* deliverTurn(
     }
     if (pending) yield delta();
     if (event.type === 'briefing_replace') {
-      signer.replace(event.markdown);
+      signer?.replace(event.markdown);
       sequence++;
       yield {
         ...identity,
         type: 'turn_replace' as const,
         markdown: event.markdown,
         sequence,
-        receipt: signer.receipt(sequence, false),
+        ...(signer ? { receipt: signer.receipt(sequence, false) } : {}),
       };
       continue;
     }
@@ -70,7 +70,7 @@ export async function* deliverTurn(
         ...identity,
         type: 'turn_complete' as const,
         sequence,
-        receipt: signer.receipt(sequence, true),
+        ...(signer ? { receipt: signer.receipt(sequence, true) } : {}),
       };
     } else {
       yield {

@@ -21,6 +21,7 @@ type PrefixBinding = Omit<
   | 'actorId'
   | 'contextDigest'
   | 'kind'
+  | 'shareable'
   | 'outputDigestAlgorithm'
   | 'outputDigest'
   | 'sequence'
@@ -82,22 +83,16 @@ export class TurnReceipts {
     return this.sign({ ...this.binding(), kind: 'context' });
   }
 
-  /** Legacy canonical-JSON digest issuance, retained for portable fixtures and non-stream callers.
-   * Streaming delivery uses prefixSigner so work never scales with the accumulated prefix. */
+  /** One-shot current-format helper for callers that already hold a complete prefix. */
   prefix(
     binding: PrefixBinding,
     prefix: { markdown: string; sequence: number; complete: boolean }
   ): string {
     if (Buffer.byteLength(prefix.markdown) > TURN_LIMITS.outputBytes)
       throw new Error('Continuation output exceeds limit');
-    return this.sign({
-      ...this.binding(),
-      kind: 'prefix',
-      ...binding,
-      outputDigest: integrityDigest('output', prefix.markdown),
-      sequence: prefix.sequence,
-      complete: prefix.complete,
-    });
+    const signer = this.prefixSigner(binding);
+    signer.append(prefix.markdown);
+    return signer.receipt(prefix.sequence, prefix.complete);
   }
 
   /** Each delivery owns one incremental state. Snapshots bind exact visible text, sequence,
@@ -118,6 +113,7 @@ export class TurnReceipts {
           sequence,
           complete,
           outputDigestAlgorithm: OUTPUT_DIGEST_ALGORITHM,
+          shareable: true,
         });
       },
     };
@@ -148,13 +144,12 @@ export class TurnReceipts {
   }
 
   verifyPrefix(prefix: AssistantTurnRequest['briefing'], binding: PrefixBinding): boolean {
+    if (!prefix.receipt) return false;
     const value = this.verify(prefix.receipt);
     if (value?.kind !== 'prefix') return false;
     const output = new OutputDigest();
-    if (value.outputDigestAlgorithm) output.append(prefix.markdown);
-    const outputDigest = value.outputDigestAlgorithm
-      ? output.snapshot()
-      : integrityDigest('output', prefix.markdown);
+    output.append(prefix.markdown);
+    const outputDigest = output.snapshot();
     return (
       value.kind === 'prefix' &&
       value.operation === binding.operation &&

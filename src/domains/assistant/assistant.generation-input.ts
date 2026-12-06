@@ -6,6 +6,11 @@ import type { AssistantActions } from './assistant.types';
 import { buildBriefingPrompt, WIDGET_CONTRACT_VERSION } from './assistant.prompt';
 import { integrityDigest } from './assistant.receipts';
 
+export interface AssistantCompatibility {
+  cacheEpoch: string;
+  maxOutputBytes: number;
+}
+
 export interface AssistantOutputConstraints {
   contractVersion: string;
   maxBytes: number;
@@ -15,7 +20,6 @@ export interface AssistantOutputConstraints {
 
 /** Exact provider-visible input plus the explicit output/cache compatibility envelope. */
 export interface AssistantGenerationInput {
-  artifactKind: 'passage_briefing' | 'passage_turn';
   message: string;
   history: BtHistoryPair[];
   responseLanguageHint: string;
@@ -40,7 +44,6 @@ export function createBriefingGenerationInput(input: {
   cacheEpoch: string;
 }): AssistantGenerationInput {
   return {
-    artifactKind: 'passage_briefing',
     message: buildBriefingPrompt(input),
     history: [],
     responseLanguageHint: input.language.responseLanguageHint,

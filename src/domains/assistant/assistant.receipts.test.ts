@@ -22,14 +22,17 @@ const key = parseReceiptKey({
 })!;
 const receipts = new TurnReceipts(key, 17, context);
 function request() {
-  const value = assistantTurnRequestSchema.parse(fixture.request);
+  const value = assistantTurnRequestSchema.parse({ ...fixture.request, dont_cache: false });
   value.contextReceipt = receipts.contextReceipt();
   value.briefing.receipt = receipts.prefix(receipts.briefingBinding(), value.briefing);
   return value;
 }
 function append(value: AssistantTurnRequest, markdown: string | null = 'Answer', complete = true) {
-  const verified = verifyTurnTranscript(receipts, context, value, 2);
-  if (!verified.ok) throw new Error(verified.code);
+  const verified = verifyTurnTranscript(receipts, context, value, 2, {
+    cacheEpoch: '1',
+    maxOutputBytes: 8 * 1024 * 1024,
+  });
+  if (!verified.ok) throw new Error(verified.error.code);
   const prefix = markdown === null ? null : { markdown, complete, sequence: 1, receipt: '' };
   if (prefix) prefix.receipt = receipts.prefix(verified.binding, prefix);
   const attempt = {
@@ -78,10 +81,12 @@ describe('canonical HMAC receipt framing', () => {
         ASSISTANT_RECEIPT_KEY_HEX: golden.keyHex,
       })
     ).toBeNull();
-    expect(verifyTurnTranscript(null, context, request(), 2)).toEqual({
-      ok: false,
-      code: 'temporarily_unavailable',
-    });
+    expect(
+      verifyTurnTranscript(null, context, request(), 2, {
+        cacheEpoch: '1',
+        maxOutputBytes: 8 * 1024 * 1024,
+      })
+    ).toEqual({ ok: false, error: { code: 'temporarily_unavailable', retryable: true } });
   });
   it('rejects forged, oversized, noncanonical, unknown-version and rotated-key tokens', () => {
     const signed = (payload: unknown) => {
@@ -109,37 +114,48 @@ describe('canonical HMAC receipt framing', () => {
   });
 });
 
-describe('full bounded transcript verification', () => {
-  it('authenticates actor, source, language, project, policy, resource and current context', () => {
-    const value = append(request());
-    for (const changed of [
-      { projectId: 2 },
-      { outputLanguage: 'hi' },
-      { sourceBible: 'Other' },
-      { sourceRevision: 'next' },
-      { resourceRevision: 'next' },
-      { profileVersion: 'next' },
-      { resourcePolicyVersion: 'next' },
-      { epoch: 'next' },
-      { authorizationScope: 'b'.repeat(64) },
-      { verses: [{ ...context.verses[0], text: 'tampered source' }] },
-    ]) {
-      const current = { ...context, ...changed };
-      expect(verifyTurnTranscript(new TurnReceipts(key, 17, current), current, value, 2)).toEqual({
-        ok: false,
-        code: 'context_changed',
-      });
-    }
-    expect(verifyTurnTranscript(new TurnReceipts(key, 18, context), context, value, 2)).toEqual({
-      ok: false,
-      code: 'context_changed',
-    });
-    expect(verifyTurnTranscript(receipts, { ...context, epoch: 'next' }, value, 2)).toEqual({
-      ok: false,
-      code: 'context_changed',
-    });
+describe('clean sharing evidence and bounded private history', () => {
+  const compatibility = { cacheEpoch: '1', maxOutputBytes: 8 * 1024 * 1024 };
+  const verify = (body: unknown, window = 2) =>
+    verifyTurnTranscript(receipts, context, body, window, compatibility);
+
+  it('extends an authentic clean chain and permits early exact signed partial output', () => {
+    const value = request();
+    value.briefing.complete = false;
+    value.briefing.receipt = receipts.prefix(receipts.briefingBinding(), value.briefing);
+    append(value, 'partial', false);
+    append(value, 'later answer');
+    expect(verify(value)).toMatchObject({ ok: true, shareable: true });
   });
-  it('rejects exact output, completion, sequence and input tampering', () => {
+
+  it('trusts explicit false for arbitrary current text without parsing a parent button', () => {
+    const value = append(request());
+    value.submission.input = { text: 'This arbitrary question is not a button', origin: 'typed' };
+    expect(verify(value)).toMatchObject({ ok: true, shareable: true });
+    value.dont_cache = true;
+    expect(verify(value)).toMatchObject({ ok: true, shareable: false });
+  });
+
+  it('keeps private history usable across catalog changes without requiring old signatures', () => {
+    const value = append(request());
+    delete value.turns[0].attempts[0].prefix!.receipt;
+    delete value.contextReceipt;
+    value.dont_cache = false;
+    const before = verify(value);
+    value.actions = [{ type: 'future_action', purpose: 'A new action', template: 'new template' }];
+    const after = verify(value);
+    expect(before).toMatchObject({ ok: true, shareable: false });
+    expect(after).toMatchObject({ ok: true, shareable: false });
+    if (before.ok && after.ok)
+      expect(after.projection.generationInput.message).not.toBe(
+        before.projection.generationInput.message
+      );
+  });
+
+  it('does not let tampering, augmentation, omitted middle history or old actor evidence authorize sharing', () => {
+    const value = request();
+    for (let i = 0; i < 5; i++) append(value);
+    expect(verify(value)).toMatchObject({ ok: true, shareable: true });
     for (const mutate of [
       (v: AssistantTurnRequest) => {
         v.turns[0].input.text += ' ';
@@ -160,156 +176,58 @@ describe('full bounded transcript verification', () => {
       (v: AssistantTurnRequest) => {
         v.briefing.markdown += ' ';
       },
-    ]) {
-      const value = append(request());
-      mutate(value);
-      expect(verifyTurnTranscript(receipts, context, value, 2)).toEqual({
-        ok: false,
-        code: 'context_changed',
-      });
-    }
-  });
-  it('verifies omitted older exchanges before history-window reduction and rejects reorder/middle omission/splice', () => {
-    const value = request();
-    for (let i = 0; i < 5; i++) append(value);
-    const good = verifyTurnTranscript(receipts, context, value, 2);
-    expect(good.ok && good.projection.projection.omittedTurnIds).toHaveLength(3);
-    for (const mutate of [
       (v: AssistantTurnRequest) => {
-        v.turns[0].attempts[0].prefix!.markdown += 'tamper';
+        v.turns.splice(1, 1);
       },
       (v: AssistantTurnRequest) => {
         [v.turns[0], v.turns[1]] = [v.turns[1], v.turns[0]];
       },
       (v: AssistantTurnRequest) => {
-        v.turns.splice(1, 1);
+        v.turns[2].attempts[0].prefix = v.turns[1].attempts[0].prefix;
       },
       (v: AssistantTurnRequest) => {
-        v.turns[2].attempts[0].prefix = v.turns[1].attempts[0].prefix;
+        v.turns[0].attempts[0].prefix = null;
+        v.turns[0].attempts[0].state = 'failed';
+      },
+      (v: AssistantTurnRequest) => {
+        v.contextReceipt = 'invalid';
       },
     ]) {
       const copy = structuredClone(value);
       mutate(copy);
-      expect(verifyTurnTranscript(receipts, context, copy, 2)).toEqual({
-        ok: false,
-        code: 'context_changed',
-      });
+      expect(verify(copy)).toMatchObject({ ok: true, shareable: false });
     }
+    expect(
+      verifyTurnTranscript(new TurnReceipts(key, 18, context), context, value, 2, compatibility)
+    ).toMatchObject({ ok: true, shareable: false });
+    expect(verify(value, 1)).toMatchObject({ ok: true, shareable: false });
   });
-  it('allows early frozen briefing, retry replacement and later input without failed suffix as parent', () => {
-    const value = request();
-    value.briefing.complete = false;
-    value.briefing.receipt = receipts.prefix(receipts.briefingBinding(), value.briefing);
-    append(value, 'partial', false);
-    value.submission = {
-      kind: 'retry',
-      turnId: value.turns[0].turnId,
-      attemptId: 'replacement',
-      input: value.turns[0].input,
-    };
-    const retry = verifyTurnTranscript(receipts, context, value, 2);
-    expect(retry.ok && retry.projection.generationInput.history).toEqual([]);
-    append(value, 'replacement complete');
-    append(value, 'later answer');
-    append(value, 'third answer');
-    append(value, 'fourth answer');
-    expect(verifyTurnTranscript(receipts, context, value, 2).ok).toBe(true);
-    value.turns[0].attempts[0].prefix!.markdown = 'tampered nonselected attempt';
-    expect(verifyTurnTranscript(receipts, context, value, 2)).toEqual({
-      ok: false,
-      code: 'context_changed',
-    });
-  });
-  it('binds empty failed inputs and deliberate new-input partial branches', () => {
-    for (const output of [null, '', 'partial']) {
-      const value = append(request(), output, false);
-      const before = verifyTurnTranscript(receipts, context, value, 2);
-      expect(before.ok && before.projection.generationInput.history.length).toBe(output ? 1 : 0);
-      append(value);
-      expect(verifyTurnTranscript(receipts, context, value, 2).ok).toBe(true);
-      value.turns.splice(0, 1);
-      expect(verifyTurnTranscript(receipts, context, value, 2)).toEqual({
-        ok: false,
-        code: 'context_changed',
-      });
-    }
-  });
-  it('supports repeated retries after empty/partial failure and binds their replacement parent', () => {
-    for (const firstOutput of [null, '', 'partial']) {
-      const value = append(request(), firstOutput, false);
-      for (let index = 1; index < 4; index++) {
-        value.submission = {
-          kind: 'retry',
-          turnId: value.turns[0].turnId,
-          attemptId: `retry-${index}`,
-          input: value.turns[0].input,
-        };
-        append(value, index === 3 ? 'completed replacement' : 'still partial', index === 3);
-      }
-      append(value, 'child');
-      expect(verifyTurnTranscript(receipts, context, value, 2).ok).toBe(true);
-      value.turns[0].selectedAttemptId = value.turns[0].attempts[0].attemptId;
-      expect(verifyTurnTranscript(receipts, context, value, 2)).toEqual({
-        ok: false,
-        code: 'context_changed',
-      });
-    }
-  });
-  it('detects mutation of empty-turn input once a signed child binds it', () => {
-    const value = append(request(), null, false);
-    append(value);
-    value.turns[0].input.text = 'other empty input';
-    expect(verifyTurnTranscript(receipts, context, value, 2)).toEqual({
-      ok: false,
-      code: 'context_changed',
-    });
-  });
-  it('canonicalizes context key order and excludes delivery ids from semantic lineage', () => {
+
+  it('permits branching from older clean evidence only after private descendants are omitted', () => {
     const value = append(request());
-    const before = verifyTurnTranscript(receipts, context, value, 2);
-    value.turns[0].turnId = 'renamed';
-    value.turns[0].attempts[0].attemptId = 'renamed-attempt';
-    value.turns[0].attempts[0].operationId = 'renamed-operation';
-    value.turns[0].selectedAttemptId = 'renamed-attempt';
-    const reordered = turnContextSchema.parse(
-      Object.fromEntries(Object.entries(context).reverse())
-    );
-    const after = verifyTurnTranscript(receipts, reordered, value, 2);
-    expect(before.ok && after.ok && before.binding).toEqual(after.ok && after.binding);
+    const clean = structuredClone(value);
+    append(value, 'private answer');
+    delete value.turns.at(-1)!.attempts[0].prefix!.receipt;
+    expect(verify(value)).toMatchObject({ ok: true, shareable: false });
+    expect(verify(clean)).toMatchObject({ ok: true, shareable: true });
   });
-  it('bounds transcript admission before verification and rejects different semantic projection', () => {
-    expect(verifyTurnTranscript(receipts, context, { ...request(), extra: true }, 2)).toEqual({
+
+  it('preserves current canonical selectors and bounded admission on every mode', () => {
+    expect(verify({ ...request(), chapter: 999 })).toEqual({
       ok: false,
-      code: 'invalid_request',
+      error: { code: 'context_changed', retryable: false },
     });
-    const value = request();
-    for (let i = 0; i < 4; i++) append(value);
-    expect(verifyTurnTranscript(receipts, context, value, 1)).toEqual({
+    expect(verify({ ...request(), extra: true })).toEqual({
       ok: false,
-      code: 'context_changed',
+      error: { code: 'invalid_request', retryable: false },
     });
+    expect(
+      verifyTurnTranscript(receipts, { ...context, epoch: 'next' }, request(), 2, compatibility)
+    ).toEqual({ ok: false, error: { code: 'context_changed', retryable: false } });
   });
 });
 
-it('rejects private signed history after its exact provider action catalog changes', () => {
-  const value = request();
-  value.actions = [
-    {
-      type: 'suggested_question',
-      purpose: 'Offer a question',
-      template: '{{fluent:v1:suggested_question|QUESTION}}',
-    },
-  ];
-  append(value);
-  append(value, 'Second answer');
-  const before = verifyTurnTranscript(receipts, context, value, 2);
-  value.actions = [{ type: 'future_action', purpose: 'A new action', template: 'future template' }];
-  const after = verifyTurnTranscript(receipts, context, value, 2);
-  expect(before.ok).toBe(true);
-  expect(after).toEqual({ ok: false, code: 'context_changed' });
-});
-
-it('verifies legacy golden receipts alongside incremental snapshots without weakening exact text binding', () => {
+it('verifies current-format golden receipts and incremental snapshots with exact text binding', () => {
   expect(
     receipts.verifyPrefix(
       { ...golden.prefix, receipt: golden.prefixToken },

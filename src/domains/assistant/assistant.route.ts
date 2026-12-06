@@ -110,7 +110,7 @@ const briefingRoute = createRoute({
   middleware: [...guards],
   summary: 'Stream a grounded BT passage briefing',
   description:
-    'Streams normalized SSE events from the concrete BT passage-briefing operation. The server resolves canonical source text; browser-supplied draft text is not accepted or forwarded. Shared-capable generation uses the server canonical suggested-question action definition; a guaranteed private cache-bypass miss may use the bounded client action catalog. Authorized deliveries add fluent-turn-v1 contextReceipt, operationId and accumulated prefix receipts when continuation signing is configured; otherwise continuationUnavailable explains why briefing remains read-only.',
+    'Streams normalized SSE events from the concrete BT passage-briefing operation. The server resolves canonical source text; browser-supplied draft text is not accepted or forwarded. Shared-capable generation uses the server canonical suggested-question action definition; a guaranteed private cache-bypass miss may use the bounded client action catalog. When continuation signing is configured, authorized deliveries include fluent-turn-v1 contextReceipt and operationId. Only shareable delivery issues signed clean-lineage prefix receipts; private cache-bypass delivery includes continuation metadata but no shareable prefix proof. Otherwise continuationUnavailable explains why briefing remains read-only.',
   request: {
     params: projectParams,
     body: jsonContentRequired(
@@ -122,7 +122,7 @@ const briefingRoute = createRoute({
     [HttpStatusCodes.OK]: {
       content: { 'text/event-stream': { schema: z.string() } },
       description:
-        'briefing_started, briefing_delta (append), briefing_replace (full current answer with signed sequence/receipt), and one terminal briefing event; periodic safe SSE comments keep the connection active',
+        'briefing_started, briefing_delta (append), briefing_replace (full current answer and sequence, with a clean-lineage receipt only for shareable delivery), and one terminal briefing event; periodic safe SSE comments keep the connection active',
     },
     [HttpStatusCodes.BAD_REQUEST]: badRequest,
     [HttpStatusCodes.UNAUTHORIZED]: messageError,
@@ -179,19 +179,19 @@ const turnRoute = createRoute({
   middleware: [...guards, admitTurnBody],
   summary: 'Stream a grounded passage follow-up',
   description:
-    'Verifies the complete visible transcript against freshly authorized source context. Reads exact completed artifacts; dont_cache defaults true and forbids in-flight joining or publication on a miss. Requests with dont_cache false may share exact server-derived generation inputs at any conversation depth. Streams atomic text and actor-bound prefix receipts without terminal text replacement.',
+    'Authorizes and resolves fresh canonical source context, then validates the bounded visible transcript. Signed clean lineage is required only for shared generation: dont_cache false with valid clean history permits exact-input lookup, joining and publication. dont_cache defaults true and vetoes sharing; missing or invalid clean evidence also selects private handling. Private continuation may use bounded unsigned context and read exact completed canonical artifacts, but a miss neither joins nor publishes. Only shareable delivery extends actor-bound clean-lineage prefix proof; private hits and misses issue no shareable proof. Streams atomic text; authoritative final corrections use replacement events before completion.',
   request: {
     params: projectParams,
     body: jsonContentRequired(
       assistantTurnRequestSchema,
-      'Bounded signed visible branch and submission'
+      'Bounded visible context and submission; signed clean-lineage evidence is required for sharing, while private continuation may use unsigned context'
     ),
   },
   responses: {
     [HttpStatusCodes.OK]: {
       content: { 'text/event-stream': { schema: z.string() } },
       description:
-        'turn_started, turn_delta (append), turn_replace (full current answer with signed sequence/receipt), and one terminal turn_complete or turn_error; context_changed occurs before start; periodic safe SSE comments keep the connection active',
+        'turn_started, turn_delta (append), turn_replace (full current answer and sequence, with a clean-lineage receipt only for shareable delivery), and one terminal turn_complete or turn_error; context_changed occurs before start; periodic safe SSE comments keep the connection active',
     },
     [HttpStatusCodes.BAD_REQUEST]: badRequest,
     [HttpStatusCodes.UNAUTHORIZED]: messageError,
