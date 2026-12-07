@@ -11,6 +11,7 @@ import {
   turnContextSchema,
   turnReceiptPayloadSchema,
 } from './assistant.turn.types';
+import { OUTPUT_DIGEST_ALGORITHM, OutputDigest } from './lib/output-digest';
 
 type Payload = ReturnType<typeof turnReceiptPayloadSchema.parse>;
 type PrefixBinding = Omit<
@@ -20,6 +21,8 @@ type PrefixBinding = Omit<
   | 'actorId'
   | 'contextDigest'
   | 'kind'
+  | 'shareable'
+  | 'outputDigestAlgorithm'
   | 'outputDigest'
   | 'sequence'
   | 'complete'
@@ -80,23 +83,40 @@ export class TurnReceipts {
     return this.sign({ ...this.binding(), kind: 'context' });
   }
 
+  /** One-shot current-format helper for callers that already hold a complete prefix. */
   prefix(
     binding: PrefixBinding,
     prefix: { markdown: string; sequence: number; complete: boolean }
   ): string {
-    if (
-      prefix.markdown.length > TURN_LIMITS.outputChars ||
-      Buffer.byteLength(prefix.markdown) > TURN_LIMITS.outputBytes
-    )
+    if (Buffer.byteLength(prefix.markdown) > TURN_LIMITS.outputBytes)
       throw new Error('Continuation output exceeds limit');
-    return this.sign({
-      ...this.binding(),
-      kind: 'prefix',
-      ...binding,
-      outputDigest: integrityDigest('output', prefix.markdown),
-      sequence: prefix.sequence,
-      complete: prefix.complete,
-    });
+    const signer = this.prefixSigner(binding);
+    signer.append(prefix.markdown);
+    return signer.receipt(prefix.sequence, prefix.complete);
+  }
+
+  /** Each delivery owns one incremental state. Snapshots bind exact visible text, sequence,
+   * completion, actor and operation; the signed algorithm marker prevents scheme confusion. */
+  prefixSigner(binding: PrefixBinding) {
+    const output = new OutputDigest();
+    return {
+      append: (text: string) => output.append(text),
+      replace: (text: string) => output.replace(text),
+      receipt: (sequence: number, complete: boolean): string => {
+        if (output.bytes > TURN_LIMITS.outputBytes)
+          throw new Error('Continuation output exceeds limit');
+        return this.sign({
+          ...this.binding(),
+          kind: 'prefix',
+          ...binding,
+          outputDigest: output.snapshot(),
+          sequence,
+          complete,
+          outputDigestAlgorithm: OUTPUT_DIGEST_ALGORITHM,
+          shareable: true,
+        });
+      },
+    };
   }
 
   verify(token: string): Payload | null {
@@ -124,25 +144,32 @@ export class TurnReceipts {
   }
 
   verifyPrefix(prefix: AssistantTurnRequest['briefing'], binding: PrefixBinding): boolean {
+    if (!prefix.receipt) return false;
     const value = this.verify(prefix.receipt);
+    if (value?.kind !== 'prefix') return false;
+    const output = new OutputDigest();
+    output.append(prefix.markdown);
+    const outputDigest = output.snapshot();
     return (
-      value?.kind === 'prefix' &&
+      value.kind === 'prefix' &&
       value.operation === binding.operation &&
       value.parentDigest === binding.parentDigest &&
       value.inputDigest === binding.inputDigest &&
       value.projectionDigest === binding.projectionDigest &&
-      value.outputDigest === integrityDigest('output', prefix.markdown) &&
+      value.outputDigest === outputDigest &&
       value.sequence === prefix.sequence &&
       value.complete === prefix.complete
     );
   }
 
-  briefingBinding(): PrefixBinding {
+  briefingBinding(
+    generationFingerprint = integrityDigest('briefing-projection', this.contextDigest)
+  ): PrefixBinding {
     return {
       operation: 'briefing',
       parentDigest: integrityDigest('briefing-parent', this.contextDigest),
       inputDigest: integrityDigest('briefing-input', null),
-      projectionDigest: integrityDigest('briefing-projection', this.contextDigest),
+      projectionDigest: generationFingerprint,
     };
   }
 }

@@ -1,33 +1,87 @@
+import type { AssistantCompatibility } from './assistant.generation-input';
 import type { TurnReceipts } from './assistant.receipts';
-import type { TurnContext } from './assistant.turn.types';
+import type { AssistantTurnRequest, TurnContext } from './assistant.turn.types';
 
+import { generationInputFingerprint } from './assistant.generation-input';
 import { integrityDigest, visibleBranch } from './assistant.receipts';
 import { projectVerifiedTurn } from './assistant.turn.prompt';
 import { assistantTurnRequestSchema, turnContextSchema } from './assistant.turn.types';
+import { assistantFailure } from './assistant.types';
 
-function projectionDigest(
-  projection: Extract<ReturnType<typeof projectVerifiedTurn>, { ok: true }>
+/** Only authenticated unchanged clean history can authorize another shared publication.
+ * Private history is bounded untrusted context; its old catalogs/receipts need no reconstruction. */
+function cleanHistory(
+  receipts: TurnReceipts,
+  context: TurnContext,
+  request: AssistantTurnRequest,
+  historyWindow: number,
+  compatibility: AssistantCompatibility
 ) {
-  return integrityDigest('semantic-turn-projection-v1', projection.semanticIdentity);
+  if (
+    !request.contextReceipt ||
+    !request.briefing.receipt ||
+    receipts.verify(request.contextReceipt)?.kind !== 'context'
+  )
+    return null;
+  const briefing = receipts.verify(request.briefing.receipt);
+  if (
+    briefing?.kind !== 'prefix' ||
+    !receipts.verifyPrefix(request.briefing, receipts.briefingBinding(briefing.projectionDigest))
+  )
+    return null;
+  let parent = visibleBranch(receipts.contextDigest, null, request.briefing);
+  const parents: string[] = [];
+  for (const [index, turn] of request.turns.entries()) {
+    parents.push(parent);
+    const historical = projectVerifiedTurn(
+      context,
+      {
+        ...request,
+        dont_cache: false,
+        turns: request.turns.slice(0, index),
+        submission: {
+          kind: 'new',
+          turnId: turn.turnId,
+          attemptId: turn.selectedAttemptId,
+          input: turn.input,
+        },
+      },
+      historyWindow,
+      compatibility
+    );
+    if (!historical.ok) return null;
+    for (const attempt of turn.attempts) {
+      if (
+        !attempt.prefix ||
+        !receipts.verifyPrefix(attempt.prefix, {
+          operation: 'turn',
+          parentDigest: parent,
+          inputDigest: integrityDigest('input', turn.input),
+          projectionDigest: generationInputFingerprint(historical.generationInput),
+        })
+      )
+        return null;
+    }
+    const selected = turn.attempts.find((attempt) => attempt.attemptId === turn.selectedAttemptId)!;
+    parent = visibleBranch(parent, turn.input, selected.prefix);
+  }
+  return request.submission.kind === 'retry' ? parents.at(-1)! : parent;
 }
 
-/** Call only after the route guards and fresh canonical resolution. No cache-row dependency.
- * Routes enforce raw body admission before parsing, and use the returned projection
- * and binding for generation/cache identity/signing, never a browser-provided projection.
- */
+/** Call after endpoint authorization and fresh server-side passage resolution. */
 export function verifyTurnTranscript(
   receipts: TurnReceipts | null,
   context: TurnContext,
   body: unknown,
-  historyWindow: number
+  historyWindow: number,
+  compatibility: AssistantCompatibility
 ) {
-  if (!receipts) return { ok: false, code: 'temporarily_unavailable' } as const;
+  if (!receipts) return assistantFailure('temporarily_unavailable');
   const parsed = assistantTurnRequestSchema.safeParse(body);
-  if (!parsed.success) return { ok: false, code: 'invalid_request' } as const;
+  if (!parsed.success) return assistantFailure('invalid_request');
   const request = parsed.data;
-  const changed = { ok: false, code: 'context_changed' } as const;
   const canonical = turnContextSchema.safeParse(context);
-  if (!canonical.success) return { ok: false, code: 'context_too_large' } as const;
+  if (!canonical.success) return assistantFailure('context_too_large');
   if (
     receipts.contextDigest !== integrityDigest('context', canonical.data) ||
     request.outputLanguage !== context.outputLanguage ||
@@ -38,71 +92,40 @@ export function verifyTurnTranscript(
         verse.verse === request.activeVerse
     )
   )
-    return changed;
-  if (
-    receipts.verify(request.contextReceipt)?.kind !== 'context' ||
-    !receipts.verifyPrefix(request.briefing, receipts.briefingBinding())
-  )
-    return changed;
-  let parent = visibleBranch(receipts.contextDigest, null, request.briefing);
-  const parents: string[] = [];
-  // Authenticate every retained attempt, including those outside the provider window,
-  // before constructing any reduced history. Retry alternatives share a logical parent.
-  for (const turn of request.turns) {
-    parents.push(parent);
-    const inputDigest = integrityDigest('input', turn.input);
-    for (const attempt of turn.attempts) {
-      if (!attempt.prefix) continue;
-      const payload = receipts.verify(attempt.prefix.receipt);
-      if (
-        payload?.kind !== 'prefix' ||
-        !receipts.verifyPrefix(attempt.prefix, {
-          operation: 'turn',
-          parentDigest: parent,
-          inputDigest,
-          projectionDigest: payload.projectionDigest,
-        })
-      )
-        return changed;
-    }
-    const selected = turn.attempts.find((attempt) => attempt.attemptId === turn.selectedAttemptId)!;
-    parent = visibleBranch(parent, turn.input, selected.prefix);
-  }
-  // Verify exact semantic projections only after the full chain and output MACs passed.
-  for (const [index, turn] of request.turns.entries()) {
-    const historical = projectVerifiedTurn(
-      context,
-      {
-        ...request,
-        turns: request.turns.slice(0, index),
-        submission: {
-          kind: 'new',
-          turnId: turn.turnId,
-          attemptId: turn.selectedAttemptId,
-          input: turn.input,
-        },
-      },
-      historyWindow
-    );
-    if (!historical.ok) return historical;
-    const digest = projectionDigest(historical);
-    for (const attempt of turn.attempts) {
-      if (!attempt.prefix) continue;
-      const payload = receipts.verify(attempt.prefix.receipt);
-      if (payload?.kind !== 'prefix' || payload.projectionDigest !== digest) return changed;
-    }
-  }
-  const projection = projectVerifiedTurn(context, request, historyWindow);
+    return assistantFailure('context_changed');
+
+  // dont_cache is an unconditional browser veto. Deliberately trust false for the current
+  // input after clean-history verification; do NOT parse Markdown to prove a button click.
+  // A modified client may share arbitrary current text, only under its exact provider input.
+  const parent = request.dont_cache
+    ? null
+    : cleanHistory(receipts, context, request, historyWindow, compatibility);
+  const shareable = parent !== null;
+  const projection = projectVerifiedTurn(
+    context,
+    { ...request, dont_cache: !shareable },
+    historyWindow,
+    compatibility
+  );
   if (!projection.ok) return projection;
+  const cachedProjection = projectVerifiedTurn(
+    context,
+    { ...request, dont_cache: false },
+    historyWindow,
+    compatibility
+  );
+  if (!cachedProjection.ok) return cachedProjection;
   return {
     ok: true,
     request,
+    shareable,
     projection,
+    cachedProjection,
     binding: {
       operation: 'turn' as const,
-      parentDigest: request.submission.kind === 'retry' ? parents.at(-1)! : parent,
+      parentDigest: parent ?? integrityDigest('private-branch', null),
       inputDigest: integrityDigest('input', request.submission.input),
-      projectionDigest: projectionDigest(projection),
+      projectionDigest: generationInputFingerprint(projection.generationInput),
     },
   } as const;
 }
