@@ -5,39 +5,29 @@ import type { Result } from '@/lib/types';
 import env from '@/env';
 import { ok } from '@/lib/types';
 
-import type { BriefingEvent } from './assistant.client';
 import type { AssistantServiceError } from './assistant.types';
 
-import {
-  beginGenerationCacheLookup,
-  findInFlightGeneration,
-  installOrJoinGeneration,
-  removeInFlightGeneration,
-} from './assistant.cache';
 import {
   assistantLanguageConfigurationFailure,
   loadAssistantConfig,
   resolveGrounding,
 } from './assistant.config';
 import { resolveTurnContext } from './assistant.context';
-import {
-  acquireGeneration,
-  createAssistantClient,
-  releasePrivateGeneration,
-} from './assistant.generation';
-import { btUserId, WIDGET_CONTRACT_VERSION } from './assistant.prompt';
-import { integrityDigest, loadReceiptKey, TurnReceipts } from './assistant.receipts';
+import { coordinateAssistantGeneration } from './assistant.coordinator';
+import { createAssistantClient, releasePrivateGeneration } from './assistant.generation';
+import { generationInputFingerprint, providerRequest } from './assistant.generation-input';
+import { btUserId } from './assistant.prompt';
+import { loadReceiptKey, TurnReceipts } from './assistant.receipts';
 import * as repo from './assistant.repository';
 import { verifyTurnTranscript } from './assistant.transcript';
-import { boundedTurnEvents, deliverTurn } from './assistant.turn.delivery';
+import { deliverTurn } from './assistant.turn.delivery';
 import {
   assistantTurnRequestSchema,
   historyWindowSchema,
   TURN_LIMITS,
-  TURN_PROTOCOL,
 } from './assistant.turn.types';
 import { assistantFailure } from './assistant.types';
-import * as cacheRepo from './cache/assistant-cache.repository';
+import { boundedAssistantEvents } from './lib/output';
 
 interface TurnInput {
   projectId: number;
@@ -66,6 +56,7 @@ export async function createPassageTurn(
   if (!Object.hasOwn(config.languages, request.outputLanguage)) return fail('unsupported_language');
   const grounding = resolveGrounding(config.languages[request.outputLanguage], request.grounding);
   if (!grounding) return fail('unsupported_language');
+  const operationId = crypto.randomUUID();
   let passage;
   try {
     passage = await repo.resolveCanonicalPassage({
@@ -74,7 +65,18 @@ export async function createPassageTurn(
       chapter: request.chapter,
       activeVerse: request.activeVerse,
     });
-  } catch {
+  } catch (error) {
+    input.logger.warn(
+      {
+        err: error,
+        operationId,
+        projectId: input.projectId,
+        bookCode: request.bookCode,
+        chapter: request.chapter,
+        activeVerse: request.activeVerse,
+      },
+      'Assistant canonical passage resolution failed'
+    );
     return fail('temporarily_unavailable');
   }
   if (!passage) return fail('context_changed');
@@ -87,11 +89,6 @@ export async function createPassageTurn(
     groundingInstruction: grounding.instruction,
   });
   if (!context) return fail('context_too_large');
-  const receipts = new TurnReceipts(key, input.userId, context);
-  const verified = verifyTurnTranscript(receipts, context, request, historyWindow);
-  if (!verified.ok) return fail(verified.code);
-  if (Buffer.byteLength(verified.projection.message) > config.budgets.maxInputBytes)
-    return fail('context_too_large');
   const budgets = {
     ...config.budgets,
     maxFrameBytes: Math.min(config.budgets.maxFrameBytes, TURN_LIMITS.frameBytes),
@@ -100,125 +97,43 @@ export async function createPassageTurn(
     totalMs: Math.min(config.budgets.totalMs, TURN_LIMITS.totalMs),
     maxOutputBytes: Math.min(config.budgets.maxOutputBytes, TURN_LIMITS.outputBytes),
   };
-  const projection = verified.projection;
-  const cacheKey = integrityDigest('completed-turn-artifact-v2', {
-    context,
-    budgets,
-    maxOutputChars: TURN_LIMITS.outputChars,
-    historyWindow,
-    protocol: TURN_PROTOCOL,
-    semanticIdentity: projection.semanticIdentity,
+  const receipts = new TurnReceipts(key, input.userId, context);
+  const verified = verifyTurnTranscript(receipts, context, request, historyWindow, {
+    cacheEpoch: config.cacheEpoch,
+    maxOutputBytes: budgets.maxOutputBytes,
   });
-  // Reuse retained normalized transport mechanics, with a distinct turn namespace.
-  const producerKey = `turn-v1:${cacheKey}`;
-  const operationId = crypto.randomUUID();
-  const warn = () => input.logger.warn({ operationId }, 'Assistant turn cache unavailable');
-  const source = (signal: AbortSignal) =>
-    boundedTurnEvents(
-      createAssistantClient(config, input.logger.warn.bind(input.logger), budgets).stream(
-        {
-          userId: btUserId(input.userId),
-          message: projection.message,
-          history: projection.history,
-          responseLanguageHint: projection.responseLanguageHint,
-        },
+  if (!verified.ok) return verified;
+  if (Buffer.byteLength(verified.projection.generationInput.message) > config.budgets.maxInputBytes)
+    return fail('context_too_large');
+  const coordinated = await coordinateAssistantGeneration({
+    mode: verified.shareable ? 'shared' : 'completed-read-private-miss',
+    canonical: verified.cachedProjection.generationInput,
+    privateInput: verified.projection.generationInput,
+    userId: input.userId,
+    signal: input.signal,
+    source: (generation, signal) =>
+      boundedAssistantEvents(
+        createAssistantClient(config, input.logger.warn.bind(input.logger), budgets).stream(
+          providerRequest(generation, btUserId(input.userId)),
+          signal
+        ),
+        budgets,
+        input.logger.warn.bind(input.logger),
         signal
-      )
-    );
-  const deliver = (events: AsyncIterable<BriefingEvent>) =>
-    ok({
-      events: deliverTurn(events, receipts, verified, operationId, input.signal),
-    });
-  let producer = request.dont_cache ? undefined : findInFlightGeneration(producerKey);
-  let completed: Awaited<ReturnType<typeof cacheRepo.findCompletedTurn>> = null;
-  let installed = false;
-  if (!producer) {
-    const release = request.dont_cache ? () => {} : beginGenerationCacheLookup(producerKey);
-    try {
-      completed = await cacheRepo.findCompletedTurn(cacheKey, input.signal);
-      if (
-        completed &&
-        (!completed.markdown.trim() ||
-          completed.outputContractVersion !== WIDGET_CONTRACT_VERSION ||
-          completed.markdown.length > TURN_LIMITS.outputChars ||
-          Buffer.byteLength(completed.markdown) > budgets.maxOutputBytes)
-      ) {
-        warn();
-        completed = null;
-      }
-    } catch {
-      warn();
-    } finally {
-      if (!completed && !request.dont_cache && !input.signal.aborted) {
-        const result = installOrJoinGeneration(producerKey);
-        producer = result.producer;
-        installed = result.installed;
-      }
-      release();
-    }
-  }
-  cacheRepo.requestExpiredTurnCleanup(warn);
-  if (completed) {
-    const markdown = completed.markdown;
-    return deliver(
-      (async function* () {
-        if (markdown) yield { type: 'briefing_delta', delta: markdown } as const;
-        yield { type: 'briefing_complete', markdown } as const;
-      })()
-    );
-  }
-  if (input.signal.aborted) return fail('temporarily_unavailable');
-  if (request.dont_cache || !producer) {
-    const release = acquireGeneration(input.userId);
-    if (!release)
-      return { ok: false, error: { code: 'generation_busy', retryable: true, retryAfter: 1 } };
-    return ok({
-      events: releasePrivateGeneration(
-        deliverTurn(source(input.signal), receipts, verified, operationId, input.signal),
-        release,
-        input.signal
       ),
-    });
-  }
-  const retained = producer;
-  if (installed) {
-    const release = acquireGeneration(input.userId);
-    if (!release) {
-      retained.publish({
-        type: 'briefing_error',
-        code: 'generation_busy',
-        retryable: true,
-        retryAfter: 1,
-      });
-      removeInFlightGeneration(producerKey, retained, false);
-      return { ok: false, error: { code: 'generation_busy', retryable: true, retryAfter: 1 } };
-    }
-    const production = (async () => {
-      try {
-        for await (const event of source(retained.upstreamSignal)) {
-          if (event.type === 'briefing_complete') {
-            retained.beginCompletionWrite();
-            try {
-              await cacheRepo.publishCompletedTurn(
-                cacheKey,
-                event.markdown,
-                WIDGET_CONTRACT_VERSION,
-                retained.upstreamSignal
-              );
-            } catch {
-              warn();
-            }
-            retained.finishCompletionWrite(event);
-            return;
-          }
-          if (!retained.publish(event) || event.type === 'briefing_error') return;
-        }
-      } finally {
-        removeInFlightGeneration(producerKey, retained);
-        release();
-      }
-    })();
-    retained.attachProduction(production);
-  }
-  return deliver(retained.subscribe(input.signal));
+    warn: () => input.logger.warn({ operationId }, 'Assistant turn cache unavailable'),
+  });
+  if (!coordinated.ok) return coordinated;
+  const { events, generationInput, releasePrivate } = coordinated.data;
+  const deliveryVerified = {
+    ...verified,
+    projection: { ...verified.projection, generationInput },
+    binding: { ...verified.binding, projectionDigest: generationInputFingerprint(generationInput) },
+  };
+  const delivery = deliverTurn(events, receipts, deliveryVerified, operationId, input.signal);
+  return ok({
+    events: releasePrivate
+      ? releasePrivateGeneration(delivery, releasePrivate, input.signal)
+      : delivery,
+  });
 }
