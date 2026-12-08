@@ -67,7 +67,7 @@ it.each(['success', 'failure', 'stop'] as const)(
   }
 );
 
-it('requires independent current human and spending authorization, then removes the selected pending mark', async () => {
+it('requires current human replacement confirmation and model request authorization before removing the selected pending mark', async () => {
   const f = await makeCommandFixture(false);
   const app = await start(f);
   try {
@@ -96,6 +96,11 @@ it('requires independent current human and spending authorization, then removes 
       ).body.paidEstimate;
     const submit = async (confirmed: boolean) => {
       const estimate = await select();
+      expect(estimate).toMatchObject({
+        expectedUncachedRequests: f.options.sampleCount,
+        maximumAttempts: f.options.sampleCount * 5,
+      });
+      expect(estimate).not.toHaveProperty('cost');
       const operationId = crypto.randomUUID();
       expect(
         (
@@ -130,7 +135,7 @@ it('requires independent current human and spending authorization, then removes 
   }
 });
 
-it.each(['cache growth', 'cache hit', 'draft', 'spend ceiling', 'credential'] as const)(
+it.each(['cache growth', 'cache hit', 'draft', 'request limit', 'credential'] as const)(
   'rejects paid execution for %s without a model request',
   async (change) => {
     const f = await makeCommandFixture(false);
@@ -173,7 +178,7 @@ it.each(['cache growth', 'cache hit', 'draft', 'spend ceiling', 'credential'] as
         configurationRevision: 1,
         paid: {
           fingerprint: estimate.fingerprint,
-          maximumRequests: estimate.expectedUncachedRequests + Number(change === 'spend ceiling'),
+          maximumRequests: estimate.expectedUncachedRequests + Number(change === 'request limit'),
           replacementConfirmations: [],
         },
       });

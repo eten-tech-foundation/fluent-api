@@ -9,14 +9,14 @@ For a loopback CodeServer proxy, add --local-proxy-url=http://localhost:8454/pro
 with the proxy port matching --port. This explicitly permits that local Host and Origin.
 With both stdin and stdout on a terminal, no UI flag opens browser setup. Non-terminal
 invocations use the CLI unless --ui=web is explicit. --ui=cli retains terminal review.
-Browser Inspect and Start analysis prepare free rule and available cache results. Uncached
-samples are estimated without sending requests. Save publishes policy/artifacts.
-CLI --plan-only with a database source may call Gemini and write cache, reports, or JSON;
-it never commits classification policy. --yes and --plan-only select CLI automation.
+In the browser, Load source applies rules and complete cached assessments and prepares the
+model request estimate without sending model requests. Run paid classification sends the
+remaining model requests. Save publishes policy/artifacts.
+CLI --plan-only may write cache, reports, or JSON. --yes and --plan-only select CLI automation.
 --open-report stays in CLI. Browser mode cannot use --yes, --plan-only or --open-report.
---practice opens offline JSON-to-JSON review. Optional --input=PATH selects saved JSON;
-without it, Inspect copies the bundled example. Practice creates a private scratch folder
-only after Inspect, saves incomplete JSON there, and never attests or targets a DB.
+--practice opens offline JSON-to-JSON review. Optional --input=PATH selects saved JSON.
+Load source creates a private scratch folder and copies the selected JSON or bundled example.
+Practice saves incomplete JSON there and never attests or targets a DB.
 Use --ui=web in non-terminal practice. Practice rejects CLI automation and real-target flags.
 JSON→JSON reviews saved evidence; database→JSON exports a candidate; JSON→database
 imports reviewed policy (nonempty replacement needs --force); database→database maintains

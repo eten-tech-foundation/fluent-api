@@ -2,7 +2,7 @@ import { equivalentCliCommand } from './settings-draft.js';
 
 const instructions = {
   load: 'Choose a source and load it to prepare its free evidence.',
-  ai: 'Check the model, samples and request estimate before starting paid classification.',
+  ai: 'Check the model, samples and model request estimate before starting paid classification.',
   review: 'Open a notice to review its classification and evidence.',
   save: 'Choose a destination and inspect the proposed changes before saving.',
 };
@@ -43,7 +43,7 @@ function configureStageHelp(practice) {
     : 'Load reads selected files, database and request cache as needed.';
   document.getElementById('analysis-help').textContent = practice
     ? 'Practice analysis uses saved JSON evidence without model requests.'
-    : 'Load applies rule matches and complete cached assessments. Missing samples stay unchanged and are counted below. This action sends zero model requests.';
+    : 'The workbench applies rule matches and complete cached assessments before estimating how many model requests remain. Preparing the estimate sends zero model requests.';
 }
 
 export function createStageNavigation(
@@ -195,8 +195,8 @@ export function createStageNavigation(
       if (change) {
         notice.textContent =
           change.outcome === 'retained'
-            ? `After source reconciliation, “${change.notice}” is still selected. Review its new estimate before starting paid classification.`
-            : `${change.outcome === 'replaced' ? 'Loading the new source' : 'Reconciling the source'} closed the reassessment for “${change.notice}”. Estimates now cover the loaded source until you select a row.`;
+            ? `After source reconciliation, “${change.notice}” is still selected. Review its new model request estimate before starting paid classification.`
+            : `${change.outcome === 'replaced' ? 'Loading the new source' : 'Reconciling the source'} closed the reassessment for “${change.notice}”. The model request estimate now covers the loaded source until you select a row.`;
       }
       needsAi =
         !next.practice &&
@@ -218,7 +218,7 @@ export function createStageNavigation(
             ? 'Offline practice cannot call the model.'
             : next.analysis
               ? 'No model requests are needed.'
-              : 'Load a source for its estimate.';
+              : 'Load a source to estimate how many model requests it needs.';
       if (!initialized) {
         configureStageHelp(next.practice);
         const requested = new URL(location.href).searchParams.get('stage');

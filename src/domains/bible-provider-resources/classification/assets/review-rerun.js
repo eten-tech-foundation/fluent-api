@@ -40,7 +40,7 @@ export function reviewRerunActions(item, { selectRerun, isBusy, openEstimate, ge
   const open = document.createElement('button');
   open.type = 'button';
   open.dataset.openEstimate = '';
-  open.textContent = 'View AI estimate';
+  open.textContent = 'View model request estimate';
   open.addEventListener('click', openEstimate);
   for (const [kind, label] of [
     ['rule', 'Reevaluate this row with rules'],
@@ -56,10 +56,10 @@ export function reviewRerunActions(item, { selectRerun, isBusy, openEstimate, ge
       if (isBusy()) return;
       button.dataset.running = 'true';
       button.disabled = true;
-      if (kind === 'model') button.textContent = 'Preparing AI estimate…';
+      if (kind === 'model') button.textContent = 'Estimating model requests…';
       outcome.textContent =
         kind === 'model'
-          ? 'Preparing the AI estimate for this notice…'
+          ? 'Estimating model requests for this notice…'
           : 'Checking this notice against the rules…';
       try {
         request ??= {
@@ -158,9 +158,12 @@ export function syncRerunOutcome(detail, id, setup) {
 export function reassessmentStatus(request, estimate) {
   if (request.cancel) return 'Selection closed. The current decision was kept.';
   const ready =
-    request.kind === 'model' ? 'AI estimate ready. Preparing it sent 0 model requests. ' : '';
+    request.kind === 'model'
+      ? 'Model request estimate ready. Preparing it sent 0 model requests. '
+      : '';
   if (estimate?.replacements.length) return `${ready}Confirm replacement of this human decision.`;
-  if (estimate?.expectedUncachedRequests)
-    return `${ready}This notice needs ${estimate.expectedUncachedRequests} fresh model requests. ${estimate.cost.reason} Review the estimate before running paid classification.`;
+  const requests = estimate?.expectedUncachedRequests;
+  if (requests)
+    return `${ready}This notice needs ${requests} fresh model request${requests === 1 ? '' : 's'}. Review the model request estimate before running paid classification.`;
   return `${ready}${ruleNonmatchMessage(estimate) || 'Free reassessment complete.'}`;
 }

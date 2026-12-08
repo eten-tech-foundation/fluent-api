@@ -122,7 +122,7 @@ export abstract class LicenseWorkflowPreparation extends LicenseWorkflowReview {
 
   private savedPreviewDuringEstimate?: LicensePreview;
 
-  // A quote can read the completed Save while it recomputes the paid estimate.
+  // Refreshing the model request estimate can read the completed Save.
   // Promoting any changed rows invalidates previewResult before publishing them.
   get savedPreview() {
     return this.state === 'saved' || this.previewResult === this.savedPreviewDuringEstimate
@@ -250,7 +250,7 @@ export abstract class LicenseWorkflowPreparation extends LicenseWorkflowReview {
       !['inspected', 'reviewing', 'saved', 'previewed'].includes(this.state)
     )
       throw new PaidBatchError(
-        'Estimate changed. Check the current estimate before authorizing a batch.'
+        'The model request estimate changed. Review it before authorizing the batch.'
       );
     const prior = this.state;
     this.beginBusy();

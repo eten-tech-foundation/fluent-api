@@ -34,7 +34,7 @@ export async function stagePaidBatch(input: {
     estimate.expectedUncachedRequests !== authorization.maximumRequests
   )
     throw new PaidBatchError(
-      'Estimate changed. Check the current estimate before authorizing a batch.'
+      'The model request estimate changed. Review it before authorizing the batch.'
     );
   const confirmations = estimate.outstanding
     .flatMap((row) => row.replacementConfirmation ?? [])
@@ -43,7 +43,9 @@ export async function stagePaidBatch(input: {
     JSON.stringify(confirmations) !==
     JSON.stringify([...authorization.replacementConfirmations].sort())
   )
-    throw new PaidBatchError('Confirm the selected human replacements for this estimate.');
+    throw new PaidBatchError(
+      'Confirm replacement of the selected human decisions before running the batch.'
+    );
   if (!dependencies.apiKey.trim() || dependencies.practice)
     throw new Error('GOOGLE_AI_API_KEY is required for a paid batch');
   const notices = new Map(estimate.outstanding.map((row) => [row.id, row.exampleNotice]));

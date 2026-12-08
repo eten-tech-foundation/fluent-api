@@ -191,7 +191,7 @@
           <p id="cli-connection-note">
             Use these settings in terminal review. The CLI uses its environment database connection.
           </p>
-          <p>For database sources, CLI plan-only may request uncached samples in the estimate.</p>
+          <p>With a DB source, CLI --plan-only may send model requests for uncached samples.</p>
           <p>It may write JSON too, while leaving policy untouched.</p>
           <pre id="cli-command"></pre>
         </details>
@@ -213,7 +213,7 @@
         </label>
         <div id="analysis-actions" class="actions">
           <button data-stage="load" id="inspect" type="button" disabled>Load source</button>
-          <button data-stage="ai" id="retry-estimate" type="button" hidden>Retry estimate</button>
+          <button data-stage="ai" id="retry-estimate" type="button" hidden></button>
           <button data-stage="ai" id="paid" type="button" aria-describedby="paid-reason" disabled>
             <span>Run paid classification</span>
           </button>
@@ -228,7 +228,7 @@
           <span id="analysis-progress-text"></span>
         </div>
         <p data-stage="load" id="inspect-help">Load reads the selected source and request cache.</p>
-        <p data-stage="ai" id="analysis-help">Free preparation sends zero model requests.</p>
+        <p data-stage="ai" id="analysis-help">Preparing the estimate sends zero model requests.</p>
         <section data-stage="review" id="review" hidden aria-labelledby="review-heading">
           <h2 id="review-heading">Review classification evidence</h2>
           <p>Search saved evidence and open a notice to see its details.</p>
