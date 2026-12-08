@@ -76,7 +76,7 @@ it('stages a row with accessible feedback and leaves navigation to the AI link',
   const { model, status, link, selectRerun, goToAi, resolvePreparation } = renderRerunActions({
     estimateRevision: 0,
   });
-  expect(model.textContent).toBe('Set up AI reassessment');
+  expect(model.textContent).toBe('Enlist for AI reassessment');
   expect(link.hidden).toBe(true);
   model.dispatchEvent(new Event('click'));
   resolvePreparation({ ...selectedEstimate(1), hasPaidCredential: false });
