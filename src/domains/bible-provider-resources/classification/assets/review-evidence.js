@@ -5,6 +5,20 @@ export function node(tag, value, className) {
   return element;
 }
 
+export function closeOnBackdropClick(dialog) {
+  dialog.addEventListener('click', (event) => {
+    if (event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (
+      event.clientX < rect.left ||
+      event.clientX >= rect.right ||
+      event.clientY < rect.top ||
+      event.clientY >= rect.bottom
+    )
+      dialog.close();
+  });
+}
+
 const notice = (value) =>
   value === null ? 'Original notice unavailable' : value === '' ? '(empty original notice)' : value;
 const json = (value) => node('pre', JSON.stringify(value, null, 2));
@@ -197,17 +211,7 @@ export function appendEvidence(detail, initial) {
   dialog.addEventListener('close', () => {
     if (opener?.isConnected) opener.focus();
   });
-  dialog.addEventListener('click', (event) => {
-    const rect = dialog.getBoundingClientRect();
-    if (
-      event.target === dialog &&
-      (event.clientX < rect.left ||
-        event.clientX >= rect.right ||
-        event.clientY < rect.top ||
-        event.clientY >= rect.bottom)
-    )
-      dialog.close();
-  });
+  closeOnBackdropClick(dialog);
   dialog.addEventListener('keydown', (event) => {
     if (event.key !== 'Tab') return;
     const controls = [close, content, ...content.querySelectorAll('summary')].filter((el) =>

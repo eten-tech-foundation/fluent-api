@@ -9,6 +9,37 @@ import { LicenseWorkbenchSession } from './license-workbench-session';
 
 vi.mock('./assets/review.js', () => ({ hasUnsavedReviewDraft: () => false }));
 
+it('dismisses Preview changes on a backdrop click and keeps clicks inside the drawer', async () => {
+  const listeners = new Map();
+  const drawer = {
+    addEventListener(event, listener) {
+      listeners.set(event, listener);
+    },
+    close: vi.fn(),
+    getBoundingClientRect: () => ({ left: 200, right: 1100, top: 0, bottom: 800 }),
+  };
+  vi.stubGlobal('document', {
+    getElementById: (id) => (id === 'changes-drawer' ? drawer : { addEventListener: vi.fn() }),
+  });
+  vi.resetModules();
+  try {
+    const { initSaveChanges } = await import('./assets/save-changes.js');
+    const request = vi.fn();
+    initSaveChanges(request);
+    const click = listeners.get('click');
+    expect(click).toBeTypeOf('function');
+    click({ target: drawer, clientX: 201, clientY: 1 }); // Drawer padding.
+    click({ target: {}, clientX: 199, clientY: 1 }); // A child extending beyond the drawer.
+    expect(drawer.close).not.toHaveBeenCalled();
+    click({ target: drawer, clientX: 199, clientY: 1 });
+    expect(drawer.close).toHaveBeenCalledOnce();
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    vi.resetModules();
+    vi.unstubAllGlobals();
+  }
+});
+
 it('keeps the completed report and expanded changes through an estimate and closes them at a real receipt or preview boundary', async () => {
   const controls = new Map();
   const element = (id) => {
