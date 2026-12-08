@@ -348,7 +348,7 @@ export function stageSettingsActions(
       : stage === 'load' && changes
         ? 'Load source to use these settings. Your current review stays available until the new source loads.'
         : stage === 'ai' && changes
-          ? 'AI settings update the current estimate automatically.'
+          ? 'AI settings update the model request estimate automatically.'
           : changes
             ? `Updating destination settings: ${changes}.`
             : '';

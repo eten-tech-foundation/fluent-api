@@ -72,7 +72,7 @@ export function createEstimateRefresh({
     }
     scopeNotice.hidden = !discarded;
     if (discarded) {
-      const message = `The selection changed. Pending AI settings for ${discarded} were cleared. The current estimate is for ${scopeLabel(next)}.`;
+      const message = `The selection changed. Pending AI settings for ${discarded} were cleared. The current model request estimate is for ${scopeLabel(next)}.`;
       if (scopeNotice.textContent !== message) scopeNotice.textContent = message;
     }
     return edits;
@@ -193,7 +193,7 @@ export function createEstimateRefresh({
   return {
     async select(body) {
       if (!available() || edits.size || running || selecting || error || dirty())
-        throw new Error('Wait for the current request estimate.');
+        throw new Error('Wait for the current model request estimate.');
       selecting = true;
       sync();
       try {
@@ -239,7 +239,9 @@ export function createEstimateRefresh({
       const current = getSetup();
       const changed = conflicts(current);
       retry.hidden = !error && !changed.length;
-      retry.textContent = changed.length ? 'Use my conflicting settings' : 'Retry estimate';
+      retry.textContent = changed.length
+        ? 'Use my conflicting settings'
+        : 'Retry model request estimate';
       if (changed.length) {
         const values = changed.map(
           ([key, edit]) =>
@@ -247,8 +249,8 @@ export function createEstimateRefresh({
         );
         return `AI settings changed in another tab. ${values.join(' ')} Enter the session value to keep it, or choose Use my conflicting settings.`;
       }
-      if (error) return `Estimate unavailable. ${error}`;
-      if (needed(getSetup()) || running) return 'Preparing the current request estimate…';
+      if (error) return `Model request estimate unavailable. ${error}`;
+      if (needed(getSetup()) || running) return 'Preparing the current model request estimate…';
       return '';
     },
   };

@@ -27,7 +27,6 @@ export function visibleWorkbenchInspection(inspected: LicenseInspection | undefi
       ).length,
       rows: inspected.preflight.rows.filter((row) => row.action !== 'retain'),
       samples: inspected.preflight.samples,
-      cost: inspected.preflight.cost,
     },
   };
 }

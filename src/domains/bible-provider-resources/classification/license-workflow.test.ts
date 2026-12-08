@@ -39,7 +39,7 @@ describe('license workflow inspection and analysis', () => {
       ruleHits: 0,
       modelKeys: 0,
       expectedUncachedRequests: 0,
-      cost: { status: 'unavailable' },
+      maximumAttempts: 0,
     });
     expect(f.dependencies.database).not.toHaveBeenCalled();
     expect(f.dependencies.transport).not.toHaveBeenCalled();
@@ -82,7 +82,7 @@ describe('license workflow inspection and analysis', () => {
     await workflow.close();
   });
 
-  it('counts exact, rule and model keys with per-sample valid cache hits and unavailable cost', async () => {
+  it('counts exact, rule and model keys and excludes valid cached samples from the request estimate', async () => {
     const f = await fixture();
     f.snapshot.classifications.push({
       normalizedText: f.artifact.classifications[2].normalizedText,
@@ -109,7 +109,6 @@ describe('license workflow inspection and analysis', () => {
       validCacheHits: 1,
       expectedUncachedRequests: 2,
       maximumAttempts: 10,
-      cost: { status: 'unavailable' },
     });
     expect(
       preflight.samples.map(({ validCacheHit, maximumAttempts }) => [
