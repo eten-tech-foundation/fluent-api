@@ -73,7 +73,7 @@ it('upgrades an existing Assistant database without losing its artifact', async 
     const journal = JSON.parse(
       await readFile(join(migrationsFolder, 'meta', '_journal.json'), 'utf8')
     ) as { entries: { tag: string }[] };
-    const mainJournal = { ...journal, entries: journal.entries.slice(0, 42) };
+    const mainJournal = { ...journal, entries: journal.entries.slice(0, 43) };
     await mkdir(join(temporaryMigrations, 'meta'));
     await writeFile(
       join(temporaryMigrations, 'meta', '_journal.json'),
@@ -88,18 +88,15 @@ it('upgrades an existing Assistant database without losing its artifact', async 
     await migrate(drizzle(database), { migrationsFolder: temporaryMigrations });
     const key = 'b'.repeat(64);
     await database.query(
-      `INSERT INTO assistant_briefing_artifacts (
-        cache_key, markdown, operation_version, profile_version, resource_policy_version,
-        cache_epoch, output_contract_version, response_language_hint, resource_language,
-        source_language_code, expires_at
-      ) VALUES ($1, $2, 'briefing-v1', 'profile-v1', 'resources-v1', '1', 'widgets-v1',
-        'en', 'en', 'eng', CURRENT_TIMESTAMP + INTERVAL '1 day')`,
+      `INSERT INTO assistant_artifacts (
+        cache_key, markdown, cache_epoch, output_contract_version, expires_at
+      ) VALUES ($1, $2, '1', 'widgets-v1', CURRENT_TIMESTAMP + INTERVAL '1 day')`,
       [key, 'retained artifact']
     );
 
     await migrate(drizzle(database), { migrationsFolder });
     expect(
-      (await database.query('SELECT cache_key, markdown FROM assistant_briefing_artifacts')).rows
+      (await database.query('SELECT cache_key, markdown FROM assistant_artifacts')).rows
     ).toEqual([{ cache_key: key, markdown: 'retained artifact' }]);
     expect((await database.query('SELECT * FROM license_classifications')).rows).toEqual([]);
   } finally {
