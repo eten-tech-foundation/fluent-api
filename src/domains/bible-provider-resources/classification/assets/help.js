@@ -60,11 +60,11 @@ const help = [
   ],
   [
     '#setup [name="model"]',
-    'Model used for new database keys or explicitly selected row reassessment. Free preparation estimates outstanding requests.',
+    'Model used for new database keys or explicitly selected row reassessment.',
   ],
   [
     '#setup [name="samples"]',
-    'Number of model votes for each selected model key. Load can reuse cached votes. Reassess with AI requests fresh samples for the selected notice.',
+    'Number of model votes per notice. Load can reuse cached votes. Reassess with AI estimates the fresh samples needed for the selected notice.',
   ],
   [
     '#setup [name="cacheDir"]',
@@ -80,7 +80,7 @@ const help = [
   ],
   [
     '#setup [name="noCache"]',
-    'Skip cached samples when preparing evidence and estimating outstanding requests.',
+    'Skip cached samples when preparing evidence and estimating how many model requests are needed.',
   ],
   [
     '#setup [name="preserve"]',

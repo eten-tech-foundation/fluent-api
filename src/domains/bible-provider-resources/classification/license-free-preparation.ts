@@ -206,10 +206,6 @@ export async function stageFreePreparation(input: {
       replacements,
       expectedUncachedRequests,
       maximumAttempts: expectedUncachedRequests * 5,
-      cost: {
-        status: 'unavailable',
-        reason: 'Verified model pricing and token estimates are unavailable.',
-      },
     },
   };
 }

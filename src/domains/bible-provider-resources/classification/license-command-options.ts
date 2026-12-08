@@ -6,7 +6,8 @@ import { selectLicenseReportFormats } from '../license-report-formats';
 export const LICENSE_COMMAND_HELP = `Usage: npm run db:classify:licenses -- --source=json|database --destination=json|database|both
   --input=PATH --output=PATH (default: ${LICENSE_CLASSIFICATIONS_PATH})
   --yes Save the previewed destination decisions without prompts.
-  --plan-only Produce plans/reports and JSON preview when selected; no database writes.
+  --plan-only Produce plans/reports and the selected JSON preview without database writes.
+    With a database source, this may send model requests to generate uncached samples.
   --force Deprecated compatibility flag; does not change save behavior.
   --reviewer=NAME --review-reason=REASON Retired bulk flags; use a named per-row decision.
   Interactive review offers optional [A] whole-file assertion; it never promotes rows or gates Save.
@@ -17,9 +18,9 @@ export const LICENSE_COMMAND_HELP = `Usage: npm run db:classify:licenses -- --so
   --report-formats=markdown|html|markdown,html|none --report-dir=PATH --open-report
   --preserve-existing-non-unknowns Invocation only: preserve current resource policy in the preview;
     a later ordinary sync may overwrite it. This is not a durable permission override.
-Uncached model requests require GOOGLE_AI_API_KEY. JSON-to-JSON needs no database, DBL, or model credentials.
+Uncached model requests require GOOGLE_AI_API_KEY. JSON-to-JSON replay of saved evidence needs no database, DBL, or model credentials.
 Normal startup reads local .env for GOOGLE_AI_MODEL before browser setup; shell values take precedence.
-Help and practice do not read .env. Browser source, database, cache, and provider work waits for Inspect/Analyze.
+Help and practice do not read .env.
 Source/destination are independent; JSON-to-database imports, database-to-JSON exports.
 Valid mixed-state JSON may bootstrap an empty table. Cross-storage sync preserves destination winners.
 Exit 0: successful save or plan/preview, including retained unknown decisions;

@@ -47,8 +47,8 @@ it('publishes complete rule and cache results together and estimates only missin
     expect(workflow.paidEstimate).toMatchObject({
       contentRevision: 2,
       expectedUncachedRequests: f.options.sampleCount - 1,
+      maximumAttempts: (f.options.sampleCount - 1) * 5,
       outstanding: [{ id: licenseKeyDigest(miss.normalizedText), missing: [2, 3] }],
-      cost: { status: 'unavailable' },
     });
     expect(read(rule.normalizedText)).toMatchObject({ source: 'rule', status: 'forbidden' });
     expect(read(hit.normalizedText)).toMatchObject({ source: 'gemini', status: 'allowed' });

@@ -56,7 +56,7 @@ export function createAnalysisProgress(getSetup, render, isUnconfirmed) {
             : progress.stopRequested
               ? 'Stop requested. Waiting for in-flight requests…'
               : 'Running paid classification…';
-      text = `${status} ${progress.completedRows} of ${progress.totalRows} rows classified; ${progress.attempts} model attempts started. Cost unavailable.`;
+      text = `${status} ${progress.completedRows} of ${progress.totalRows} rows classified. ${progress.attempts} model attempts started.`;
     } else if (!text && busy) {
       text = running ? 'Preparing free review evidence…' : 'Starting free preparation…';
     } else if (!text && operation?.kind === 'analysis' && operation.state === 'failed') {
@@ -160,11 +160,13 @@ export function inspectionSummary(next, dirtySettings) {
   if (!loaded) return '';
   const inventory = `Inspected ${loaded.inspectedAt}. ${loaded.preflight.distinctKeys} distinct keys.`;
   if (next.practice) return `${inventory} Offline practice uses saved evidence.`;
-  if (dirtySettings) return `${inventory} Preparing the estimate for the current AI settings.`;
-  if (next.sourceDraftPending) return `${inventory} Load the selected source for its estimate.`;
+  if (dirtySettings)
+    return `${inventory} Preparing the model request estimate for the current AI settings.`;
+  if (next.sourceDraftPending)
+    return `${inventory} Load the selected source for its model request estimate.`;
   const estimate = next.paidEstimate;
   if (!estimate || estimate.contentRevision !== next.contentRevision)
-    return `${inventory} The estimate is being refreshed automatically.`;
+    return `${inventory} The model request estimate is being refreshed automatically.`;
   const nonmatch = ruleNonmatchMessage(estimate);
   const requests = estimate.expectedUncachedRequests;
   const scope = estimate.selection ? 'Selected row' : 'Loaded source';
@@ -184,7 +186,7 @@ export function inspectionSummary(next, dirtySettings) {
   const humanReview = protectedRows
     ? ' Replacing a selected human decision requires confirmation.'
     : '';
-  return `${inventory} ${revision} ${requests} outstanding model request${requests === 1 ? '' : 's'}, up to ${estimate.maximumAttempts} attempts. ${estimate.provider}:${estimate.model}, ${estimate.sampleCount} samples per row. Cost unavailable. ${estimate.cost.reason}${humanReview}${ruleResult}${credential}`;
+  return `${inventory} ${revision} The estimate is ${requests} outstanding model request${requests === 1 ? '' : 's'}, with up to ${estimate.maximumAttempts} attempts including retries. ${estimate.provider}:${estimate.model}, ${estimate.sampleCount} samples per row.${humanReview}${ruleResult}${credential}`;
 }
 
 // Observe other tabs without allowing an older GET to overwrite a local mutation or render.

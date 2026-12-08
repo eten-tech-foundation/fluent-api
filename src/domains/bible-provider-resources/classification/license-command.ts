@@ -59,7 +59,7 @@ export async function runLicenseCommand(
     dependencies.signal?.throwIfAborted();
     const inspection = await workflow.inspect(workflow.status.configurationRevision);
     await io.write(
-      `Preflight: ${inspection.preflight.distinctKeys} keys; ${inspection.preflight.ruleHits} rule matches; ${inspection.preflight.modelKeys} model keys; ${inspection.preflight.validCacheHits} valid cached samples; ${inspection.preflight.expectedUncachedRequests} expected uncached requests, up to ${inspection.preflight.maximumAttempts} attempts. ${inspection.preflight.rows
+      `Preflight found ${inspection.preflight.distinctKeys} keys, ${inspection.preflight.ruleHits} rule matches, ${inspection.preflight.modelKeys} model keys and ${inspection.preflight.validCacheHits} valid cached samples. Estimated ${inspection.preflight.expectedUncachedRequests} uncached model requests, with up to ${inspection.preflight.maximumAttempts} attempts including retries. ${inspection.preflight.rows
         .filter((row) => row.action !== 'retain')
         .map(
           (row) =>
@@ -146,14 +146,14 @@ export async function runLicenseCommand(
           });
           const row = estimate.rows.find((entry) => entry.normalizedText === key)!;
           await io.write(
-            `${kind} reassessment for ${JSON.stringify(key)}: ${row.ruleMatches ? 'rule match' : 'rule nonmatch'}; ${estimate.validCacheHits} valid cached samples, ${estimate.expectedUncachedRequests} expected uncached requests, up to ${estimate.maximumAttempts} attempts. Current unsaved row edits will be discarded.`
+            `${kind} reassessment for ${JSON.stringify(key)} (${row.ruleMatches ? 'rule match' : 'rule nonmatch'}). Found ${estimate.validCacheHits} valid cached samples. Estimated ${estimate.expectedUncachedRequests} uncached model requests, with up to ${estimate.maximumAttempts} attempts including retries. Current unsaved row edits will be discarded.`
           );
           const answer = await io.ask('Select this reassessment and continue to Analyze? [y/N] ');
           if (!['y', 'yes'].includes(answer.trim().toLowerCase())) return null;
           await workflow!.configure(nextOptions, workflow!.status.configurationRevision, true);
           const fresh = await workflow!.inspect(workflow!.status.configurationRevision);
           if (JSON.stringify(fresh.preflight) !== JSON.stringify(estimate))
-            throw new Error('Preflight changed; Inspect again before reassessment');
+            throw new Error('Preflight changed. Inspect again before reassessment.');
           await io.write('Inspected selection is unchanged. Starting the selected analysis.');
           return (await workflow!.startAnalysis(workflow!.status.configurationRevision)).artifact;
         },

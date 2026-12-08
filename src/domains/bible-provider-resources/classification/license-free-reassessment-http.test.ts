@@ -38,7 +38,12 @@ it.each([
       const view = await app.operate('inspect');
       const paid = flag === 'model' && !cached;
       expect(view.contentRevision).toBe(paid ? 1 : 2);
-      expect(view.paidEstimate.expectedUncachedRequests).toBe(paid ? f.options.sampleCount : 0);
+      const expectedUncachedRequests = paid ? f.options.sampleCount : 0;
+      const counts = { expectedUncachedRequests, maximumAttempts: expectedUncachedRequests * 5 };
+      expect(view.inspected.preflight).toMatchObject(counts);
+      expect(view.inspected.preflight).not.toHaveProperty('cost');
+      expect(view.paidEstimate).toMatchObject(counts);
+      expect(view.paidEstimate).not.toHaveProperty('cost');
       const detail = (await app.api(`review/${id}`)).body;
       expect(detail.source).toBe(cached ? 'gemini' : prior);
       if (cached)

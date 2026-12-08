@@ -67,9 +67,9 @@ export function createPaidControls(getSetup, sync, start, selectRerun) {
       humanConsent.disabled = humanLabel.hidden || !available;
       notice.hidden = Boolean(refreshing) || (!row && !humans.length);
       const entries = row ? 'this notice' : humans.map((item) => item.exampleNotice).join(' · ');
-      const cost = estimate?.cost.reason ?? '';
       notice.textContent = [
-        row && `Selected notice: ${row.exampleNotice}. ${count} fresh model requests. ${cost}`,
+        row &&
+          `Selected notice: ${row.exampleNotice}. ${count} fresh model request${count === 1 ? '' : 's'}.`,
         humans.length &&
           `Running paid classification will replace the human review for ${entries} with the model result. Checking Revert confirmed leaves the review in place until you run classification.`,
       ]
@@ -83,13 +83,13 @@ export function createPaidControls(getSetup, sync, start, selectRerun) {
       cancel.hidden = !row && !completed;
       cancel.disabled = cancel.hidden || !available;
       cancel.textContent = completed
-        ? 'Return to loaded source estimate'
+        ? 'View model request estimate for loaded source'
         : 'Cancel selected reassessment';
       const message = next.practice
         ? 'Offline practice cannot call the model.'
         : refreshing ||
           (!estimate
-            ? 'Load a source for its current estimate.'
+            ? 'Load a source to estimate how many model requests it needs.'
             : !count
               ? completed
                 ? 'The selected reassessment is complete.'

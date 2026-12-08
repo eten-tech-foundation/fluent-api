@@ -240,7 +240,7 @@ export function createSavePreview({
     if (next.activeOperationId && next.state !== 'saving')
       return 'Wait for the current session operation.';
     if (testing() || next.testingDatabase) return 'Wait for the connection test.';
-    if (estimating()) return 'Wait for the request estimate.';
+    if (estimating()) return 'Wait for the model request estimate.';
     if (next.state === 'saved' && !saveChanges()) return 'Save completed.';
     if (
       saveChanges() ||

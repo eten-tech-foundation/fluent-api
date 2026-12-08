@@ -172,7 +172,7 @@ it.each(['disjoint', 'conflicting', 'retargeted', 'reselected'])(
         expect(refresh.edited).toBe(false);
         expect(scopeNotice.textContent).toContain('Pending AI settings for row row were cleared.');
         expect(scopeNotice.textContent).toContain(
-          `current estimate is for row ${remote.selectedModelId}.`
+          `current model request estimate is for row ${remote.selectedModelId}.`
         );
         expect(retry.hidden).toBe(true);
         retry.dispatchEvent(new Event('click'));

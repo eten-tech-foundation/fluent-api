@@ -31,7 +31,6 @@ export interface LicensePreflight {
   expectedUncachedRequests: number;
   maximumAttempts: number;
   cacheReadEnabled: boolean;
-  cost: { status: 'unavailable'; reason: string };
   samples: LicensePreflightSample[];
   rows: LicenseEligibilityRow[];
 }
@@ -137,11 +136,6 @@ export async function inspectLicensePreflight(input: {
     expectedUncachedRequests,
     maximumAttempts: expectedUncachedRequests * 5,
     cacheReadEnabled: !input.noCache,
-    cost: {
-      status: 'unavailable',
-      reason:
-        'No locally verified model pricing or output and thinking token estimate is available.',
-    },
     samples,
     rows,
   };

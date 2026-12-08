@@ -311,7 +311,7 @@ export class LicenseWorkbenchConfiguration {
       throw new Error('Stale review revision');
     if (body.estimateRevision !== undefined && body.estimateRevision !== this.reassessment.revision)
       throw new Error(
-        'The selected row or estimate changed. Review the current selection before retrying.'
+        'The selected row or model request estimate changed. Review the current selection before retrying.'
       );
     if (body.cancel) {
       this.workflow.cancelFreeSelection(body.contentRevision, body);
@@ -328,7 +328,7 @@ export class LicenseWorkbenchConfiguration {
       const workflow = this.workflow;
       this.requireSelectedSourceLoaded();
       if (this.practiceMode || !workflow?.analyzed || this.activeOperationId)
-        throw new Error('An estimate is unavailable while the session is busy or offline');
+        throw new Error('Model request estimates are unavailable while busy or offline.');
       if (
         (body.reassessmentScopeRevision !== undefined &&
           body.reassessmentScopeRevision !== this.reassessment.scopeRevision) ||
@@ -337,7 +337,7 @@ export class LicenseWorkbenchConfiguration {
         body.configurationRevision !== this.configurationRevision ||
         body.contentRevision !== workflow.status.contentRevision
       )
-        throw new Error('The estimate or selected row changed. Check the current session.');
+        throw new Error('The model request estimate or selected row changed. Check the session.');
       const { model, sampleCount, noCache, cacheDir } = body;
       const settings = { model, sampleCount, noCache, cacheDir: cacheDir ?? undefined };
       if (changedAiSettings(this.options, settings)) {

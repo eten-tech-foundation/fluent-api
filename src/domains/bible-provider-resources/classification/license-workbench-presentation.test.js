@@ -417,7 +417,7 @@ it.each([false, true])(
   }
 );
 
-it('renders only the current free preparation estimate and enables refreshing a loaded review', () => {
+it('renders only the current model request estimate and enables refreshing a loaded review', () => {
   const view = {
     state: 'reviewing',
     contentRevision: 2,
@@ -433,11 +433,10 @@ it('renders only the current free preparation estimate and enables refreshing a 
       model: 'fixture',
       sampleCount: 3,
       replacements: [],
-      cost: { reason: 'Pricing unavailable.' },
     },
   };
   expect(inspectionSummary(view, false)).toContain(
-    'revision 2. 2 outstanding model requests, up to 10 attempts'
+    'revision 2. The estimate is 2 outstanding model requests, with up to 10 attempts including retries.'
   );
   expect(inspectionSummary({ ...view, contentRevision: 3 }, false)).toContain(
     'refreshed automatically'
@@ -477,10 +476,10 @@ it('reports the rule nonmatch in both the immediate acknowledgement and the curr
 
 it('acknowledges model estimates without implying that any model requests have run', () => {
   const selection = { kind: 'model' };
-  const counts = { replacements: [], cost: { reason: 'Pricing unavailable.' } };
+  const counts = { replacements: [] };
   for (const expectedUncachedRequests of [0, 2]) {
     expect(reassessmentStatus(selection, { ...counts, expectedUncachedRequests })).toContain(
-      'AI estimate ready. Preparing it sent 0 model requests.'
+      'Model request estimate ready. Preparing it sent 0 model requests.'
     );
   }
 });
