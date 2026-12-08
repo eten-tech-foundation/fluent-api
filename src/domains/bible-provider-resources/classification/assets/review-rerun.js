@@ -1,4 +1,5 @@
 import { ruleNonmatchMessage } from './analysis-progress.js';
+import { reviewLink } from './review-navigation.js';
 
 function confirmReplacement(kind) {
   return new Promise((resolve) => {
@@ -31,20 +32,21 @@ function confirmReplacement(kind) {
   });
 }
 
-export function reviewRerunActions(item, { selectRerun, isBusy, openEstimate, getSetup }) {
+export function reviewRerunActions(
+  item,
+  { selectRerun, isBusy, goToAi, getSetup, hasAiSettingsDraft }
+) {
   const actions = document.createElement('div');
   actions.className = 'actions';
   const outcome = document.createElement('p');
   outcome.dataset.rerunStatus = '';
   outcome.setAttribute('role', 'status');
-  const open = document.createElement('button');
-  open.type = 'button';
-  open.dataset.openEstimate = '';
-  open.textContent = 'View model request estimate';
-  open.addEventListener('click', openEstimate);
+  const open = reviewLink('Go to AI classification', goToAi);
+  open.href = '?stage=ai';
+  open.dataset.goToAi = '';
   for (const [kind, label] of [
     ['rule', 'Reevaluate this row with rules'],
-    ['model', 'Reassess with AI'],
+    ['model', 'Set up AI reassessment'],
   ]) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -57,10 +59,11 @@ export function reviewRerunActions(item, { selectRerun, isBusy, openEstimate, ge
       button.dataset.running = 'true';
       button.disabled = true;
       if (kind === 'model') button.textContent = 'Estimating model requests…';
-      outcome.textContent =
+      const pendingMessage =
         kind === 'model'
           ? 'Estimating model requests for this notice…'
           : 'Checking this notice against the rules…';
+      outcome.textContent = pendingMessage;
       try {
         request ??= {
           operationId: crypto.randomUUID(),
@@ -70,7 +73,7 @@ export function reviewRerunActions(item, { selectRerun, isBusy, openEstimate, ge
           id: item.id,
           kind,
         };
-        const result = await selectRerun(request);
+        let result = await selectRerun(request);
         const replacement = result.paidEstimate?.replacements.find((row) => row.id === item.id);
         if (replacement && !isBusy()) {
           const accepted = await confirmReplacement(kind);
@@ -81,11 +84,15 @@ export function reviewRerunActions(item, { selectRerun, isBusy, openEstimate, ge
             confirmation: replacement.confirmation,
             ...(accepted ? {} : { cancel: true }),
           };
-          const changed = await selectRerun(request);
-          outcome.textContent = reassessmentStatus(request, changed.paidEstimate);
-        } else {
-          outcome.textContent = reassessmentStatus(request, result.paidEstimate);
+          result = await selectRerun(request);
         }
+        const latest = getSetup();
+        if (outcome.textContent === pendingMessage) outcome.textContent = '';
+        if (
+          !syncRerunOutcome(actions, item.id, latest, hasAiSettingsDraft()) &&
+          latest.estimateRevision === result.estimateRevision
+        )
+          outcome.textContent = reassessmentStatus(request, result.paidEstimate);
         request = undefined;
       } catch (error) {
         if (error.requestRejected) request = undefined;
@@ -99,7 +106,7 @@ export function reviewRerunActions(item, { selectRerun, isBusy, openEstimate, ge
     actions.append(button);
   }
   actions.append(open, outcome);
-  syncRerunOutcome(actions, item.id, getSetup());
+  syncRerunOutcome(actions, item.id, getSetup(), hasAiSettingsDraft());
   return actions;
 }
 
@@ -117,15 +124,20 @@ export function syncRerunButtons(detail, unavailable) {
     button.disabled = unavailable || button.dataset.running === 'true';
 }
 
-export function syncRerunOutcome(detail, id, setup) {
+export function syncRerunOutcome(detail, id, setup, aiSettingsPending) {
   const label = detail.querySelector('[data-rerun-status]');
   if (!label) return;
   const estimate = setup.paidEstimate;
-  const selected = setup.selectedModelId === id;
+  const selected = !setup.sourceDraftPending && setup.selectedModelId === id;
   const operation = setup.selectedPaid?.selectedModel?.id === id && setup.selectedPaid;
   const offer = selected && estimate?.selection?.id === id;
-  const open = detail.querySelector('[data-open-estimate]');
-  open.hidden = !offer || !estimate.expectedUncachedRequests;
+  const canceled = setup.canceledModelId === id;
+  const requests = offer ? estimate.expectedUncachedRequests : 0;
+  const open = detail.querySelector('[data-go-to-ai]');
+  open.hidden =
+    !(requests || (selected && aiSettingsPending)) ||
+    canceled ||
+    Boolean(operation && operation.state !== 'failed');
   const parts = [];
   if (operation) {
     const { attempts } = operation.progress;
@@ -138,21 +150,35 @@ export function syncRerunOutcome(detail, id, setup) {
       parts.push(`${operation.error} Decision kept. ${attempts} model attempts started.`);
     else parts.push(`Running the selected reassessment. ${attempts} model attempts started.`);
   }
-  if (setup.canceledModelId === id && !operation)
+  if (canceled && !operation)
     parts.push(
       setup.reassessmentSourceChange
         ? 'The source changed and closed this reassessment.'
         : 'Canceled the reassessment. Your decision was kept.'
     );
-  if (offer && (!operation || operation.state === 'failed'))
+  if (!open.hidden && aiSettingsPending) {
+    parts.push(
+      'AI settings have pending changes. Go to AI classification to check the settings and update this notice’s model request estimate.'
+    );
+  } else if (!open.hidden) {
+    const count = `This notice needs ${requests} fresh model request${requests === 1 ? '' : 's'}.`;
+    parts.push(
+      operation
+        ? `${count} Go to AI classification to retry.`
+        : `AI reassessment is set up. ${count} Preparing it sent 0 model requests. Go to AI classification to run it.`
+    );
+  } else if (offer && !canceled && !operation) {
     parts.push(reassessmentStatus(estimate.selection, estimate));
+  }
   if (parts.length) {
-    label.textContent = parts.join(' ');
+    const message = parts.join(' ');
+    if (label.textContent !== message) label.textContent = message;
     label.dataset.scoped = 'true';
   } else if (label.dataset.scoped) {
     label.textContent = '';
     delete label.dataset.scoped;
   }
+  return parts.length > 0;
 }
 
 export function reassessmentStatus(request, estimate) {
