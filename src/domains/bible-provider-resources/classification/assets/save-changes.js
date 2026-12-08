@@ -1,4 +1,4 @@
-import { node } from './review-evidence.js';
+import { closeOnBackdropClick, node } from './review-evidence.js';
 import { recordView } from './save-change-diff.js';
 
 const dialog = document.getElementById('changes-drawer');
@@ -80,6 +80,7 @@ export function initSaveChanges(request, preview, sync, refreshSession) {
     void refreshSession();
   }
   document.getElementById('changes-close').addEventListener('click', () => dialog.close());
+  closeOnBackdropClick(dialog);
   async function confirmReceipt(expected, operationId) {
     const current = await request('setup');
     const outcome = current.saveOutcome;
