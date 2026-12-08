@@ -1,7 +1,7 @@
 import type { PgBoss, Queue } from 'pg-boss';
 
 import { logger } from '@/lib/logger';
-import { PG_BOSS_SCHEMA_VERSION } from '@/lib/pg-boss-schema';
+import { PG_BOSS_RUNTIME_SCHEMA_VERSION } from '@/lib/pg-boss-schema';
 
 /** Time to investigate new DLQ entries before pg-boss maintenance removes them. */
 export const DLQ_RETENTION_SECONDS = 30 * 24 * 60 * 60;
@@ -70,14 +70,14 @@ export async function reportDeadLetterQueues(boss: PgBoss): Promise<void> {
     const database = boss.getDb();
     const { rows: schemaRows } = await database.executeSql('SELECT version FROM pgboss.version');
     const schemaVersion = schemaRows[0]?.version;
-    if (schemaVersion !== PG_BOSS_SCHEMA_VERSION) {
+    if (schemaVersion !== PG_BOSS_RUNTIME_SCHEMA_VERSION) {
       logger.error(
         {
           event: 'worker_dlq_monitor_schema_mismatch',
-          expectedSchemaVersion: PG_BOSS_SCHEMA_VERSION,
+          expectedSchemaVersion: PG_BOSS_RUNTIME_SCHEMA_VERSION,
           actualSchemaVersion: schemaVersion ?? null,
         },
-        `Worker dead-letter queue monitoring requires pg-boss schema version ${PG_BOSS_SCHEMA_VERSION}`
+        `Worker dead-letter queue monitoring requires pg-boss schema version ${PG_BOSS_RUNTIME_SCHEMA_VERSION}`
       );
       return;
     }
@@ -94,9 +94,9 @@ export async function reportDeadLetterQueues(boss: PgBoss): Promise<void> {
     await Promise.allSettled(
       [...targets].map(async (queueName) => {
         try {
-          // pg-boss 12.1.1 getQueueStats falls back to cached counters when a
-          // queue becomes empty. Read an aggregate without GROUP BY so a cleared
-          // queue always reports zero. The parent job table includes partitions.
+          // Read an aggregate without GROUP BY for the exact live count; persisted
+          // queue stats are monitor snapshots and may lag a drain. The parent job
+          // table includes partitions.
           const { rows } = await database.executeSql(
             `SELECT count(*)::int AS depth,
                   count(*) FILTER (WHERE state < 'active')::int AS "queuedCount",

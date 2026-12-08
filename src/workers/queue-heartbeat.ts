@@ -5,8 +5,8 @@ import { QUEUE_NAMES } from '@/lib/queue';
 
 /** Count pending rows once, including delayed retries, using the configured pg-boss schema. */
 export async function countPendingQueueJobs(boss: PgBoss, queueName: string): Promise<number> {
-  // pg-boss 12.1.1 getQueueStats can retain cached counters when its grouped query
-  // returns no rows. An aggregate without GROUP BY always reports zero after drain.
+  // Queue heartbeat metrics need the exact live row count, including zero immediately
+  // after a drain; pg-boss queue statistics are monitor snapshots and can lag that state.
   const { rows } = await boss.getDb().executeSql(
     `SELECT count(*)::int AS count FROM pgboss.job
      WHERE name = $1 AND state IN ('created', 'retry', 'active')`,
@@ -56,9 +56,9 @@ export async function emitHeartbeatMetrics(
 
   let queueSize: number | null = null;
   try {
-    // Read live pending rows for all 5 queues via countPendingQueueJobs.
-    // This avoids pg-boss 12.1.1's getQueueStats cached-counter bug on drained queues
-    // and ensures deferred jobs are counted once (state IN ('created', 'retry', 'active')).
+    // Read live pending rows for all 5 queues via countPendingQueueJobs. This is
+    // independent of pg-boss's persisted dashboard statistics and counts deferred
+    // jobs once (state IN ('created', 'retry', 'active')).
     const queueCounts = await Promise.all(
       MONITORED_QUEUES.map(async (queueName) => {
         const count = await countPendingQueueJobs(boss, queueName);

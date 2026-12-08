@@ -25,7 +25,7 @@ describe('dLQ Application Insights telemetry', () => {
     const { boss, getQueues, executeSql } = fakeBoss();
     getQueues.mockResolvedValue([queueResult('usfm-export-dlq')]);
     executeSql.mockImplementation(async (query) => {
-      if (query.includes('pgboss.version')) return { rows: [{ version: 26 }] };
+      if (query.includes('pgboss.version')) return { rows: [{ version: 46 }] };
       return {
         rows: [
           { depth: 1, queuedCount: 1, activeCount: 0, deferredCount: 0, oldestCreatedOn: null },

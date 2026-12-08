@@ -294,10 +294,21 @@ export function queueResult(name: string, overrides: Partial<QueueResult> = {}):
   return {
     name,
     policy: 'standard',
+    blockedCount: 0,
     deferredCount: 0,
     queuedCount: 0,
+    readyCount: 0,
     activeCount: 0,
+    failedCount: 0,
     totalCount: 0,
+    createdDelta: 0,
+    completedDelta: 0,
+    failedDelta: 0,
+    deltaSeconds: null,
+    deltaOn: null,
+    waitBins: null,
+    runBins: null,
+    readyOldestSeconds: null,
     table: 'job',
     createdOn: new Date('2026-01-01T00:00:00Z'),
     updatedOn: new Date('2026-01-01T00:00:00Z'),
@@ -308,7 +319,16 @@ export function queueResult(name: string, overrides: Partial<QueueResult> = {}):
 
 /** A complete job fixture for invoking a registered pg-boss handler. */
 export function jobResult<T>(data: T, overrides: Partial<Job<T>> = {}): Job<T> {
-  return { id: 'job-1', name: 'test-queue', data, expireInSeconds: 900, ...overrides };
+  return {
+    id: 'job-1',
+    name: 'test-queue',
+    data,
+    expireInSeconds: 900,
+    heartbeatSeconds: null,
+    retryCount: 0,
+    signal: new AbortController().signal,
+    ...overrides,
+  };
 }
 
 /**
@@ -317,7 +337,7 @@ export function jobResult<T>(data: T, overrides: Partial<Job<T>> = {}): Job<T> {
  */
 export function fakeBoss() {
   const executeSql = vi.fn<Db['executeSql']>().mockImplementation(async (query) => {
-    if (query.includes('pgboss.version')) return { rows: [{ version: 26 }] };
+    if (query.includes('pgboss.version')) return { rows: [{ version: 46 }] };
     return {
       rows: [{ depth: 0, queuedCount: 0, activeCount: 0, deferredCount: 0, oldestCreatedOn: null }],
     };

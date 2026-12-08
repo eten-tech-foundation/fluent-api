@@ -106,11 +106,11 @@ The database provisioning and environment-aware seeding system consists of 13 ke
 
 ### 4. Infrastructure & Project Configurations
 
-| File Path              | Status       | Purpose & Usage                                                                                                                                                  |
-| ---------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `package.json`         | `[MODIFIED]` | Added CLI scripts (`db:setup:dev`, `db:setup:qa`, `db:provision:dev`, `db:provision:qa`).                                                                        |
-| `docker-entrypoint.sh` | `[MODIFIED]` | Configured local Docker container startup to set `SETUP_ENV=local`.                                                                                              |
-| `src/lib/queue.ts`     | `[MODIFIED]` | `createSchema: false` — pgboss schema is pre-created by `provision-db.ts` / `bootstrap.ts` as a superuser, so the runtime role never needs `CREATE ON DATABASE`. |
+| File Path              | Status       | Purpose & Usage                                                                                                                                             |
+| ---------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `package.json`         | `[MODIFIED]` | Added CLI scripts (`db:setup:dev`, `db:setup:qa`, `db:provision:dev`, `db:provision:qa`).                                                                   |
+| `docker-entrypoint.sh` | `[MODIFIED]` | Configured local Docker container startup to set `SETUP_ENV=local`.                                                                                         |
+| `src/lib/queue.ts`     | `[MODIFIED]` | `createSchema: false`, `migrate: false` — the schema is provisioned/initialized out of band; API and worker startup never create or upgrade pg-boss tables. |
 
 ---
 
@@ -127,9 +127,91 @@ The database provisioning and environment-aware seeding system consists of 13 ke
 | `ai_migrator`  | Migrator | DDL/Owner: `ai`                                |
 | `ai_user`      | Runtime  | DML on `ai` only (No cross-schema read)        |
 
-> **pgboss schema:** Owned by `api_user` (not `api_migrator`) so pg-boss can create its own tables,
-> enums, and functions at runtime without needing `CREATE ON DATABASE`. This mirrors how
-> `bootstrap.ts` sets it up for local Docker (`CREATE SCHEMA pgboss AUTHORIZATION api_user`).
+> **pgboss schema:** Owned by `api_user` (not `api_migrator`). The runtime role
+> must own pg-boss objects because pg-boss maintains runtime queue-stat
+> partitions. The API and worker use `createSchema: false` and `migrate: false`;
+> schema installation and upgrades are explicit operations, never runtime
+> migrations. `bootstrap.ts` creates the schema for local Compose, and the
+> Compose entrypoint initializes pg-boss tables only when that schema is empty.
+
+### pg-boss schema lifecycle
+
+The pg-boss schema is separate from Drizzle's `public` schema and migration
+journal. `npm run db:migrate` and `db:setup:<env>` do not install or upgrade
+pg-boss tables. The runtime uses pg-boss 12.38.2 (schema 46), paired with
+`@pg-boss/dashboard` 1.13.1. Keep that pair aligned whenever pg-boss crosses a
+schema version.
+
+For a fresh standalone local database, create `pgboss` as the role that will
+own it, then initialize it with the development-only command:
+
+```sh
+export DATABASE_URL='postgres://user:password@localhost:5432/fluent'
+psql "$DATABASE_URL" -c 'CREATE SCHEMA IF NOT EXISTS pgboss'
+NODE_ENV=development LOCAL_QUEUE_SCHEMA_INIT=1 npm run queue:init-local-schema
+```
+
+Replace the example URL with the local connection. These commands read shell
+environment variables; they do not load `.env`.
+
+The local initializer creates only an empty schema at the installed version.
+It leaves versioned schemas unchanged and refuses partial unversioned schemas.
+Fresh local Compose startup runs the same initialization after bootstrap and
+Drizzle setup.
+
+For an existing hosted environment, the supported rollout is schema 26 to 46.
+The one-off `queue:migrate-schema` command uses only
+`WORKER_QUEUE_MIGRATION_DATABASE_URL`, defaults to inspect mode, and applies
+only with `--apply`. The connection must be the `api_user` role that owns
+`pgboss`; the script checks that the login matches the schema owner. It does
+not check every existing object's owner or enforce that the owner is `api_user`,
+so perform that preflight before applying:
+
+```sql
+SELECT 'schema' AS object_type, n.nspname AS object_name,
+       pg_get_userbyid(n.nspowner) AS owner
+FROM pg_namespace n
+WHERE n.nspname = 'pgboss'
+UNION ALL
+SELECT 'relation', c.relname, pg_get_userbyid(c.relowner)
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'pgboss'
+UNION ALL
+SELECT 'type', t.typname, pg_get_userbyid(t.typowner)
+FROM pg_type t
+JOIN pg_namespace n ON n.oid = t.typnamespace
+WHERE n.nspname = 'pgboss' AND t.typtype <> 'p'
+UNION ALL
+SELECT 'routine', p.oid::regprocedure::text, pg_get_userbyid(p.proowner)
+FROM pg_proc p
+JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE n.nspname = 'pgboss'
+ORDER BY object_type, object_name;
+```
+
+The schema row and every listed object must be owned by `api_user`. Stop and
+reconcile ownership through the approved provisioning process if any row differs;
+do not proceed on the assumption that matching the schema owner is sufficient.
+The provisioning script reassigns pg-boss objects for dev and QA; production
+ownership must be checked against the actual database. The current migration
+script does not perform this full object-level preflight itself.
+
+The upgrade is an out-of-band maintenance operation: inspect first, check and
+complete any required schema-26-only `queue:migrate-policy` operation, stop all
+API and worker processes, then apply the schema migration. Deploy the matching
+application build only after migration, start API and worker together, and
+verify health, a completed job, and `/admin/queues`. The deploy workflow does
+not apply pg-boss migrations and no new permanent Azure app setting is needed;
+the dedicated migration URL is supplied only to the one-off command. Take a
+database backup first because reverting to pg-boss 12.1.1 requires restoring
+the pre-upgrade schema.
+
+`queue:migrate-schema` is upgrade-only. `db:provision:<env>` creates an empty
+`pgboss` namespace but not pg-boss tables, and the guarded local initializer
+cannot be used for hosted installation. A new hosted database therefore needs
+an approved owner-run install procedure before API/worker startup; that path is
+not currently automated.
 
 ---
 
@@ -267,13 +349,15 @@ DEV_SEED_PASSWORD=<seed_translator_password>
 Execute in terminal:
 
 ```bash
-# 1. Provision roles and schemas (One-time superuser step)
+# 1. Provision roles and schemas (One-time superuser step; pgboss starts empty)
 npm run db:provision:dev
 
-# 2. Run migrations and seed data
+# 2. Run Drizzle migrations and seed data
 npm run db:setup:dev
 
-# 3. Start API app server
+# 3. Ensure the pgboss schema is installed/upgraded (see Section 1: pg-boss schema lifecycle)
+
+# 4. Start API app server
 npm run dev
 ```
 
@@ -313,13 +397,15 @@ MIGRATIONS_DATABASE_URL=postgres://api_migrator:<api_migrator_password>@<qa-host
 Execute in terminal:
 
 ```bash
-# 1. Provision roles and schemas (One-time superuser step)
+# 1. Provision roles and schemas (One-time superuser step; pgboss starts empty)
 npm run db:provision:qa
 
-# 2. Run migrations and seed data
+# 2. Run Drizzle migrations and seed data
 npm run db:setup:qa
 
-# 3. Start API app server
+# 3. Ensure the pgboss schema is installed/upgraded (see Section 1: pg-boss schema lifecycle)
+
+# 4. Start API app server
 npm run start
 ```
 
