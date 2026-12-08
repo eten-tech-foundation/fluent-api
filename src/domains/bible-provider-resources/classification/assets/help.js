@@ -64,7 +64,7 @@ const help = [
   ],
   [
     '#setup [name="samples"]',
-    'Number of model votes per notice. Load can reuse cached votes. Set up AI reassessment estimates the fresh requests needed for the selected notice.',
+    'Number of model votes per notice. Load can reuse cached votes. Enlist for AI reassessment estimates the fresh requests needed for the selected notice.',
   ],
   [
     '#setup [name="cacheDir"]',

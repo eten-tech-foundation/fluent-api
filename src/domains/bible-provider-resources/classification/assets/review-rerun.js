@@ -46,7 +46,7 @@ export function reviewRerunActions(
   open.dataset.goToAi = '';
   for (const [kind, label] of [
     ['rule', 'Reevaluate this row with rules'],
-    ['model', 'Set up AI reassessment'],
+    ['model', 'Enlist for AI reassessment'],
   ]) {
     const button = document.createElement('button');
     button.type = 'button';
