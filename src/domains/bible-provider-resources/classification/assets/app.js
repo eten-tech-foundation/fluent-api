@@ -150,7 +150,7 @@ const stages = createStageNavigation(form, {
   onStage: visitStage,
   hasAiDraft: () => Boolean(pending('ai')) || estimateRefresh.blocked,
 });
-const paidControls = createPaidControls(getSetup, syncSettingsActions, start, selectRerun);
+const paidControls = createPaidControls(getSetup, syncSettingsActions, start, cancelRerun);
 estimateRefresh = createEstimateRefresh({
   getSetup,
   read: drafts.readDraft,
@@ -275,14 +275,13 @@ initReview(
     estimateRefresh.schedule();
     syncSessionControls();
   },
-  selectRerun,
+  (body) => estimateRefresh.select(body),
   (next) => render(next, false, undefined, true),
   () => stages.navigate('ai')
 );
-async function selectRerun(body) {
-  const next = await estimateRefresh.select(body);
-  status.textContent = reassessmentStatus(body, next.paidEstimate);
-  return next;
+async function cancelRerun(body) {
+  await estimateRefresh.select(body);
+  if (stages.current === 'ai') status.textContent = reassessmentStatus(body);
 }
 function render(raw, populate = false, accepted, passive = false) {
   if (olderSetup(setup, raw)) return;

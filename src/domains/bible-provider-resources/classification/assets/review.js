@@ -28,7 +28,7 @@ const viewStatus = document.getElementById('review-view-status');
 let request;
 let submitEdit;
 let selectRerun;
-let openEstimate;
+let goToAi;
 let onDraftChange = () => {};
 let currentSetup;
 let loadedRevision = null;
@@ -37,7 +37,7 @@ let listRequest = 0;
 let detailRequest = 0;
 let editBusy = false;
 let externalBusy = false;
-let dirtySettings = false;
+let aiSettingsPending = false;
 let editDirty = false;
 let activeSync;
 let refreshEditor;
@@ -356,8 +356,9 @@ async function openDetail(id, focus = true, retainEditor = false, restorePositio
         reviewRerunActions(item, {
           selectRerun,
           isBusy: rerunUnavailable,
-          openEstimate,
+          goToAi,
           getSetup: () => currentSetup,
+          hasAiSettingsDraft: () => aiSettingsPending,
         })
       );
     viewStatus.hidden = true;
@@ -384,8 +385,8 @@ async function openDetail(id, focus = true, retainEditor = false, restorePositio
   }
 }
 
-export function initReview(fetchReview, sendEdit, draftChanged, onRerun, refresh, openAiEstimate) {
-  openEstimate = openAiEstimate;
+export function initReview(fetchReview, sendEdit, draftChanged, onRerun, refresh, navigateToAi) {
+  goToAi = navigateToAi;
   refreshSetup = refresh;
   request = fetchReview;
   submitEdit = sendEdit;
@@ -394,14 +395,16 @@ export function initReview(fetchReview, sendEdit, draftChanged, onRerun, refresh
 }
 
 function rerunUnavailable() {
-  const busy = dirtySettings || editDirty || editBusy || externalBusy;
+  const busy = aiSettingsPending || editDirty || editBusy || externalBusy;
   return reassessmentUnavailable(currentSetup, busy);
 }
-export function setReviewBusy(busy, settingsChanged = dirtySettings) {
-  dirtySettings = settingsChanged;
+export function setReviewBusy(busy, pendingAiSettings = aiSettingsPending) {
+  const changed = pendingAiSettings !== aiSettingsPending;
+  aiSettingsPending = pendingAiSettings;
   externalBusy = busy;
   updateEditorControls();
   syncRerunButtons(detail, rerunUnavailable());
+  if (changed) syncRerunOutcome(detail, detail.dataset.rowId, currentSetup, aiSettingsPending);
 }
 
 export function updateReview(setup, focus = true) {
@@ -416,7 +419,7 @@ export function updateReview(setup, focus = true) {
   if (previous !== view) showFilters(form, view);
   updateEditorControls();
   syncRerunButtons(detail, rerunUnavailable());
-  syncRerunOutcome(detail, detail.dataset.rowId, setup);
+  syncRerunOutcome(detail, detail.dataset.rowId, setup, aiSettingsPending);
   section.hidden = !setup.analysis;
   if (!setup.analysis) {
     listRequest++;

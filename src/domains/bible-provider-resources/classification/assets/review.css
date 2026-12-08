@@ -32,6 +32,13 @@
   margin: 0.25rem;
 }
 
+[data-go-to-ai] {
+  align-self: center;
+  color: #164f6e;
+  text-decoration: underline;
+  font-weight: 650;
+}
+
 .review-pager a[aria-disabled='true'] {
   color: #526573;
   text-decoration: none;

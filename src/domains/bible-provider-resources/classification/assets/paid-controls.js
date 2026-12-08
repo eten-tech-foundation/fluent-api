@@ -1,4 +1,4 @@
-export function createPaidControls(getSetup, sync, start, selectRerun) {
+export function createPaidControls(getSetup, sync, start, cancelRerun) {
   const banner = document.getElementById('ai-key');
   const paid = document.getElementById('paid');
   const humanLabel = document.getElementById('paid-human');
@@ -12,7 +12,7 @@ export function createPaidControls(getSetup, sync, start, selectRerun) {
     const current = getSetup();
     const estimate = current.paidEstimate;
     try {
-      await selectRerun({
+      await cancelRerun({
         operationId: crypto.randomUUID(),
         configurationRevision: current.configurationRevision,
         contentRevision: current.contentRevision,

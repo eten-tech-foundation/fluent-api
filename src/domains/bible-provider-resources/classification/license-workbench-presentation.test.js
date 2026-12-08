@@ -478,8 +478,8 @@ it('acknowledges model estimates without implying that any model requests have r
   const selection = { kind: 'model' };
   const counts = { replacements: [] };
   for (const expectedUncachedRequests of [0, 2]) {
-    expect(reassessmentStatus(selection, { ...counts, expectedUncachedRequests })).toContain(
-      'Model request estimate ready. Preparing it sent 0 model requests.'
-    );
+    const status = reassessmentStatus(selection, { ...counts, expectedUncachedRequests });
+    expect(status).toContain('Model request estimate ready. Preparing it sent 0 model requests.');
+    expect(status).not.toContain('Go to AI classification');
   }
 });
