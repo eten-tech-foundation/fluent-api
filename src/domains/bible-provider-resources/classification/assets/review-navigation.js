@@ -47,7 +47,9 @@ export function showFilters(form, view) {
     active.push(`${name}: ${option.text}`);
   }
   banner.hidden = !active.length;
-  banner.textContent = active.length ? `Filtered view · ${active.join(' · ')}` : '';
+  banner.querySelector('[role="status"]').textContent = active.length
+    ? `Filtered view · ${active.join(' · ')}`
+    : '';
 }
 
 export function keepEditorPosition(detail) {
@@ -87,7 +89,7 @@ export function initReviewNavigation(form, onNavigate, flush) {
     window.dispatchEvent(new Event('review-location'));
     onNavigate();
   };
-  function push(change, url, render = true) {
+  function push(change, url, render = onNavigate) {
     if (!entry || traversal) return false;
     if (!render) {
       entry.index++;
@@ -96,7 +98,7 @@ export function initReviewNavigation(form, onNavigate, flush) {
     }
     entry = { ...entry, ...change, index: entry.index + 1 };
     write('pushState', url);
-    if (render) onNavigate();
+    render();
     return true;
   }
   async function depart(proceed, ready = () => !dirty || flush()) {
@@ -232,6 +234,16 @@ export function initReviewNavigation(form, onNavigate, flush) {
     },
     pushStage(url) {
       return depart(() => push({}, url, false));
+    },
+    clearFilters() {
+      return depart(() => {
+        search.setCustomValidity('');
+        return push(
+          { ...initial, pageSize: entry.pageSize, listIndex: null, anchor: null, scroll: 0 },
+          undefined,
+          () => onNavigate(false)
+        );
+      });
     },
     goTo(page, pageSize = entry.pageSize) {
       if (page !== entry.page || pageSize !== entry.pageSize)

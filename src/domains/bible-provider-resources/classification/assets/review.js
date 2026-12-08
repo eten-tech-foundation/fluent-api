@@ -53,9 +53,19 @@ document.addEventListener('keydown', (event) => {
 let updateEditorControls = () => {};
 const navigation = initReviewNavigation(
   form,
-  () => updateReview(currentSetup),
+  (focus) => updateReview(currentSetup, focus),
   () => activeSync?.flush() ?? true
 );
+const filterStatus = node('span');
+filterStatus.setAttribute('role', 'status');
+const clearFilters = node('button', '×');
+clearFilters.id = 'clear-review-filters';
+clearFilters.type = 'button';
+clearFilters.setAttribute('aria-label', 'Clear review filters');
+document.getElementById('review-filtered').append(filterStatus, clearFilters);
+clearFilters.addEventListener('click', async () => {
+  if (await navigation.clearFilters()) form.elements.search.focus();
+});
 
 export const { pushStage } = navigation;
 
