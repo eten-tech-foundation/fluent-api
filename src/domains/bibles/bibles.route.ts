@@ -216,7 +216,7 @@ const createBibleRoute = createRoute({
     ),
   },
   summary: 'Create a new bible',
-  description: 'Creates a new bible with the provided data',
+  description: 'Creates a new bible. An external ID requires an explicit provider.',
 });
 
 server.openapi(createBibleRoute, async (c) => {
@@ -260,7 +260,7 @@ const updateBibleRoute = createRoute({
     ),
   },
   summary: 'Update bible by ID',
-  description: 'Updates a specific bible with the provided data',
+  description: 'Updates a specific bible. Setting an external ID requires an explicit provider.',
 });
 
 server.openapi(updateBibleRoute, async (c) => {
