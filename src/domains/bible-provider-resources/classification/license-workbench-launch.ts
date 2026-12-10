@@ -127,7 +127,7 @@ export function parseLicenseWorkbenchLaunch(
 
 function parseLocalProxyUrl(value: string | boolean | undefined, port: number): string | undefined {
   if (value === undefined) return undefined;
-  if (typeof value !== 'string') throw new Error('--local-proxy-url requires a URL');
+  if (typeof value !== 'string') throw new TypeError('--local-proxy-url requires a URL');
   let url: URL;
   try {
     url = new URL(value);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { StoredLicenseClassification } from './license-database.types';
 
-import legacy from '../__fixtures__/license-artifact-v3.json';
+import legacy from '../fixtures/license-artifact-v3.json';
 import {
   attestLicenseArtifact,
   recordHumanLicenseDecision,

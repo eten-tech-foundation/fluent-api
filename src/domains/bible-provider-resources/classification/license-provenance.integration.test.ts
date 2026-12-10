@@ -430,7 +430,7 @@ it.each([2, 3])(
   'loads the historical v%i empty-key table envelope without replacing its evidence or timestamps',
   async (version) => {
     const fixture = new URL(
-      `../__fixtures__/license-artifact-v${version}-empty-example.json`,
+      `../fixtures/license-artifact-v${version}-empty-example.json`,
       import.meta.url
     );
     const legacy = JSON.parse(await readFile(fixture, 'utf8'));

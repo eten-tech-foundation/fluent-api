@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import v2 from './__fixtures__/license-artifact-v2.json';
-import v3 from './__fixtures__/license-artifact-v3.json';
+import v2 from './fixtures/license-artifact-v2.json';
+import v3 from './fixtures/license-artifact-v3.json';
 import { assessedLicenseRow } from './classification/license-assessment';
 import { applyLicenseReviewEdit } from './classification/license-workflow-review';
 import {
