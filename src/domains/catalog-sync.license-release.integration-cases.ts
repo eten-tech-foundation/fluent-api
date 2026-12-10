@@ -207,7 +207,7 @@ export function registerLicenseReleaseCases(
       await sql`DELETE FROM bible_provider_resources WHERE external_id IN ('pg-arr','pg-french','pg-null','pg-nondbl')`;
     }
   });
-  it('replaces authoritative classifications transactionally, preserving unchanged timestamps and rolling back on publication failure in PostgreSQL', async () => {
+  it('updates selected classifications, preserving other rows and rolling back on publication failure in PostgreSQL', async () => {
     const adapter = createLicenseDatabaseAdapter();
     const artifact = attestLicenseArtifact(makeLicenseArtifact(), REVIEWER);
     try {
@@ -219,6 +219,8 @@ export function registerLicenseReleaseCases(
       );
       const changed = structuredClone(artifact);
       changed.classifications = changed.classifications.slice(0, 1);
+      const [selected] = changed.classifications;
+      selected.rationale = 'Corrected evidence summary';
       await expect(
         adapter.apply(
           changed,
@@ -233,11 +235,16 @@ export function registerLicenseReleaseCases(
         before
       );
       await adapter.apply(changed, true, undefined, true);
+      const after = await sql`SELECT * FROM license_classifications ORDER BY normalized_text`;
+      expect(after.map((row) => row.normalized_text)).toEqual(
+        before.map((row) => row.normalized_text)
+      );
       expect(
-        (await sql`SELECT normalized_text FROM license_classifications`).map(
-          (row) => row.normalized_text
-        )
-      ).toEqual([changed.classifications[0].normalizedText]);
+        after.find((row) => row.normalized_text === selected.normalizedText)?.rationale
+      ).toMatchObject({ text: selected.rationale });
+      expect(after.filter((row) => row.normalized_text !== selected.normalizedText)).toEqual(
+        before.filter((row) => row.normalized_text !== selected.normalizedText)
+      );
     } finally {
       await sql`DELETE FROM license_classifications`;
     }
@@ -299,20 +306,37 @@ export function registerLicenseReleaseCases(
     }
   });
 
-  it('serializes empty-table initialization with concurrent inserts and rejects unforced replacement before publishing files', async () => {
+  it('rejects a stale empty-table preview after waiting for a concurrent insert, even with force', async () => {
     const adapter = createLicenseDatabaseAdapter();
     const artifact = attestLicenseArtifact(makeLicenseArtifact(), REVIEWER);
     const writer = await sql.reserve();
     let committed = false;
     try {
       await writer`BEGIN`;
+      const [connection] = await writer`SELECT pg_backend_pid() AS pid`;
       await writer`INSERT INTO license_classifications(normalized_text,status,rationale,classified_by) VALUES ('concurrently initialized','forbidden','"Review"'::jsonb,'human')`;
       let published = false;
-      const applying = adapter.apply(artifact, true, async () => {
-        published = true;
-      });
-      const rejected = expect(applying).rejects.toThrow('--force is required');
-      // The table lock waits for this ordinary writer; after commit the apply read must see it.
+      const applying = adapter.apply(
+        artifact,
+        true,
+        async () => {
+          published = true;
+        },
+        true,
+        []
+      );
+      const rejected = expect(applying).rejects.toThrow('policy changed since preview');
+      // Confirm that the apply waits for the writer lock before committing the competing insert.
+      await expect
+        .poll(async () => {
+          const [state] = await sql`
+            SELECT EXISTS (
+              SELECT 1 FROM pg_stat_activity
+              WHERE ${connection!.pid} = ANY(pg_blocking_pids(pid))
+            ) AS blocked`;
+          return state?.blocked;
+        })
+        .toBe(true);
       await writer`COMMIT`;
       committed = true;
       await rejected;
@@ -322,12 +346,14 @@ export function registerLicenseReleaseCases(
           (row) => row.normalized_text
         )
       ).toEqual(['concurrently initialized']);
-      await adapter.apply(artifact, true, undefined, true);
-      expect(
-        (await sql`SELECT normalized_text FROM license_classifications`).some(
-          (row) => row.normalized_text === 'concurrently initialized'
-        )
-      ).toBe(false);
+      const reviewed = await adapter.load();
+      await adapter.apply(artifact, true, undefined, true, reviewed.classifications);
+      const after = await sql`SELECT normalized_text, status FROM license_classifications`;
+      expect(after).toHaveLength(artifact.classifications.length + 1);
+      expect(after).toContainEqual({
+        normalized_text: 'concurrently initialized',
+        status: 'forbidden',
+      });
     } finally {
       if (!committed) await writer`ROLLBACK`;
       writer.release();
