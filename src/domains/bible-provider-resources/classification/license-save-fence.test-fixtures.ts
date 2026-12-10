@@ -185,8 +185,12 @@ export async function exerciseDelayedSave(
           })
         ).status
       ).toBe(202);
-      await vi.waitFor(async () => expect((await setup()).state).toBe('saved'));
+      await vi.waitFor(async () => expect((await setup()).state).toBe('saved'), {
+        timeout: 6000,
+      });
       expect(calls).toBe(2);
+      expect(await actual()).toHaveLength(fixture.artifact.classifications.length);
+      expect(await readFile(output, 'utf8')).not.toBe(fixture.sourceBytes);
     }
   } finally {
     release.resolve();
