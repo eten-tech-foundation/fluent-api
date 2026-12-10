@@ -4,8 +4,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import * as schema from '@/db/schema';
 import { createTestSchema } from '@/db/testing/create-catalogue-schema';
 
-import emptyManual from '../__fixtures__/license-artifact-v3-empty-manual.json';
-import historical from '../__fixtures__/license-notice-historical-hashes.json';
+import emptyManual from '../fixtures/license-artifact-v3-empty-manual.json';
+import historical from '../fixtures/license-notice-historical-hashes.json';
 import {
   createLicenseArtifact,
   recordHumanLicenseDecision,
