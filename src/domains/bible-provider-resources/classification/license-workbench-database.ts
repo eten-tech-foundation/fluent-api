@@ -86,6 +86,26 @@ export function workbenchDatabaseIdentity(connection: WorkbenchDatabase): string
   }
 }
 
+export function workbenchEnvironmentDatabaseTarget(): string {
+  const url = process.env.DATABASE_URL;
+  if (!url) return 'No environment database configured. Set DATABASE_URL on the reviewer.';
+  try {
+    // Read the same defaults as the connection test. Constructing the client runs no queries.
+    const { host, port, database, user, ssl } = postgres(url, { max: 0 }).options;
+    const hosts = host.map((name, index) => `${name}:${port[index]}`).join(', ');
+    const tls =
+      typeof ssl === 'string' &&
+      ['allow', 'prefer', 'require', 'verify-ca', 'verify-full'].includes(ssl)
+        ? ssl
+        : ssl
+          ? 'enabled'
+          : 'disabled';
+    return `Environment database: ${hosts} · Database ${database} · Username ${user} · TLS ${tls}`;
+  } catch {
+    return 'Environment database details unavailable. Check DATABASE_URL on the reviewer.';
+  }
+}
+
 function configuredTls(connection: WorkbenchDatabase) {
   if (connection.mode === 'session')
     return connection.tls === 'verify-full' ? 'session' : undefined;

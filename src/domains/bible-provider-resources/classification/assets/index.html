@@ -83,7 +83,6 @@
               <input name="samples" type="number" min="2" step="1" required />
             </label>
           </div>
-          <p id="database-target" class="notice"></p>
           <!-- prettier-ignore -->
           <fieldset id="database-settings">
             <legend id="connection-heading">Source database connection</legend>
@@ -100,12 +99,13 @@
               </label>
               <label
                 >Connection source
-                <select name="databaseMode">
+                <select name="databaseMode" aria-describedby="database-target">
                   <option value="environment">Existing environment connection</option>
                   <option value="session">Enter connection for this session</option>
                 </select>
               </label>
             </div>
+            <p id="database-target" class="notice"></p>
             <div id="session-database-fields" class="fields" hidden>
               <label>Host <input name="databaseHost" autocomplete="off" maxlength="253" /></label>
               <label>Port <input name="databasePort" type="number" min="1" max="65535" value="5432" /></label>
