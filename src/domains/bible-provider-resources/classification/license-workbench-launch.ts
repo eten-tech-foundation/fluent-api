@@ -19,8 +19,9 @@ Load source creates a private scratch folder and copies the selected JSON or bun
 Practice saves incomplete JSON there and never attests or targets a DB.
 Use --ui=web in non-terminal practice. Practice rejects CLI automation and real-target flags.
 JSON→JSON reviews saved evidence; database→JSON exports a candidate; JSON→database
-imports reviewed policy (nonempty replacement needs --force); database→database maintains
-policy. --destination=both writes both targets with the existing compensation protocol.
+imports the decisions included in Save preview, including valid mixed-state evidence for an
+empty table. Database→database maintains selected decisions. --destination=both writes both
+targets after preview, with compensation if a write fails.
 The local server binds 127.0.0.1. For Docker or Podman use ./license-reviewer.sh --help.
 Remote container hosts need an SSH local tunnel using the same port. Ctrl+C stops new
 work and waits for active writes; forced process death can leave an uncertain commit
