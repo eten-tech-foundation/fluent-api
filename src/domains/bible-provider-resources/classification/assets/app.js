@@ -159,6 +159,7 @@ estimateRefresh = createEstimateRefresh({
   request,
   render: (next) => render(next, false, undefined, true),
   available: () => !workbenchBusy(setup) && !settingsRequestActive() && !hasUnsavedReviewDraft(),
+  reviewDetail: document.getElementById('review-detail'),
   sync: syncSessionControls,
 });
 saveSettings = createSaveSettings({
@@ -200,11 +201,10 @@ function syncSettingsActions(next) {
   inspection.textContent = inspectionSummary(next, evidenceChanges());
 }
 
-const renderGuide = (next) => stages.update(next);
 function syncSessionControls() {
   syncSettingsActions(setup);
   syncReviewAvailability(setup);
-  renderGuide(setup);
+  stages.update(setup);
 }
 const captureFocus = trackActionFocus();
 const operationFocus = trackOperationFocus(captureFocus, status);
@@ -240,6 +240,7 @@ initSaveChanges(request, savePreview, syncSessionControls, observer.refresh);
 function visitStage(stage) {
   saveSettings.schedule();
   savePreview.schedule(true);
+  estimateRefresh.schedule();
   if (stage === 'save' && setup?.analysis?.pendingReviews && !saveReviewer.value.trim())
     saveReviewer.focus();
 }
@@ -319,7 +320,7 @@ function render(raw, populate = false, accepted, passive = false) {
   const practiceReview = document.getElementById('practice-review');
   practiceReview.hidden = !next.practice || !next.analysis;
   syncReviewAvailability(next);
-  renderGuide(next);
+  stages.update(next);
   savePreview.schedule();
   estimateRefresh.schedule();
   if (!analysisProgress.starting) operationFocus.observe(next.latestOperation);
@@ -350,7 +351,7 @@ form.addEventListener('input', (event) => {
   draftDatabase.syncFields(appliedConnection());
   if (databaseSettings.contains(event.target) || event.target === form.elements.destination) {
     draftDatabase.invalidate();
-    renderGuide(setup);
+    stages.update(setup);
   }
   if (stages.current === 'load' && event.target !== form.elements.discardReviewedState) {
     drafts.rejectLoad();
@@ -450,7 +451,7 @@ async function recoverActionFailure(message, previewFailure = false) {
       renderExactPreview(setup);
       syncPracticeDraftControls();
       setReviewBusy(true);
-      renderGuide(setup);
+      stages.update(setup);
     }
     status.textContent = `${message} Session status unavailable; inspect actual targets and reload before retrying.`;
   }
@@ -489,7 +490,7 @@ initSave({
     if (value) invalidateReportSelection();
     if (setup) {
       syncReviewAvailability(setup);
-      renderGuide(setup);
+      stages.update(setup);
     }
   },
 });
