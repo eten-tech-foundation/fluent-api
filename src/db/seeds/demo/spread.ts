@@ -30,7 +30,9 @@ export function spread(
     throw new Error('spread(): at least one assignee is required');
   }
 
-  const expanded = statuses.flatMap((s) => Array.from({ length: s.count }, () => s.status));
+  const expanded = statuses.flatMap((s) =>
+    Array.from<DemoChapterStatus>({ length: s.count }).fill(s.status)
+  );
 
   return expanded.map((status, i) => {
     const assignedTo = users[i % users.length];
