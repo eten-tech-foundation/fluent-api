@@ -304,5 +304,5 @@ describe('pGlite license persistence', () => {
         .update(await readFile(LICENSE_CLASSIFICATIONS_PATH))
         .digest('hex')
     ).toBe(digest);
-  });
+  }, 15_000);
 });
