@@ -148,8 +148,10 @@ npm run format
 npm run format:check
 
 # Testing
-npm run test
-npm run test --watch
+npm run test                          # full suite, once
+npm run test:watch                    # watch mode
+npm run test:changed                  # only tests affected by uncommitted changes
+npm run test:related -- src/foo.ts    # only tests that import the given files
 
 # Build for production
 npm run build
