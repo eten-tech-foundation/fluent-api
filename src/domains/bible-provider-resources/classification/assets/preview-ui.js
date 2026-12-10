@@ -162,6 +162,7 @@ function createAutomaticPreview(getSetup, field, available, prepare) {
     }
     if (attempted === key) return;
     const start = () => {
+      if (!available()) return;
       attempted = key;
       void prepare(setup.practice ? 'practice/preview' : 'preview', {
         reviewedBy,
