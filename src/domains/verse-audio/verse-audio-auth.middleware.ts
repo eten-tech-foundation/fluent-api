@@ -3,7 +3,8 @@ import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import * as HttpStatusCodes from 'stoker/http-status-codes';
 
-import type { AppPolicyUser, User } from '@/lib/types';
+import type { PolicyChapterAssignment } from '@/domains/chapter-assignments/chapter-assignments.policy';
+import type { AppError, AppPolicyUser, User } from '@/lib/types';
 import type { AppEnv } from '@/server/context.types';
 
 import { ChapterAssignmentPolicy } from '@/domains/chapter-assignments/chapter-assignments.policy';
@@ -19,8 +20,8 @@ import type { VerseAudioIdSource } from './verse-audio.types';
 
 import { VERSE_AUDIO_ID_SOURCES } from './verse-audio.types';
 
-// Forbidden access is masked as 404 (existence non-disclosure), matching
-// translated-verse-auth.middleware.ts.
+// FA-R4, as in translated-verse-auth.middleware.ts: a caller who can't read the project gets
+// the same 404 as a missing recording; a caller who can read it but not make the change gets 403.
 const NOT_FOUND_MESSAGE = ErrorMessages.VERSE_AUDIO_NOT_FOUND;
 
 interface VerseAudioAuthInputs {
@@ -86,6 +87,31 @@ async function loadAssignmentAuthContext(
   return { assignmentResult, isProjectMember };
 }
 
+// A missing assignment answers like an unreadable project, so the two can't be told apart.
+function assignmentLookupFailure(c: Context<AppEnv>, error: AppError) {
+  const status = getHttpStatus(error);
+  if (status !== HttpStatusCodes.NOT_FOUND) {
+    return c.json({ message: error.message }, status as never);
+  }
+  return c.json({ message: NOT_FOUND_MESSAGE }, HttpStatusCodes.NOT_FOUND);
+}
+
+// A denied change is a 403 for a caller who can read the project, by the same rule as
+// requireReadVerseAudioAccess. It needs no query: the assignment lookup returned the
+// project's id and organization, and the membership flag is already loaded.
+function changeDenied(
+  c: Context<AppEnv>,
+  policyUser: AppPolicyUser,
+  assignment: PolicyChapterAssignment,
+  isProjectMember: boolean
+) {
+  const project = { id: assignment.projectId, organization: assignment.organizationId };
+  if (ProjectPolicy.read(policyUser, project, isProjectMember)) {
+    return c.json({ message: 'Forbidden' }, HttpStatusCodes.FORBIDDEN);
+  }
+  return c.json({ message: NOT_FOUND_MESSAGE }, HttpStatusCodes.NOT_FOUND);
+}
+
 export function requireReadVerseAudioAccess(source: VerseAudioIdSource) {
   return createMiddleware<AppEnv>(async (c, next) => {
     const validInputs = validateMiddlewareInputs(c, source);
@@ -140,22 +166,19 @@ export function requireResolveVerseAudioConflictAccess(source: VerseAudioIdSourc
       return c.json({ message: 'Missing bibleTextId' }, HttpStatusCodes.BAD_REQUEST);
     }
 
-    const { assignmentResult } = await loadAssignmentAuthContext(
+    const { assignmentResult, isProjectMember } = await loadAssignmentAuthContext(
       projectUnitId,
       bibleTextId,
       user.id
     );
     if (!assignmentResult.ok) {
-      return c.json(
-        { message: assignmentResult.error.message },
-        getHttpStatus(assignmentResult.error) as never
-      );
+      return assignmentLookupFailure(c, assignmentResult.error);
     }
 
     const allowed = ChapterAssignmentPolicy.resolveAudioConflict(policyUser, assignmentResult.data);
 
     if (!allowed) {
-      return c.json({ message: NOT_FOUND_MESSAGE }, HttpStatusCodes.NOT_FOUND);
+      return changeDenied(c, policyUser, assignmentResult.data, isProjectMember);
     }
 
     return next();
@@ -182,16 +205,13 @@ export function requireEditVerseAudioAccess(source: VerseAudioIdSource) {
       user.id
     );
     if (!assignmentResult.ok) {
-      return c.json(
-        { message: assignmentResult.error.message },
-        getHttpStatus(assignmentResult.error) as never
-      );
+      return assignmentLookupFailure(c, assignmentResult.error);
     }
 
     const stages = await getWorkflowStagesByProjectId(assignmentResult.data.projectId);
 
     if (!ChapterAssignmentPolicy.edit(policyUser, assignmentResult.data, isProjectMember, stages)) {
-      return c.json({ message: NOT_FOUND_MESSAGE }, HttpStatusCodes.NOT_FOUND);
+      return changeDenied(c, policyUser, assignmentResult.data, isProjectMember);
     }
 
     return next();

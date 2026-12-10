@@ -181,7 +181,7 @@ export const ChapterAssignmentPolicy = {
     if (!authorize(user, PERMISSIONS.CONTENT_UPDATE, scope)) return false;
 
     // Same translator retrying their own claim (e.g. offline reconnect) — service
-    // returns idempotently without duplicating history. Same-user non-DRAFT → 404.
+    // returns idempotently without duplicating history. Same-user non-DRAFT is denied.
     if (assignment.assignedUserId === user.id) {
       return isIdempotentSelfClaim(assignment, user.id);
     }

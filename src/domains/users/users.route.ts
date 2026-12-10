@@ -412,6 +412,10 @@ const updateUserRoute = createRoute({
   },
   responses: {
     [HttpStatusCodes.OK]: jsonContent(userResponseSchema, 'The updated user'),
+    [HttpStatusCodes.FORBIDDEN]: jsonContent(
+      createMessageObjectSchema('Forbidden'),
+      'Inactive account, or not allowed to change this user'
+    ),
     [HttpStatusCodes.NOT_FOUND]: jsonContent(
       createMessageObjectSchema(HttpStatusPhrases.NOT_FOUND),
       'User not found'
