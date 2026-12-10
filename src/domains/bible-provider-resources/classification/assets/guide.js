@@ -38,9 +38,6 @@ function configureStageHelp(practice) {
   document.getElementById('alternatives-note').textContent = practice
     ? 'Practice uses saved JSON → scratch JSON. Database targets require a separate normal workbench launch.'
     : 'Both previews JSON and database destinations independently. Cross-storage sync preserves stronger destination decisions and omitted rows.';
-  document.getElementById('inspect-help').textContent = practice
-    ? 'Load reads the selected saved JSON or bundled example and copies it into a new private scratch directory. No model or database is used.'
-    : 'Load reads selected files, database and request cache as needed.';
   document.getElementById('analysis-help').textContent = practice
     ? 'Practice analysis uses saved JSON evidence without model requests.'
     : 'The workbench applies rule matches and complete cached assessments before estimating how many model requests remain. Preparing the estimate sends zero model requests.';
@@ -271,11 +268,18 @@ export function renderSetupContext(form, next, draft) {
   const loaded = next.loadedSource;
   const database = loaded?.databaseConnection;
   const loadedLabel =
-    database?.mode === 'session'
-      ? `database ${database.database} at ${database.host}:${database.port}`
-      : 'environment database';
+    loaded?.source === 'json'
+      ? (loaded.input ?? 'bundled example')
+      : database?.mode === 'session'
+        ? `database ${database.database} at ${database.host}:${database.port}`
+        : 'environment database';
+  document.getElementById('inspect-help').textContent = loaded
+    ? `Currently loaded: ${loadedLabel}. Loading with the same source settings keeps the current review.`
+    : next.practice
+      ? 'Load copies the selected saved JSON or bundled example into a private scratch directory. No model or database is used.'
+      : 'Load reads the selected source and request cache.';
   document.getElementById('cli-form-note').textContent = loaded
-    ? `Command for the displayed settings. Currently loaded: ${loaded.source === 'json' ? loaded.input : loadedLabel}.`
+    ? `Command for the displayed settings. Currently loaded: ${loadedLabel}.`
     : 'Command for the displayed settings. No source loaded yet.';
   document.getElementById('cli-connection-note').textContent = ['source', 'destination'].some(
     (role) =>

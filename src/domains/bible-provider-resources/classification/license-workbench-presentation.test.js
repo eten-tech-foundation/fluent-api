@@ -328,6 +328,15 @@ it('permits a pending source replacement with unapplied AI settings and blocks f
   ).toEqual({ inspect: false, analyze: false });
 });
 
+it.each(['database', 'json'])('allows confirming the already-loaded %s source', (source) => {
+  const setup = { state: 'reviewing', loadedSource: { source }, analysis: { rows: 1 } };
+  const selection = { source, load: '' };
+  expect(evidenceActions(setup, false, selection, false).inspect).toBe(true);
+  expect(evidenceActions(setup, true, selection, false).inspect).toBe(false);
+  expect(evidenceActions(setup, false, selection, true).inspect).toBe(false);
+  expect(evidenceActions(setup, false, { ...selection, source: '' }, false).inspect).toBe(false);
+});
+
 it.each(['configuring', 'reviewing'])(
   'shows the active candidate load over the published %s state',
   (state) => {

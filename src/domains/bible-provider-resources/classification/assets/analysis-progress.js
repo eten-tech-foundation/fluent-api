@@ -135,6 +135,7 @@ export function evidenceActions(next, blocked, dirtySettings, dirtyRow) {
       next.state !== 'uncertain' &&
       (dirtySettings.source === undefined ? next.readyForInspect : Boolean(dirtySettings.source)) &&
       (Boolean(dirtySettings.load) ||
+        Boolean(next.loadedSource && next.analysis) ||
         next.sourceDraftPending ||
         (next.practice && next.state === 'inspected' && !next.analysis) ||
         ['configuring', 'error'].includes(next.state)),
