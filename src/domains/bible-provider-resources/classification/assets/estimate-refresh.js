@@ -22,6 +22,7 @@ export function createEstimateRefresh({
   request,
   render,
   available,
+  reviewDetail,
   sync,
 }) {
   const edits = new Map();
@@ -81,6 +82,7 @@ export function createEstimateRefresh({
   let selecting = false;
   let timer;
   const retry = document.getElementById('retry-estimate');
+  reviewDetail?.addEventListener('focusout', schedule);
   function needed(next) {
     return (
       next?.analysis &&
@@ -92,8 +94,15 @@ export function createEstimateRefresh({
   }
   function schedule() {
     window.clearTimeout(timer);
-    if (!running && !error && needed(getSetup()) && available() && !conflicts(getSetup()).length)
-      timer = window.setTimeout(refresh, 220);
+    if (!running && !error && readyToRefresh(getSetup())) timer = window.setTimeout(refresh, 220);
+  }
+  function readyToRefresh(current) {
+    return (
+      needed(current) &&
+      available() &&
+      !reviewDetail?.contains(document.activeElement) &&
+      !conflicts(current).length
+    );
   }
   function change(name) {
     const key = name === 'samples' ? 'sampleCount' : name;
@@ -119,7 +128,7 @@ export function createEstimateRefresh({
   }
   async function refresh() {
     const current = getSetup();
-    if (running || !needed(current) || !available() || conflicts(current).length) return;
+    if (running || !readyToRefresh(current)) return;
     if (edits.size && editScope.key !== scopeOf(current)) return;
     const submitted = new Map(edits);
     const { model, sampleCount, cacheDir, noCache } = {
