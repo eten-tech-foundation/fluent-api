@@ -142,12 +142,13 @@ describe('session database connection', () => {
       { port: 5432 },
       { database: 'another-db' },
       { username: 'another-user' },
-      { tls: 'disable' as const },
     ]) {
       expect(
         selectWorkbenchDatabase(selected, { ...connection, ...change, password: '' })
       ).toMatchObject({ password: '' });
     }
+    const disabled = { ...connection, tls: 'disable', password: '' } as const;
+    expect(selectWorkbenchDatabase(selected, disabled)).toHaveProperty('password', secret);
     expect(
       selectWorkbenchDatabase(selected, { ...connection, password: 'replacement' })
     ).toMatchObject({ password: 'replacement' });

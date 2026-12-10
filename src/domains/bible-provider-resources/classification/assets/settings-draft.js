@@ -74,12 +74,12 @@ export function populateSettings(form, applied) {
   fields.discardReviewedState.checked = false;
 }
 
-export function populateConnection(form, connection) {
+export function populateConnection(form, connection, keepPassword = false) {
   const fields = form.elements;
   fields.databaseMode.value = connection.mode;
   for (const [name, key, fallback] of connectionFields)
     fields[name].value = connection[key] ?? fallback;
-  fields.databasePassword.value = connection.password ?? '';
+  if (!keepPassword) fields.databasePassword.value = connection.password ?? '';
   fields.databaseClearPassword.checked = Boolean(connection.clearPassword);
 }
 
@@ -240,7 +240,13 @@ export function roleConnectionDrafts(form, draftDatabase, getSetup, onChange) {
         if (role === keepConnection) continue;
         if (role === acceptedRole) {
           delete roleDrafts[role];
-          if (active) populateConnection(form, next[key]);
+          if (active) {
+            const keepPassword =
+              role === 'destination' &&
+              next[key].passwordRetained &&
+              draftDatabase.keepAcceptedPassword();
+            populateConnection(form, next[key], keepPassword);
+          }
           continue;
         }
         if (prior[`${role}Revision`] === next[`${role}Revision`]) continue;
