@@ -47,7 +47,7 @@ function connectionTest() {
     Password: '',
     ClearPassword: '',
   }))
-    fields[`database${name}`] = { value };
+    fields[`database${name}`] = Object.assign(new EventTarget(), { value });
   const setup = { destinationRevision: 3, destinationDatabaseConnection: connection };
   const request = vi.fn().mockResolvedValue({});
   const action = createDraftDatabaseTest(
@@ -66,6 +66,25 @@ function connectionTest() {
     button: element('database-test'),
   };
 }
+
+it('keeps an acknowledged password editable without treating it as an unsaved draft', () => {
+  const { action, fields } = connectionTest();
+  const password = fields.databasePassword;
+  password.value = 'applied-fixture-password';
+  document.activeElement = password;
+  expect(action.keepAcceptedPassword()).toBe(true);
+  expect(password.value).toBe('applied-fixture-password');
+  expect(action.read().password).toBe('');
+
+  password.dispatchEvent(new Event('blur'));
+  expect(password.value).toBe('');
+  password.value = 'new-fixture-password';
+  expect(action.keepAcceptedPassword()).toBe(true);
+  password.value += '!';
+  password.dispatchEvent(new Event('input'));
+  password.dispatchEvent(new Event('blur'));
+  expect(action.read().password).toBe('new-fixture-password!');
+});
 
 it('queues one test across a local settings acknowledgement and tests the acknowledged revision', async () => {
   const { action, request, setup, result, button } = connectionTest();
@@ -136,6 +155,7 @@ it('renders a confirmed preview after releasing the local busy flag', async () =
   const request = vi.fn().mockReturnValueOnce(response.promise).mockResolvedValueOnce(current);
   const seen = [];
   const preview = createSavePreview({
+    saveSettings: { editingPassword: false },
     field: element('save-reviewer'),
     saveChanges: () => false,
     available: () => true,

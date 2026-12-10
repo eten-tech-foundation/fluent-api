@@ -4,11 +4,13 @@ export function createDraftDatabaseTest(form, request, confirm, updateControls, 
   const button = document.getElementById('database-test');
   const databaseFields = document.getElementById('session-database-fields');
   const databasePasswordState = document.getElementById('database-password-state');
+  const passwordField = form.elements.databasePassword;
   const result = document.getElementById('database-test-result');
   const generations = { source: 0, destination: 0 };
   const messages = { source: '', destination: '' };
   const draftResults = { source: '', destination: '' };
   const activeRole = () => form.elements.databaseRole.value;
+  let acceptedPassword;
   let queued;
   let availability = 'blocked';
   const showResult = () => {
@@ -38,23 +40,38 @@ export function createDraftDatabaseTest(form, request, confirm, updateControls, 
       fields[key].required = selected;
 
     const retained = selected && current?.mode === 'session' && current.passwordRetained;
-    const sameConnection =
+    const sameAccount =
       retained &&
       fields.databaseHost.value.trim() === current.host &&
       Number(fields.databasePort.value) === current.port &&
       fields.databaseName.value.trim() === current.database &&
-      fields.databaseUsername.value.trim() === current.username &&
-      fields.databaseTls.value === current.tls;
+      fields.databaseUsername.value.trim() === current.username;
     const clearing = fields.databaseClearPassword.checked;
-    fields.databasePassword.placeholder = sameConnection && !clearing ? '••••••••' : '';
     databasePasswordState.textContent = clearing
       ? 'Applying these settings clears the password.'
-      : sameConnection
+      : sameAccount
         ? 'Password retained for this connection. Enter a password to replace it.'
         : retained
           ? 'Re-enter the password for the changed connection.'
           : '';
   }
+
+  // Acknowledgement can arrive after the user returns to the password field.
+  // Keep that text editable without submitting it again unless it changes.
+  function keepAcceptedPassword() {
+    if (document.activeElement !== passwordField || !passwordField.value) return false;
+    acceptedPassword = passwordField.value;
+    return true;
+  }
+  function clearAcceptedPassword() {
+    if (acceptedPassword === passwordField.value) passwordField.value = '';
+    acceptedPassword = undefined;
+  }
+  passwordField.addEventListener('input', () => {
+    acceptedPassword = undefined;
+  });
+  passwordField.addEventListener('blur', clearAcceptedPassword);
+  form.elements.databaseRole.addEventListener('change', clearAcceptedPassword);
 
   function read() {
     const fields = form.elements;
@@ -65,7 +82,10 @@ export function createDraftDatabaseTest(form, request, confirm, updateControls, 
       port: Number(fields.databasePort.value),
       database: fields.databaseName.value,
       username: fields.databaseUsername.value,
-      password: fields.databaseClearPassword.checked ? '' : fields.databasePassword.value,
+      password:
+        fields.databaseClearPassword.checked || passwordField.value === acceptedPassword
+          ? ''
+          : passwordField.value,
       clearPassword: fields.databaseClearPassword.checked,
       tls: fields.databaseTls.value,
     };
@@ -160,6 +180,7 @@ export function createDraftDatabaseTest(form, request, confirm, updateControls, 
 
   function start() {
     if (availability === 'blocked' || running || queued) return;
+    if (document.activeElement === passwordField) passwordField.blur();
     const role = activeRole();
     if (availability === 'ready') return run(role);
     return new Promise((resolve) => {
@@ -170,6 +191,7 @@ export function createDraftDatabaseTest(form, request, confirm, updateControls, 
   }
 
   return {
+    keepAcceptedPassword,
     syncAction,
     start,
     syncFields,

@@ -9,6 +9,10 @@ export function createSaveSettings({ getSetup, drafts, form, request, render, sy
   let revision;
   const retry = document.getElementById('retry-save-settings');
   const current = document.getElementById('current-save-settings');
+  const password = form.elements.databasePassword;
+  const editingPassword = () => Boolean(password && document.activeElement === password);
+  const canCommit = () => available() && !editingPassword();
+  password?.addEventListener('blur', () => sync());
   const dirty = () => drafts.pending('save');
   const conflict = () =>
     Boolean(dirty() && revision !== undefined && revision !== getSetup().destinationRevision);
@@ -35,7 +39,7 @@ export function createSaveSettings({ getSetup, drafts, form, request, render, sy
     retry.disabled = current.disabled = running || !available();
     retry.hidden = !error || conflict();
     current.hidden = !conflict() && !drafts.conflicted('destination');
-    if (!running && changes && !reason && available()) timer = setTimeout(commit, 350);
+    if (!running && changes && !reason && canCommit()) timer = setTimeout(commit, 350);
   }
   function change(name) {
     if (!edits.size) revision = getSetup().destinationRevision;
@@ -44,7 +48,7 @@ export function createSaveSettings({ getSetup, drafts, form, request, render, sy
     schedule();
   }
   async function commit() {
-    if (running || !dirty() || message() || !available()) return;
+    if (running || !dirty() || message() || !canCommit()) return;
     const invalid = [...form.elements].find(
       (field) =>
         field.name &&
@@ -112,6 +116,9 @@ export function createSaveSettings({ getSetup, drafts, form, request, render, sy
     change,
     schedule,
     message,
+    get editingPassword() {
+      return editingPassword();
+    },
     get running() {
       return running;
     },

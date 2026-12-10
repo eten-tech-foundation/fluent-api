@@ -23,13 +23,12 @@ export function selectWorkbenchDatabase(
   selected: z.infer<typeof setupSchema>['databaseConnection']
 ): WorkbenchDatabase {
   if (!selected || selected.mode === 'environment') return { mode: 'environment' };
-  const sameIdentity =
+  const sameAccount =
     current.mode === 'session' &&
     current.host === selected.host &&
     current.port === selected.port &&
     current.database === selected.database &&
-    current.username === selected.username &&
-    current.tls === selected.tls;
+    current.username === selected.username;
   return {
     mode: 'session',
     host: selected.host,
@@ -39,7 +38,7 @@ export function selectWorkbenchDatabase(
     tls: selected.tls,
     password: selected.clearPassword
       ? ''
-      : selected.password || (sameIdentity ? current.password : ''),
+      : selected.password || (sameAccount ? current.password : ''),
   };
 }
 
