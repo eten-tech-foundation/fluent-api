@@ -148,7 +148,7 @@ describe('parseUsfmFiles (#419)', () => {
   });
 
   it.each([
-    ['too many headings', Array.from({ length: 5 }, () => '\\s1 Heading').join('\n')],
+    ['too many headings', Array.from<string>({ length: 5 }).fill('\\s1 Heading').join('\n')],
     ['overlong heading', `\\s1 ${'x'.repeat(301)}`],
   ])('rejects %s at creation before saving an import', async (_label, heading) => {
     const result = await parseUsfmFiles([
