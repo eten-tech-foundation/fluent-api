@@ -97,7 +97,7 @@ describe('historical table decisions with an empty original and key', () => {
     'verifies and migrates the signed original v%i writer output',
     async (version, signedHash) => {
       const path = fileURLToPath(
-        new URL(`./__fixtures__/license-artifact-v${version}-empty-example.json`, import.meta.url)
+        new URL(`./fixtures/license-artifact-v${version}-empty-example.json`, import.meta.url)
       );
       const legacy = JSON.parse(await readFile(path, 'utf8'));
       expect(legacy.attestation.reviewContentHash).toBe(signedHash);
