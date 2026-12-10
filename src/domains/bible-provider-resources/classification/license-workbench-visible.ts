@@ -4,7 +4,10 @@ import type { WorkbenchDatabase } from './license-workbench-database';
 import type { VisibleOperation } from './license-workbench-operation.types';
 import type { LicenseWorkflow } from './license-workflow';
 
-import { visibleWorkbenchDatabase } from './license-workbench-database';
+import {
+  visibleWorkbenchDatabase,
+  workbenchEnvironmentDatabaseTarget,
+} from './license-workbench-database';
 import { licenseWorkbenchPreviewView } from './license-workbench-preview-view';
 import {
   visibleWorkbenchAnalysis,
@@ -66,6 +69,7 @@ export function visibleLicenseWorkbench(input: {
     reportDir: options.reportDir ?? null,
     preserveExistingNonUnknowns: options.preserveExistingNonUnknowns,
     databaseTarget: input.databaseTarget,
+    environmentDatabaseTarget: input.practiceMode ? null : workbenchEnvironmentDatabaseTarget(),
     databaseConnection: visibleWorkbenchDatabase(input.databaseConnection),
     databaseTest: input.databaseTest,
     testingDatabase: input.testingDatabase,

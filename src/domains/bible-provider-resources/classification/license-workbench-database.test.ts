@@ -52,6 +52,45 @@ function settings(session: LicenseWorkbenchSession) {
 }
 
 describe('session database connection', () => {
+  it('shows environment connection details while using a session connection and redacts credentials', async () => {
+    vi.stubEnv(
+      'DATABASE_URL',
+      `postgres://env_reader:${encodeURIComponent(secret)}@primary:5440,secondary:5441/env_db?sslmode=require&sslrootcert=system&application_name=private-option`
+    );
+    const session = new LicenseWorkbenchSession(parsed.options);
+    try {
+      const saved = await session.configure({
+        ...settings(session),
+        databaseConnection: connection,
+      });
+      expect(saved.databaseConnection.mode).toBe('session');
+      expect(saved.environmentDatabaseTarget).toBe(
+        'Environment database: primary:5440, secondary:5441 · Database env_db · Username env_reader · TLS verify-full'
+      );
+      expect(JSON.stringify(saved)).not.toContain(secret);
+      expect(JSON.stringify(saved)).not.toContain(encodeURIComponent(secret));
+      expect(JSON.stringify(saved)).not.toContain('private-option');
+    } finally {
+      await session.close();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each([
+    [undefined, 'No environment database configured.'],
+    ['bad-value-with-secret', 'Environment database details unavailable.'],
+  ])('explains missing or unparseable environment settings', async (url, message) => {
+    vi.stubEnv('DATABASE_URL', url);
+    const session = new LicenseWorkbenchSession(parsed.options);
+    try {
+      expect(session.visible.environmentDatabaseTarget).toContain(message);
+      expect(JSON.stringify(session.visible)).not.toContain('bad-value-with-secret');
+    } finally {
+      await session.close();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('redacts passwords and keeps two workbench sessions isolated', async () => {
     const first = new LicenseWorkbenchSession(parsed.options);
     const second = new LicenseWorkbenchSession(parsed.options);
