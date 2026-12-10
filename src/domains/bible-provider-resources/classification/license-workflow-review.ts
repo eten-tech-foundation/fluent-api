@@ -63,6 +63,7 @@ export abstract class LicenseWorkflowReview {
   protected sourceDrift = false;
   private stateBeforeDrafts: LicenseWorkflowState = 'reviewing';
   private drafts = new LicenseReviewDrafts();
+  private reviewBaseline?: LicenseArtifact;
   get status() {
     return freezeReviewValue({
       state: this.state,
@@ -75,6 +76,17 @@ export abstract class LicenseWorkflowReview {
   }
   get reviewDrafts(): Pick<LicenseReviewDrafts, 'epoch' | 'size' | 'values'> {
     return this.drafts;
+  }
+  get hasUnsavedReview() {
+    return (
+      this.drafts.size > 0 ||
+      Boolean(
+        this.analysis && this.reviewBaseline && this.analysis.artifact !== this.reviewBaseline
+      )
+    );
+  }
+  protected rememberReviewBaseline() {
+    this.reviewBaseline = this.analysis?.artifact;
   }
   private candidate?: {
     baseline: LicenseAnalysis;
@@ -99,6 +111,7 @@ export abstract class LicenseWorkflowReview {
         preview.candidate.artifact.classifications.map((row) => row.normalizedText)
       );
     this.candidate = undefined;
+    this.rememberReviewBaseline();
     this.state = 'saved';
   }
 
@@ -159,6 +172,7 @@ export abstract class LicenseWorkflowReview {
   }
   protected resetDrafts() {
     this.drafts = new LicenseReviewDrafts();
+    this.reviewBaseline = undefined;
   }
   mutateDraft(command: DraftCommand, available: boolean) {
     const analysis = this.analysis;

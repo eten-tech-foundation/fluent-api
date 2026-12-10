@@ -204,10 +204,13 @@ export function roleConnectionDrafts(form, draftDatabase, getSetup, onChange) {
       const { body, fields, role } = this.stageSubmission('load');
       submittedLoad = { id, fields, role, loadRevision: getSetup().loadRevision };
       const source = body.source;
-      if (source === 'database') return { source, connection: body.sourceDatabaseConnection };
+      const reload = Boolean(getSetup().loadedSource);
+      if (source === 'database')
+        return { source, connection: body.sourceDatabaseConnection, reload };
       return {
         source,
         input: getSetup().practice ? body.input.trim() || 'Bundled example' : body.input,
+        reload,
       };
     },
     rejectLoad(id = submittedLoad?.id) {
@@ -312,6 +315,8 @@ export function stageSettingsActions(
 ) {
   const settingsChangeStatus = document.getElementById('settings-change-status');
   const reload = document.getElementById('reload-source-connection');
+  const loadSource = document.getElementById('inspect');
+  const discardLabel = document.getElementById('discard-label');
   reload.addEventListener('click', () => {
     drafts.restoreConnection('source');
     onRestore();
@@ -319,10 +324,11 @@ export function stageSettingsActions(
   return (next, stage) => {
     const blocked = isBlocked(next);
     reload.disabled = blocked;
-    document.getElementById('discard-label').hidden =
-      !next.analysis ||
-      !(drafts.pending('load') || next.sourceDraftPending) ||
-      ['inspected', 'saved', 'error'].includes(next.state);
+    const loadLabel = next.loadedSource ? 'Reload source' : 'Load source';
+    loadSource.textContent = loadLabel;
+    const mustDiscard = Boolean(next.loadedSource && next.hasUnsavedReview);
+    discardLabel.hidden = !mustDiscard;
+    form.elements.discardReviewedState.required = mustDiscard;
 
     const destination =
       stage === 'save' && ['database', 'both'].includes(form.elements.destination.value);
@@ -346,7 +352,7 @@ export function stageSettingsActions(
         ? 'The source connection changed in another tab. Review its current settings before re-entering credentials.'
         : drafts.conflict
       : stage === 'load' && changes
-        ? 'Load source to use these settings. Your current review stays available until the new source loads.'
+        ? `${loadLabel} to use these settings. Your current review stays available until the selected source loads.`
         : stage === 'ai' && changes
           ? 'AI settings update the model request estimate automatically.'
           : changes

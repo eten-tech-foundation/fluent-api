@@ -156,6 +156,7 @@ export class LicenseWorkflow extends LicenseSourceReconciliation {
         );
       }
       if (this.inspection.sourceOnly) await this.prepareLoadedFree();
+      this.rememberReviewBaseline();
       if (this.state === 'inspecting') this.state = 'inspected';
       return this.inspection;
     } catch (error) {
@@ -206,6 +207,7 @@ export class LicenseWorkflow extends LicenseSourceReconciliation {
         artifact: frozen,
         ...(options.source === 'json' ? { originalSourceArtifact: frozen } : {}),
       });
+      this.rememberReviewBaseline();
       this.state = 'reviewing';
       return this.analysis;
     } catch (error) {

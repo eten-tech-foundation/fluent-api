@@ -83,9 +83,13 @@ export const operationSchema = z
 export const inspectOperationSchema = operationSchema.extend({
   sourceSettings: z
     .discriminatedUnion('source', [
-      z.object({ source: z.literal('json'), input: path }).strict(),
+      z.object({ source: z.literal('json'), input: path, reload: z.boolean().optional() }).strict(),
       z
-        .object({ source: z.literal('database'), connection: databaseConnectionSchema.optional() })
+        .object({
+          source: z.literal('database'),
+          connection: databaseConnectionSchema.optional(),
+          reload: z.boolean().optional(),
+        })
         .strict(),
     ])
     .optional(),
