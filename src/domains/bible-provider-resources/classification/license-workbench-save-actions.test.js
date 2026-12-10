@@ -118,6 +118,7 @@ it('queues one test across a local settings acknowledgement and tests the acknow
   action.start();
   expect(button.disabled).toBe(true);
   expect(result.textContent).toContain('Waiting to test');
+  expect(result.dataset.state).toBe('busy');
   expect(request).not.toHaveBeenCalled();
   setup.destinationRevision++;
   action.invalidate('destination', true);
@@ -159,6 +160,7 @@ it('keeps failure and retry feedback with the tested fields and discards a late 
   expect(result.dataset.state).toBe('error');
   await action.start();
   expect(result.textContent).toContain('passed');
+  expect(result.dataset.state).toBe('ready');
   setup.destinationDatabaseTest = 'passed';
   const response = Promise.withResolvers();
   request.mockReturnValueOnce(response.promise);

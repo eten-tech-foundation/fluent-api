@@ -17,7 +17,7 @@ export function createDraftDatabaseTest(form, request, confirm, updateControls, 
   let currentAccount = accountKey();
   const result = document.getElementById('database-test-result');
   const generations = { source: 0, destination: 0 };
-  const messages = { source: '', destination: '' };
+  const messages = { source: null, destination: null };
   const draftResults = { source: '', destination: '' };
   const activeRole = () => form.elements.databaseRole.value;
   let acceptedPassword;
@@ -29,15 +29,22 @@ export function createDraftDatabaseTest(form, request, confirm, updateControls, 
     const connection = setup?.[`${role}DatabaseConnection`];
     const applied =
       connection && !changedConnection(connection, read()) && setup[`${role}DatabaseTest`];
-    result.textContent =
-      (queued?.role === role && 'Waiting to test the destination connection…') ||
+    const message =
+      (queued?.role === role && {
+        text: 'Waiting to test the destination connection…',
+        state: 'busy',
+      }) ||
       messages[role] ||
       (applied === 'passed'
-        ? 'Applied connection passed.'
+        ? { text: 'Applied connection passed.', state: 'ready' }
         : applied === 'failed'
-          ? 'Applied connection failed. Test again for connection details.'
-          : '');
-    result.dataset.state = result.textContent.includes('connection failed') ? 'error' : '';
+          ? {
+              text: 'Applied connection failed. Test again for connection details.',
+              state: 'error',
+            }
+          : null);
+    result.textContent = message?.text ?? '';
+    result.dataset.state = message?.state ?? '';
   };
   let running = false;
 
@@ -125,7 +132,7 @@ export function createDraftDatabaseTest(form, request, confirm, updateControls, 
     // the submitted password server-side. A different destination invalidates the click.
     if (queued?.role === role && !acceptedSaveSettings) cancelQueued();
     generations[role]++;
-    messages[role] = '';
+    messages[role] = null;
     draftResults[role] = '';
     showResult();
   }
@@ -150,7 +157,7 @@ export function createDraftDatabaseTest(form, request, confirm, updateControls, 
     const startedGeneration = generations[role];
     running = true;
     updateControls();
-    messages[role] = `Testing ${label.toLowerCase()}…`;
+    messages[role] = { text: `Testing ${label.toLowerCase()}…`, state: 'busy' };
     showResult();
     let test = 'passed';
     let outcome = draft
@@ -171,7 +178,9 @@ export function createDraftDatabaseTest(form, request, confirm, updateControls, 
     try {
       const confirmed = await confirm(configurationRevision, role);
       if (startedGeneration === generations[role]) {
-        messages[role] = confirmed ? outcome : '';
+        messages[role] = confirmed
+          ? { text: outcome, state: test === 'passed' ? 'ready' : 'error' }
+          : null;
         draftResults[role] = confirmed && draft ? test : '';
         showResult();
         if (!confirmed) return document.getElementById('status');
