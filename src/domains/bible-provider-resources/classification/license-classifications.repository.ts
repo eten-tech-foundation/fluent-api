@@ -81,7 +81,7 @@ export async function loadClassificationSnapshot(
   };
 }
 
-/** Whole-set replacement is table-scoped; unchanged rows retain all timestamps. */
+/** Apply selected classifications within one transaction. Omitted and unchanged rows retain their timestamps. */
 export async function applyClassifications(
   artifact: LicenseArtifact,
   replace: boolean,
@@ -124,8 +124,8 @@ export async function applyClassifications(
           'The database target or its identity proof changed since preview; prepare a new preview'
         );
     }
-    // Serialize initialization/replacement with ordinary table writes, including the
-    // empty-table case where no row exists to lock. This enforces --force at apply.
+    // Serialize writes with ordinary table writers, including when an empty-table preview
+    // has no rows to lock. Compare the expected policy only after acquiring the table lock.
     if (!identity && (replace || expectedPolicy)) await lockClassificationWriter(tx);
     const existing = new Map(
       (await getClassifications(tx)).map((row) => [row.normalizedText, row])

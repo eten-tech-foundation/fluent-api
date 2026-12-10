@@ -199,6 +199,7 @@ describe.skipIf(!connectionString)('catalogue watermark commit ordering (Postgre
     for (const name of [
       '0045_license_facts_expand.sql',
       '0046_license_notice_bridge_and_watermarks.sql',
+      '0047_license_review_state.sql',
     ]) {
       for (const statement of migrationStatements(name)) await sql.unsafe(statement);
     }
