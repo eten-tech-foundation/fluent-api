@@ -86,6 +86,30 @@ it('keeps an acknowledged password editable without treating it as an unsaved dr
   expect(action.read().password).toBe('new-fixture-password!');
 });
 
+it.each(['Host', 'Port', 'Name', 'Username'])(
+  'does not carry an entered password across a change to database %s',
+  (name) => {
+    const { action, fields } = connectionTest();
+    fields.databasePassword.value = 'original-fixture-password';
+    fields.databaseTls.value = 'verify-full';
+    fields.databaseTls.dispatchEvent(new Event('input'));
+    expect(action.read().password).toBe('original-fixture-password');
+
+    const accountField = fields[`database${name}`];
+    accountField.value = name === 'Port' ? '05432' : `${accountField.value} `;
+    accountField.dispatchEvent(new Event('input'));
+    expect(action.read().password).toBe('original-fixture-password');
+
+    accountField.value = name === 'Port' ? '5433' : 'replacement-fixture';
+    accountField.dispatchEvent(new Event('input'));
+    expect(fields.databasePassword.value).toBe('');
+    expect(action.read().password).toBe('');
+
+    fields.databasePassword.value = 'replacement-fixture-password';
+    expect(action.read().password).toBe('replacement-fixture-password');
+  }
+);
+
 it('queues one test across a local settings acknowledgement and tests the acknowledged revision', async () => {
   const { action, request, setup, result, button } = connectionTest();
   action.syncAction('waiting');
@@ -169,4 +193,51 @@ it('renders a confirmed preview after releasing the local busy flag', async () =
   await action;
   expect(seen).toEqual([['previewed', false]]);
   expect(preview.pending).toBe(false);
+});
+
+it('resumes a scheduled preview after password focus blocks its timer', async () => {
+  vi.useFakeTimers();
+  try {
+    const element = controls();
+    const { createSavePreview } = await import('./assets/preview-ui.js');
+    const saveSettings = { editingPassword: false };
+    let setup = {
+      state: 'reviewing',
+      configurationRevision: 1,
+      contentRevision: 2,
+      destination: 'database',
+      analysis: { pendingReviews: 0 },
+    };
+    const prepared = { ...setup, state: 'previewed', preview: { token: 'prepared' } };
+    const request = vi.fn().mockResolvedValue(prepared);
+    const preview = createSavePreview({
+      getSetup: () => setup,
+      saveSettings,
+      field: element('save-reviewer'),
+      saveChanges: () => false,
+      available: () => true,
+      request,
+      sync: vi.fn(),
+      render: (next) => {
+        setup = next;
+      },
+    });
+    preview.schedule();
+    saveSettings.editingPassword = true;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(request).not.toHaveBeenCalled();
+
+    saveSettings.editingPassword = false;
+    preview.schedule();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(request).toHaveBeenCalledWith('preview', 'POST', {
+      expectedPreviewToken: null,
+      configurationRevision: 1,
+      contentRevision: 2,
+      reviewedBy: '',
+    });
+    expect(setup.preview?.token).toBe('prepared');
+  } finally {
+    vi.useRealTimers();
+  }
 });

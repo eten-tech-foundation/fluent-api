@@ -5,6 +5,16 @@ export function createDraftDatabaseTest(form, request, confirm, updateControls, 
   const databaseFields = document.getElementById('session-database-fields');
   const databasePasswordState = document.getElementById('database-password-state');
   const passwordField = form.elements.databasePassword;
+  const accountFields = ['databaseHost', 'databasePort', 'databaseName', 'databaseUsername'];
+  const accountKey = () =>
+    JSON.stringify(
+      accountFields.map((name) =>
+        name === 'databasePort'
+          ? Number(form.elements[name].value)
+          : form.elements[name].value.trim()
+      )
+    );
+  let currentAccount = accountKey();
   const result = document.getElementById('database-test-result');
   const generations = { source: 0, destination: 0 };
   const messages = { source: '', destination: '' };
@@ -33,6 +43,7 @@ export function createDraftDatabaseTest(form, request, confirm, updateControls, 
 
   function syncFields(current) {
     showResult();
+    currentAccount = accountKey();
     const fields = form.elements;
     const selected = fields.databaseMode.value === 'session';
     databaseFields.hidden = !selected;
@@ -66,6 +77,17 @@ export function createDraftDatabaseTest(form, request, confirm, updateControls, 
   function clearAcceptedPassword() {
     if (acceptedPassword === passwordField.value) passwordField.value = '';
     acceptedPassword = undefined;
+  }
+  function clearEnteredPassword() {
+    const account = accountKey();
+    if (account === currentAccount) return;
+    currentAccount = account;
+    acceptedPassword = undefined;
+    passwordField.value = '';
+  }
+  for (const name of accountFields) {
+    form.elements[name].addEventListener('input', clearEnteredPassword);
+    form.elements[name].addEventListener('change', clearEnteredPassword);
   }
   passwordField.addEventListener('input', () => {
     acceptedPassword = undefined;
