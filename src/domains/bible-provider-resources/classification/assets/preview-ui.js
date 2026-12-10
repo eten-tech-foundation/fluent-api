@@ -259,6 +259,7 @@ export function createSavePreview({
     () =>
       available() &&
       !busy &&
+      !saveSettings.editingPassword &&
       !previewError &&
       !saveFailure(getSetup()) &&
       !saveChanges() &&
@@ -285,8 +286,15 @@ export function createSavePreview({
     sync();
   });
   async function action(path, body) {
-    if (!available() || busy || saveChanges() || hasUnsavedReviewDraft()) return;
     const isPreview = path.endsWith('preview');
+    if (
+      !available() ||
+      busy ||
+      (isPreview && saveSettings.editingPassword) ||
+      saveChanges() ||
+      hasUnsavedReviewDraft()
+    )
+      return;
     const edit = previewEdit;
     busy = true;
     previewPending = isPreview;

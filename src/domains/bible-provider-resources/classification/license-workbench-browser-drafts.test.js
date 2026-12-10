@@ -363,6 +363,62 @@ it('reserves Shift+Enter in the comment and permission fields while preserving n
   }
 });
 
+it('only applies a typed destination password after the field loses focus', async () => {
+  vi.useFakeTimers();
+  const password = Object.assign(new EventTarget(), {
+    name: 'databasePassword',
+    value: 'first part',
+    willValidate: false,
+  });
+  const document = { activeElement: null, getElementById: () => new EventTarget() };
+  vi.stubGlobal('document', document);
+  const elements = Object.assign([password], {
+    databasePassword: password,
+    destination: { value: 'database' },
+  });
+  let current = { destinationRevision: 1 };
+  let dirty = true;
+  const request = vi.fn(async () => ({ destinationRevision: 2 }));
+  try {
+    const settings = createSaveSettings({
+      getSetup: () => current,
+      form: { elements },
+      drafts: {
+        pending: () => dirty,
+        conflicted: () => false,
+        stageSubmission: () => ({
+          body: { destinationDatabaseConnection: { password: password.value } },
+          fields: [],
+        }),
+      },
+      request,
+      render: (next) => {
+        current = next;
+        dirty = false;
+      },
+      sync: () => settings.schedule(),
+      available: () => true,
+    });
+    settings.change('databasePassword');
+    document.activeElement = password;
+    await vi.advanceTimersByTimeAsync(500);
+    password.value += ' plus the rest';
+    settings.change('databasePassword');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(request).not.toHaveBeenCalled();
+
+    document.activeElement = null;
+    password.dispatchEvent(new Event('blur'));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(request).toHaveBeenCalledExactlyOnceWith('setup', 'POST', {
+      destinationDatabaseConnection: { password: 'first part plus the rest' },
+    });
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
 it('uses the latest destination revision after the previous local edit was undone', () => {
   const controls = new Map();
   vi.stubGlobal('document', {
