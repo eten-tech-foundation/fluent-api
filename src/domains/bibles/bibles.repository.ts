@@ -24,7 +24,12 @@ export async function getAll(updatedAfter?: Date): Promise<Result<Bible[]>> {
 
 export async function getById(id: number, tx?: DbTransaction): Promise<Result<Bible>> {
   try {
-    const [bible] = await (tx ?? db).select().from(bibles).where(eq(bibles.id, id)).limit(1);
+    const [bible] = await (tx ?? db)
+      .select()
+      .from(bibles)
+      .where(eq(bibles.id, id))
+      .orderBy(bibles.id)
+      .limit(1);
     if (!bible) return err(ErrorCode.BIBLE_NOT_FOUND);
     return ok(bible);
   } catch (error) {

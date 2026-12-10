@@ -38,6 +38,7 @@ const dbLookups: BibleLookups = {
       .select(columns)
       .from(bibles)
       .where(and(eq(bibles.provider, 'dbl'), eq(bibles.externalId, externalId)))
+      .orderBy(bibles.id)
       .limit(1);
     return row;
   },
@@ -46,11 +47,17 @@ const dbLookups: BibleLookups = {
       .select(columns)
       .from(bibles)
       .where(eq(bibles.abbreviation, abbreviation))
+      .orderBy(bibles.id)
       .limit(1);
     return row;
   },
   async byName(name) {
-    const [row] = await db.select(columns).from(bibles).where(eq(bibles.name, name)).limit(1);
+    const [row] = await db
+      .select(columns)
+      .from(bibles)
+      .where(eq(bibles.name, name))
+      .orderBy(bibles.id)
+      .limit(1);
     return row;
   },
 };
