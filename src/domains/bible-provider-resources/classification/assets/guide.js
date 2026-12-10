@@ -87,7 +87,10 @@ export function createStageNavigation(
       'database-target',
     ])
       document.getElementById(id).classList.toggle('stage-hidden', !database);
-    document.getElementById('database-target').textContent = next[`${role}DatabaseTarget`];
+    document.getElementById('database-target').textContent =
+      form.elements.databaseMode.value === 'environment'
+        ? next.environmentDatabaseTarget
+        : next[`${role}DatabaseTarget`];
     document.getElementById('connection-heading').textContent =
       stage === 'save' ? 'Destination database connection' : 'Source database connection';
     document.getElementById('database-test').textContent = `Test ${role} connection`;
