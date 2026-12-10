@@ -106,10 +106,12 @@ export class LicenseWorkbenchSession extends LicenseWorkbenchConfiguration {
     const source = this.candidateSource(body.sourceSettings);
     if (!source.options.source) throw new Error('Choose a source');
     if (kind === 'analysis' || kind === 'paid') this.requireSelectedSourceLoaded();
+    const reload = body.sourceSettings?.reload === true;
     // An equivalent source submission acknowledges the retained review, including
     // re-entered DB credentials. A legacy practice inspection still needs analysis.
     const reuseLoaded =
       kind === 'inspect' &&
+      !reload &&
       body.sourceSettings &&
       !source.replacesLoaded &&
       this.workflow &&
@@ -121,6 +123,7 @@ export class LicenseWorkbenchSession extends LicenseWorkbenchConfiguration {
     let candidatePractice: LicensePractice | undefined;
     if (kind === 'inspect' && !reuseLoaded) {
       if (
+        !reload &&
         this.workflow?.analyzed &&
         !source.replacesLoaded &&
         !['configuring', 'error'].includes(this.workflow.status.state)
@@ -138,13 +141,15 @@ export class LicenseWorkbenchSession extends LicenseWorkbenchConfiguration {
       const confirmedRevision = body.discardReviewedState
         ? body.expectedContentRevision
         : legacyConfirmation;
-      if (
-        this.workflow?.analyzed &&
-        !['inspected', 'saved', 'error'].includes(this.workflow.status.state) &&
-        confirmedRevision !== this.workflow.status.contentRevision
-      )
+      const requiresDiscard = reload
+        ? this.workflow?.hasUnsavedReview
+        : this.workflow?.analyzed &&
+          !['inspected', 'saved', 'error'].includes(this.workflow.status.state);
+      if (requiresDiscard && confirmedRevision !== this.workflow?.status.contentRevision)
         throw new Error(
-          'Explicit discard acknowledgement for the current content revision is required to load a different source and replace the current review'
+          reload
+            ? 'Confirm discarding the current unsaved edits before reloading the source.'
+            : 'Explicit discard acknowledgement for the current content revision is required to load a different source and replace the current review'
         );
     }
     if (kind === 'inspect' && !reuseLoaded && !this.practiceMode) {

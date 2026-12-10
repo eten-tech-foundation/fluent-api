@@ -113,7 +113,7 @@ export function createDraftDatabaseTest(form, request, confirm, updateControls, 
     let test = 'passed';
     let outcome = draft
       ? role === 'source'
-        ? 'Draft connection passed. Load source to use it.'
+        ? `Draft connection passed. ${setup.loadedSource ? 'Reload' : 'Load'} source to use it.`
         : 'Destination connection passed. The preview updates with these settings.'
       : 'Applied connection passed.';
     try {

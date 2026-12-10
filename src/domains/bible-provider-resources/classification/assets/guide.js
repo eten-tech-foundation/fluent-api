@@ -274,7 +274,7 @@ export function renderSetupContext(form, next, draft) {
         ? `database ${database.database} at ${database.host}:${database.port}`
         : 'environment database';
   document.getElementById('inspect-help').textContent = loaded
-    ? `Currently loaded: ${loadedLabel}. Loading with the same source settings keeps the current review.`
+    ? `Currently loaded: ${loadedLabel}.`
     : next.practice
       ? 'Load copies the selected saved JSON or bundled example into a private scratch directory. No model or database is used.'
       : 'Load reads the selected source and request cache.';
