@@ -120,6 +120,24 @@ The backend/server for the Fluent ecosystem built with Hono and OpenAPI. This is
    npm run db:migrate
    ```
 
+   This applies Drizzle migrations. For a fresh standalone local database,
+   create and initialize the separate pg-boss schema once before starting the
+   API (Compose does this automatically):
+
+   ```bash
+   export DATABASE_URL='postgresql://user:password@localhost:5432/scribe_dev'
+   psql "$DATABASE_URL" -c 'CREATE SCHEMA IF NOT EXISTS pgboss'
+   NODE_ENV=development LOCAL_QUEUE_SCHEMA_INIT=1 npm run queue:init-local-schema
+   ```
+
+   Replace the example URL with the local connection from `.env`; these
+   one-off commands read shell environment variables and do not load `.env`.
+   Run them as the local database role that will own/run pg-boss. The
+   initializer only creates an empty schema at the installed version; it leaves
+   existing versioned schemas unchanged. See the
+   [database setup guide](./docs/db-provisioning-and-setup.md) for upgrades and
+   Compose dependency-volume refresh instructions.
+
 6. **Start development server:**
 
    ```bash

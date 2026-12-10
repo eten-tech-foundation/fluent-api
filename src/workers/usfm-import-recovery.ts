@@ -2,7 +2,7 @@ import type { PgBoss } from 'pg-boss';
 
 import { getUsfmImportsReadyForMaterialization } from '@/domains/projects/usfm-import.service';
 import { logger } from '@/lib/logger';
-import { PG_BOSS_SCHEMA_VERSION } from '@/lib/pg-boss-schema';
+import { PG_BOSS_RUNTIME_SCHEMA_VERSION } from '@/lib/pg-boss-schema';
 import { QUEUE_NAMES } from '@/lib/queue';
 
 export const USFM_IMPORT_RECOVERY_INTERVAL_MS = 60_000;
@@ -19,7 +19,7 @@ export function startUsfmImportRecovery(
     try {
       const imports = await getUsfmImportsReadyForMaterialization();
       if (stopped || imports.length === 0) return;
-      if ((await boss.schemaVersion()) !== PG_BOSS_SCHEMA_VERSION) {
+      if ((await boss.schemaVersion()) !== PG_BOSS_RUNTIME_SCHEMA_VERSION) {
         throw new Error('Unsupported pg-boss schema for USFM import recovery');
       }
       const queue = await boss.getQueue(QUEUE_NAMES.USFM_IMPORT_MATERIALIZE);

@@ -10,6 +10,7 @@ import { startDeadLetterMonitor } from '@/lib/dead-letter-queues';
 import { stopHttpAdmissionAndDrain } from '@/lib/http-shutdown';
 import { logger } from '@/lib/logger';
 import { initializeQueueWithRetry, stopQueue } from '@/lib/queue';
+import { closeQueueDashboard } from '@/routes/admin-queues.route';
 
 import app from './app';
 
@@ -98,6 +99,7 @@ async function startServer() {
         );
 
         await Promise.all([monitorStopped, httpStopped]);
+        await closeQueueDashboard();
         await stopQueue();
 
         logger.info('Shutdown completed');

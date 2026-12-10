@@ -17,7 +17,7 @@ describe('pending USFM import recovery', () => {
   let stop: (() => Promise<void>) | undefined;
   const executeSql = vi.fn().mockResolvedValue({ rows: [] });
   const getQueue = vi.fn().mockResolvedValue({ deadLetter: 'usfm-import-materialize-dlq' });
-  const schemaVersion = vi.fn().mockResolvedValue(26);
+  const schemaVersion = vi.fn().mockResolvedValue(46);
   const queue = (send: ReturnType<typeof vi.fn>) => ({
     send,
     getQueue,
@@ -30,7 +30,7 @@ describe('pending USFM import recovery', () => {
     vi.clearAllMocks();
     executeSql.mockResolvedValue({ rows: [] });
     getQueue.mockResolvedValue({ deadLetter: 'usfm-import-materialize-dlq' });
-    schemaVersion.mockResolvedValue(26);
+    schemaVersion.mockResolvedValue(46);
     findReady.mockResolvedValue([{ bibleId: 3, bookId: 1 }]);
   });
 

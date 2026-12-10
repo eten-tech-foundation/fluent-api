@@ -57,6 +57,23 @@ layout, layer responsibilities and sub-domain leaf rules.
    npm run db:migrate
    ```
 
+   `db:migrate` applies the Drizzle migrations only. For a fresh standalone
+   local database, initialize the separate pg-boss schema once before starting
+   the API (the Compose entrypoint does this automatically):
+
+   ```bash
+   export DATABASE_URL='postgresql://user:password@localhost:5432/scribe_dev'
+   psql "$DATABASE_URL" -c 'CREATE SCHEMA IF NOT EXISTS pgboss'
+   NODE_ENV=development LOCAL_QUEUE_SCHEMA_INIT=1 npm run queue:init-local-schema
+   ```
+
+   Replace the example URL with the local connection from `.env`. These
+   one-off commands read shell environment variables; they do not load `.env`.
+   Run both commands as the local database role that will own and run pg-boss.
+   The initializer creates an empty schema at the version pinned by this app;
+   it leaves an existing versioned schema unchanged. Use the separate
+   `queue:migrate-schema` procedure for an existing schema-26 database.
+
 5. **Start development server:**
 
    ```bash
@@ -153,6 +170,60 @@ DATABASE_URL=postgresql://user:password@localhost:5432/dbname
 ```
 
 The app validates all required environment variables on startup and will fail if any are missing.
+
+### pg-boss schema and dashboard versions
+
+`pg-boss` and `@pg-boss/dashboard` are pinned as a compatible pair. The dashboard
+release is built for a specific pg-boss schema version; when bumping pg-boss
+across a schema version, bump the dashboard to its matching release in the same
+change. Current pair: pg-boss 12.38.2 / schema 46 and dashboard 1.13.1.
+
+Schema changes are operator-controlled. API and worker processes set
+`createSchema: false` and `migrate: false`; they neither install nor upgrade
+pg-boss tables at startup. Use `WORKER_QUEUE_MIGRATION_DATABASE_URL` with
+`npm run queue:migrate-schema` to inspect, and append `-- --apply` to apply.
+The apply connection must log in as the owner of `pgboss` (currently
+`api_user`). The script checks that the connected role matches the schema
+owner, but does not validate ownership of every existing object or enforce the
+role name. Before applying, verify that the schema and all existing pg-boss
+relations, partitions, sequences, types, and routines are owned by `api_user`;
+the runtime must be able to maintain objects and queue-stat partitions created
+by the migration. Stop API and worker processes before applying, then deploy
+and start both with the matching package versions.
+
+Set the dedicated variable explicitly for the maintenance command; the script
+never loads `.env` or falls back to `DATABASE_URL`. It upgrades an installed
+schema 26 to 46 and accepts an already-upgraded 46 schema. It is not a fresh
+hosted-database installer: `db:provision` creates the `pgboss` schema, but not
+pg-boss tables, and the current local initializer is deliberately restricted to
+development Compose/standalone-local setup. A new hosted database needs a
+separately approved schema-install procedure before the app can start.
+
+The dev Compose entrypoint creates the current pg-boss schema only when it is
+empty. It leaves existing versioned schemas unchanged and refuses partial
+unversioned schemas; use the one-off migration command for schema 26 databases.
+Compose also keeps separate named `node_modules` volumes for the API and worker.
+After a dependency change, rebuilding the image alone may leave the old
+dependencies mounted in those volumes. To refresh them safely, stop Compose
+without `-v`, remove only the two Compose module volumes, then rebuild and start:
+
+```bash
+docker compose down
+docker volume ls # identify this Compose project's fluent-api-node-modules and fluent-worker-node-modules volumes
+docker volume rm <api-node-modules-volume> <worker-node-modules-volume>
+docker compose up --build
+```
+
+Do not remove the `fluent-pgdata` volume; `docker compose down -v` deletes the
+local database.
+
+The dashboard is served on the API host configured by `BETTER_AUTH_URL`.
+Open that exact canonical origin, with an active SuperAdmin session cookie
+valid for the API host. An unauthenticated browser request receives the API's
+401 response rather than a login redirect. Dashboard form actions also check
+the request origin, so opening the page through an alternate host can render
+but cause actions to fail. Its asset and data requests pass through the same
+authentication middleware as the page.
 
 ### ⚠️ Rules
 

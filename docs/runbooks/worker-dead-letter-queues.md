@@ -74,10 +74,10 @@ including a row accidentally consumed by another process. Deferred jobs are also
 queued, so adding those two counts would count them twice.
 
 The query reads the `pgboss.job` parent table (including partitions) through the
-existing pg-boss connection. This deliberately avoids pg-boss **12.1.1**
-`getQueueStats`: when no rows remain, that implementation can return cached
-nonzero counters. A SQL aggregate without `GROUP BY` reliably reports zero. Keep
-the integration test when upgrading pg-boss or changing its configured schema.
+existing pg-boss connection. It remains the exact live count; dashboard queue
+statistics are periodically recorded snapshots and can lag a drain. A SQL
+aggregate without `GROUP BY` reliably reports zero. Keep the integration test
+when upgrading pg-boss or changing its configured schema.
 
 ## Retention and rollout
 
@@ -86,6 +86,84 @@ queue retention is preserved. pg-boss maintenance removes unconsumed jobs after
 `keep_until`; completed/cancelled/failed jobs are removed after
 `completed_on + deletion_seconds`. Both DLQ settings have a 30-day minimum.
 This corrects the assumption in the issue that pg-boss keeps jobs indefinitely.
+
+### pg-boss schema upgrade and dashboard rollout
+
+The API and WebJob use pg-boss **12.38.2**, paired with
+`@pg-boss/dashboard` **1.13.1** (schema 46). The dashboard package must move
+with pg-boss whenever its schema version changes. The API and worker have
+`migrate: false`; neither process applies schema DDL at startup. Queue overview
+sparklines and warning history depend on persisted pg-boss statistics and
+warnings, enabled by the application with 30-day retention.
+
+For each environment, set `WORKER_QUEUE_MIGRATION_DATABASE_URL` explicitly to a
+connection that logs in as the **`api_user` owner of `pgboss`**. The migration
+command checks only that the connected role matches the schema owner; it does
+not verify existing object ownership or enforce the role name. Before applying,
+verify that the schema and existing pg-boss relations, partitions, sequences,
+types, and routines are also owned by `api_user`. If ownership differs, stop and
+reconcile it through the approved provisioning process before migration. This
+matters because pg-boss creates objects that the runtime must maintain,
+including queue-stat partitions. The detailed ownership query is in the
+[database setup guide](../db-provisioning-and-setup.md#pg-boss-schema-lifecycle).
+Do not let the script load `.env` or fall back to `DATABASE_URL`; use the
+dedicated variable only for the controlled migration command. Inspect the
+existing exclusive-policy state first. If
+`worker_queue_policy_mismatch` requires `queue:migrate-policy`, complete that
+schema-26-only migration before upgrading pg-boss; the script correctly refuses
+schema 46. Then inspect and apply the schema upgrade explicitly:
+
+```sh
+npm run queue:migrate-schema
+npm run queue:migrate-schema -- --apply
+```
+
+The script accepts only the expected source schema 26 or target schema 46. It
+prints the migration plan in inspect mode and verifies schema 46 after apply.
+Stop all API and worker processes before applying: the previous 12.1.1 runtime
+cannot start against schema 46. After the migration, deploy the application
+version carrying pg-boss 12.38.2 and start API and worker together. Do not roll
+back to an application build that carries pg-boss 12.1.1; restore the pre-upgrade
+database backup if a schema rollback is required. Verify the API, worker, a
+completed job, and `/admin/queues` before moving to the next environment.
+
+For a **fresh local Compose volume**, `docker-entrypoint.sh` creates pg-boss at
+the installed version after the role/schema bootstrap. This is create-only: an
+existing schema 26 is left unchanged and must be upgraded with the one-off
+command. For a fresh standalone local database, create `pgboss` as its local
+database owner and run the development-only initializer described in the
+[database setup guide](../db-provisioning-and-setup.md#pg-boss-schema-lifecycle).
+The initializer is not a hosted install path.
+For the default Compose port, the local upgrade command is:
+
+```sh
+WORKER_QUEUE_MIGRATION_DATABASE_URL=postgres://api_user:password@127.0.0.1:5432/fluent \
+  npm run queue:migrate-schema -- --apply
+```
+
+Adjust the host port and credentials if Compose overrides them. Hosted
+environments never use the local initialization step or the local credentials.
+
+Open the dashboard at the exact canonical API origin configured by
+`BETTER_AUTH_URL`, with an active SuperAdmin session cookie valid for that host
+under `BETTER_AUTH_COOKIE_DOMAIN`. Unauthenticated visits return a JSON 401,
+not a login redirect. The dashboard pins its internal request origin to
+`BETTER_AUTH_URL` for action origin checks; using an alternate hostname (for
+example an Azure default host while `BETTER_AUTH_URL` names a custom domain, or
+`127.0.0.1` instead of `localhost`) can render the page but cause form actions
+to fail. Static assets, data requests, and actions also pass through the same
+authentication middleware. Verify browser cookies, proxy headers, client
+navigation, sparklines, and actions in a real browser before rollout.
+
+The dashboard route is protected on every request, including its assets and
+data endpoints. This adds authentication/session database lookups per request;
+it is an accepted consequence of keeping the full dashboard behind the
+SuperAdmin middleware.
+
+Existing rows keep their `keep_until` and `delete_after` deadlines. The schema
+upgrade does not extend retention or re-enqueue jobs. Newly persisted warnings
+and queue-stat snapshots are available after the new runtime starts; historical
+trends and warning records are not backfilled.
 
 Queue settings are copied into jobs when they are inserted. Updating the queue
 does **not** rewrite existing source or DLQ rows, reset their clocks, recover
@@ -112,9 +190,12 @@ so check legacy policy mismatches before rolling back.
 
 Run this separately from deployment only when `worker_queue_policy_mismatch`
 identifies `usfm-export` or `ai-suggestions`. The script is pinned to pg-boss
-**12.1.1, schema 26** and refuses another schema version or queue name. It uses
-`WORKER_QUEUE_MIGRATION_DATABASE_URL` explicitly, never `.env` or the application's
-`DATABASE_URL`. Use the approved environment connection and pg-boss schema owner.
+**schema 26** (the schema used by pg-boss 12.1.1) and refuses another schema
+version or queue name. It is a raw-SQL one-time migration and does not depend on
+the installed pg-boss package version. It must run before upgrading schema 26
+to 46. It uses `WORKER_QUEUE_MIGRATION_DATABASE_URL` explicitly, never `.env` or
+the application's `DATABASE_URL`. Use the approved environment connection and
+pg-boss schema owner.
 Do not paste the connection string into logs or commit it.
 
 1. Inspect without changing queue or job data:
@@ -152,19 +233,33 @@ application rollback; older binaries already expect exclusive dedupe.
 1. Confirm the queue and oldest timestamp from the latest depth sample. Check
    `worker_dlq_monitor_error` if a queue has stopped reporting. A warning on a
    nonzero backlog repeats every minute until that backlog is resolved or expires.
-2. Inspect the destination's `id`, `data`, `output`, `created_on` and `keep_until`
-   using authorized, read-only database access. Treat payloads and error outputs
+2. Inspect the destination's `id`, `data`, failure output and `created_on` using
+   authorized, read-only database access. On schema 43 and newer, pg-boss stores
+   the copied failure in `source_output`; on older schemas, inspect `output`.
+   Check `keep_until` when present. Treat payloads and error outputs
    as private operational data. The DLQ has a **new job ID**: pg-boss copies payload
    and failure output, not the source ID. Correlate with source jobs and worker logs;
    payload equality alone is not proof of identity.
 3. Fix the dependency/configuration problem and verify the worker can run. Review
    the job's current business state and idempotency before replay, especially AI
    requests that may already have produced external side effects.
-4. Select specific source jobs for an operator-controlled retry, or explicitly
-   enqueue a reviewed payload if the source row is gone. Confirm completion before
-   resolving the corresponding retained DLQ entry. No bulk drain/purge command is
-   part of this runbook. Retained evidence continues to count until an operator
-   resolves it or its retention expires.
+4. Select a recovery path:
+
+   **Via the admin dashboard (SuperAdmin):** open `/admin/queues`, inspect the
+   retained DLQ job and its source/root lineage, and confirm the business state
+   and idempotency before acting. Fix the underlying cause, then redrive that
+   reviewed job to its source queue. Verify that the new source job completes,
+   then delete/resolve the retained DLQ entry. If the source job no longer
+   exists, use the dashboard's send-job action only after reviewing the payload
+   and selecting the intended queue.
+
+   **Manual fallback:** select specific source jobs for an operator-controlled
+   retry, or explicitly enqueue a reviewed payload if the source row is gone.
+   Confirm completion before resolving the corresponding retained DLQ entry.
+
+   No bulk drain/purge command is part of this runbook. Recovery is per-job and
+   selective. Retained evidence continues to count until an operator resolves it
+   or its retention expires.
 
 ## Application Insights queries
 
@@ -220,11 +315,13 @@ service. Unit tests cover non-destructive setup, retention, current AI routing, 
 discovery, structured logs, partial failures, timer recovery and shutdown.
 The opt-in PostgreSQL suite uses the real pg-boss engine and export/AI worker
 handlers, replacing only their external export/storage/AI dependencies and logger.
-It checks failed retries, terminal routing, recovery, payload/output preservation,
-legacy rows, worker timeout, retention expiry, and a return to zero depth. It also
-executes the policy migration against shared and dedicated partitions, verifies
-pending-work refusal and preserved history, and proves duplicate singleton keys
-are rejected afterward.
+It checks failed retries, terminal routing, recovery, payload/source-output
+preservation, legacy rows, worker timeout, retention expiry, and a return to zero
+depth. It verifies the completed schema-26-only policy migration refuses schema
+46, then proves exclusive singleton-key dedupe on shared and dedicated queues.
+
+This CI suite starts from a fresh current-version schema; upgrading an existing
+schema-26 database is handled out of band via `queue:migrate-schema`.
 
 Use a fresh, isolated PostgreSQL 16 container with a random loopback port:
 

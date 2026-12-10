@@ -25,6 +25,7 @@ vi.mock('@/lib/queue', () => ({
   initializeQueueWithRetry: async () => ({}),
   stopQueue: mocks.stopQueue,
 }));
+vi.mock('@/routes/admin-queues.route', () => ({ closeQueueDashboard: vi.fn(async () => {}) }));
 
 afterEach(() => vi.restoreAllMocks());
 

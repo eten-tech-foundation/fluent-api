@@ -79,23 +79,25 @@ describe.skipIf(!connectionString)('dead-letter queues with PostgreSQL and pg-bo
   });
 
   it('keeps legacy source history and existing DLQ rows unchanged during setup', async () => {
-    await boss.createQueue(exportDlq);
-    await boss.createQueue(exportQueue, { policy: 'standard', retryLimit: 0 });
-    const oldSourceId = await boss.send(exportQueue, { projectUnitId: 10 });
-    await boss.fetch(exportQueue);
-    await boss.fail(exportQueue, oldSourceId!, new Error('legacy failure'));
-    await boss.send(exportDlq, { originalPayload: 'keep this evidence' });
-    const sourceBefore = await rows(exportQueue);
-    const dlqBefore = await rows(exportDlq);
-    await ensureExportQueues(boss);
-    await ensureExportQueues(boss);
-    expect(await rows(exportQueue)).toEqual(sourceBefore);
-    expect(await rows(exportDlq)).toEqual(dlqBefore);
-    expect(await boss.getQueue(exportQueue)).toMatchObject({
+    const source = 'legacy-history-probe';
+    const dlq = deadLetterQueueName(source);
+    await boss.createQueue(dlq);
+    await boss.createQueue(source, { policy: 'standard', retryLimit: 0 });
+    const oldSourceId = await boss.send(source, { projectUnitId: 10 });
+    await boss.fetch(source);
+    await boss.fail(source, oldSourceId!, new Error('legacy failure'));
+    await boss.send(dlq, { originalPayload: 'keep this evidence' });
+    const sourceBefore = await rows(source);
+    const dlqBefore = await rows(dlq);
+    await ensureWorkerQueue(boss, source, { policy: 'exclusive', retryLimit: 0 });
+    await ensureWorkerQueue(boss, source, { policy: 'exclusive', retryLimit: 0 });
+    expect(await rows(source)).toEqual(sourceBefore);
+    expect(await rows(dlq)).toEqual(dlqBefore);
+    expect(await boss.getQueue(source)).toMatchObject({
       policy: 'standard',
-      deadLetter: exportDlq,
+      deadLetter: dlq,
     });
-    expect(await boss.getQueue(exportDlq)).toMatchObject({
+    expect(await boss.getQueue(dlq)).toMatchObject({
       retentionSeconds: DLQ_RETENTION_SECONDS,
     });
   });
@@ -142,90 +144,31 @@ describe.skipIf(!connectionString)('dead-letter queues with PostgreSQL and pg-bo
     expect(await rows(destination)).toEqual(retained);
   });
 
-  it('migrates a legacy queue without losing history and enforces singleton dedupe', async () => {
-    const deferredId = await boss.send(
-      exportQueue,
-      { fixture: 'pending migration' },
-      {
-        startAfter: new Date(Date.now() + 60_000),
-      }
-    );
+  it('refuses the schema-26-only policy migration after the schema upgrade', async () => {
+    await ensureExportQueues(boss);
     const before = await rows(exportQueue);
-    const dlqBefore = await rows(exportDlq);
-    await expect(migrateExclusiveWorkerQueue(migrationSql, exportQueue)).resolves.toMatchObject({
-      changed: false,
-      previousPolicy: 'standard',
-      pendingJobs: 1,
-    });
-    expect(await rows(exportQueue)).toEqual(before);
+
     await expect(migrateExclusiveWorkerQueue(migrationSql, exportQueue, true)).rejects.toThrow(
-      'still has 1'
+      'Migration requires the pg-boss 12.1.1 schema version 26'
     );
-    expect((await boss.getQueue(exportQueue))?.policy).toBe('standard');
+
     expect(await rows(exportQueue)).toEqual(before);
-
-    await boss.cancel(exportQueue, deferredId!);
-    const drained = await rows(exportQueue);
-    await expect(
-      migrateExclusiveWorkerQueue(migrationSql, exportQueue, true)
-    ).resolves.toMatchObject({ changed: true });
-    expect(await rows(exportQueue)).toEqual(
-      drained.map((row) => ({ ...row, policy: 'exclusive' }))
-    );
-    expect(await rows(exportDlq)).toEqual(dlqBefore);
     expect((await boss.getQueue(exportQueue))?.policy).toBe('exclusive');
-    await expect(
-      migrateExclusiveWorkerQueue(migrationSql, exportQueue, true)
-    ).resolves.toMatchObject({ changed: false });
-
-    // The no-op re-run must decide before taking ACCESS EXCLUSIVE. Another
-    // session holding the lock an ordinary reader takes proves it never waits:
-    // locking first would fail here on the five-second lock_timeout.
-    const reader = postgres(connectionString!, { max: 1 });
-    let holding!: () => void;
-    const held = new Promise<void>((resolve) => {
-      holding = resolve;
-    });
-    let releaseReader!: () => void;
-    const released = new Promise<void>((resolve) => {
-      releaseReader = resolve;
-    });
-    const readerTransaction = reader.begin(async (tx) => {
-      await tx`LOCK TABLE pgboss.queue, pgboss.job IN ACCESS SHARE MODE`;
-      holding();
-      await released;
-    });
-    try {
-      await held;
-      await expect(
-        migrateExclusiveWorkerQueue(migrationSql, exportQueue, true)
-      ).resolves.toMatchObject({ changed: false });
-    } finally {
-      releaseReader();
-      await readerTransaction;
-      await reader.end();
-    }
-
-    const key = { singletonKey: 'migration-dedupe-proof' };
-    const first = await boss.send(exportQueue, { fixture: 'first' }, key);
-    expect(first).toBeTruthy();
-    expect(await boss.send(exportQueue, { fixture: 'duplicate' }, key)).toBeNull();
-    await boss.cancel(exportQueue, first!);
   });
 
-  it('adds the exclusive index when migrating a dedicated AI queue partition', async () => {
-    await boss.createQueue(QUEUE_NAMES.AI_SUGGESTIONS, { policy: 'standard', partition: true });
-    await expect(
-      migrateExclusiveWorkerQueue(migrationSql, QUEUE_NAMES.AI_SUGGESTIONS, true)
-    ).resolves.toMatchObject({ changed: true });
+  it('enforces exclusive singleton dedupe on shared and dedicated queues', async () => {
+    await ensureExportQueues(boss);
+    await boss.createQueue('exclusive-partition-probe', { policy: 'exclusive', partition: true });
     const options = { singletonKey: 'partition-dedupe-proof' };
-    const id = await boss.send(QUEUE_NAMES.AI_SUGGESTIONS, { fixture: 'partition' }, options);
-    expect(id).toBeTruthy();
-    expect(await boss.send(QUEUE_NAMES.AI_SUGGESTIONS, {}, options)).toBeNull();
-    await boss.cancel(QUEUE_NAMES.AI_SUGGESTIONS, id!);
+    for (const queueName of [exportQueue, 'exclusive-partition-probe']) {
+      const id = await boss.send(queueName, { fixture: 'dedupe' }, options);
+      expect(id).toBeTruthy();
+      expect(await boss.send(queueName, { fixture: 'duplicate' }, options)).toBeNull();
+      await boss.cancel(queueName, id!);
+    }
   });
 
-  it('reports a retry separately from a real terminal DLQ arrival and preserves payload/output', async () => {
+  it('reports a retry separately from a terminal DLQ arrival and preserves source output', async () => {
     await ensureWorkerQueue(boss, 'retry-probe', { retryLimit: 1, retryDelay: 0 });
     const payload = { projectUnitId: 20, requestedBy: 7 };
     const id = await boss.send('retry-probe', payload);
@@ -244,7 +187,7 @@ describe.skipIf(!connectionString)('dead-letter queues with PostgreSQL and pg-bo
     expect(before[0]).toMatchObject({
       state: 'created',
       data: payload,
-      output: { message: 'terminal attempt' },
+      source_output: { message: 'terminal attempt' },
     });
     expect(before[0].id).not.toBe(id);
     expect((before[0].keep_until.getTime() - before[0].created_on.getTime()) / 1000).toBeCloseTo(
@@ -286,7 +229,7 @@ describe.skipIf(!connectionString)('dead-letter queues with PostgreSQL and pg-bo
         expect.objectContaining({
           data: payload,
           state: 'created',
-          output: expect.objectContaining({
+          source_output: expect.objectContaining({
             message: expect.stringContaining('simulated R2 outage'),
           }),
         }),
