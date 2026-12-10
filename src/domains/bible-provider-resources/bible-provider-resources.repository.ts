@@ -30,6 +30,7 @@ async function find(where: ReturnType<typeof eq>): Promise<Result<BibleProviderR
       .select(resourceColumns)
       .from(bible_provider_resources)
       .where(where)
+      .orderBy(bible_provider_resources.id)
       .limit(1);
     return ok(row ?? null);
   } catch (cause) {

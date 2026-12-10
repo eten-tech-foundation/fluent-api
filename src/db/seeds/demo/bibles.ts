@@ -59,6 +59,7 @@ export async function seedSpecBibles(ctx: DemoCtx) {
             eq(bible_provider_resources.externalId, externalId)
           )
         )
+        .orderBy(bible_provider_resources.id)
         .limit(1);
       if (!row) {
         throw new Error(`provider resource dbl/${externalId} missing after insert`);
