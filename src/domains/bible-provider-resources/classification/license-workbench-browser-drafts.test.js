@@ -110,6 +110,48 @@ it('consumes one navigation intent while the row acknowledgement is outstanding'
   }
 });
 
+it('defers a queued model request estimate while the reviewer is editing', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('document', { getElementById: () => new EventTarget() });
+  vi.stubGlobal('window', { setTimeout, clearTimeout });
+  let editingReview = false;
+  const reviewDetail = Object.assign(new EventTarget(), { contains: () => editingReview });
+  let setup = {
+    state: 'reviewing',
+    analysis: {},
+    model: 'google:fixture',
+    sampleCount: 3,
+    cacheDir: null,
+  };
+  const request = vi.fn(async () => ({ ...setup, paidEstimate: {} }));
+  try {
+    const refresh = createEstimateRefresh({
+      getSetup: () => setup,
+      request,
+      render: (next) => {
+        setup = next;
+      },
+      available: () => true,
+      reviewDetail,
+      sync: vi.fn(),
+    });
+    refresh.schedule();
+    editingReview = true;
+    await vi.advanceTimersByTimeAsync(250);
+    refresh.schedule();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(request).not.toHaveBeenCalled();
+
+    editingReview = false;
+    reviewDetail.dispatchEvent(new Event('focusout'));
+    await vi.advanceTimersByTimeAsync(250);
+    expect(request).toHaveBeenCalledExactlyOnceWith('ai/estimate', 'POST', expect.any(Object));
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
 it.each(['disjoint', 'conflicting', 'retargeted', 'reselected'])(
   'rebases only locally edited AI fields after %s changes in another tab',
   async (mode) => {
