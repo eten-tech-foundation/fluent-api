@@ -362,3 +362,128 @@ it('acknowledges equivalent re-entered database credentials without replacing th
     await f.cleanup();
   }
 });
+
+it.each(['database', 'json'] as const)(
+  'reloads the selected %s source only after confirming pending edits',
+  async (target) => {
+    const f = await makeCommandFixture(false);
+    const session = new LicenseWorkbenchSession(f.options, false, f.dependencies);
+    const request = (source: 'database' | 'json', reload: boolean) => ({
+      operationId: crypto.randomUUID(),
+      configurationRevision: session.visible.configurationRevision,
+      sourceSettings:
+        source === 'database' ? { source, reload } : { source, input: f.input, reload },
+    });
+    const finish = async (operation: { operationId: string }, state = 'succeeded') =>
+      vi.waitFor(() => expect(session.operation(operation.operationId)?.state).toBe(state));
+    try {
+      await finish(session.start('inspect', request('database', false)));
+      const id = licenseKeyDigest(f.artifact.classifications[0].normalizedText);
+      const detail = session.reviewDetail(id);
+      const draft = session.mutateDraft({
+        id,
+        epoch: detail.epoch!,
+        contentRevision: detail.contentRevision,
+        kind: 'patch',
+        mutationId: crypto.randomUUID(),
+        touched: true,
+        reviewComment: 'Unsaved comment',
+      });
+      expect(draft.conflict).toBe(false);
+      const before = session.visible;
+
+      expect(() => session.start('inspect', request(target, true))).toThrow(
+        'Confirm discarding the current unsaved edits'
+      );
+      expect(() =>
+        session.start('inspect', {
+          ...request(target, true),
+          discardReviewedState: true,
+          expectedContentRevision: before.contentRevision - 1,
+        })
+      ).toThrow('Discard confirmation is stale');
+
+      const confirmed = {
+        ...request(target, true),
+        discardReviewedState: true,
+        expectedContentRevision: before.contentRevision,
+      };
+      if (target === 'database') {
+        f.adapter.load.mockRejectedValueOnce(new Error('Fixture read failed'));
+        await finish(session.start('inspect', confirmed), 'failed');
+        expect(session.visible.loadRevision).toBe(before.loadRevision);
+        expect(session.reviewDetail(id).reviewComment).toBe('Unsaved comment');
+        expect(session.visible.analysis?.pendingReviews).toBe(1);
+      }
+      await finish(session.start('inspect', { ...confirmed, operationId: crypto.randomUUID() }));
+      expect(session.visible).toMatchObject({
+        loadRevision: before.loadRevision + 1,
+        loadedSource: { source: target },
+        analysis: { pendingReviews: 0 },
+      });
+      expect(session.reviewDetail(id).reviewComment).toBeNull();
+
+      const otherSource = target === 'database' ? 'json' : 'database';
+      await finish(session.start('inspect', request(otherSource, true)));
+      expect(session.visible.loadedSource?.source).toBe(otherSource);
+      expect(f.adapter.load).toHaveBeenCalledTimes(target === 'database' ? 3 : 2);
+      expect(f.adapter.apply).not.toHaveBeenCalled();
+      expect(f.dependencies.transport).not.toHaveBeenCalled();
+    } finally {
+      await session.close();
+      await f.cleanup();
+    }
+  }
+);
+
+it('protects unsaved changes to the review after a decision has been applied', async () => {
+  const f = await makeCommandFixture(false);
+  const session = new LicenseWorkbenchSession(f.options, false, f.dependencies);
+  const request = (reload: boolean) => ({
+    operationId: crypto.randomUUID(),
+    configurationRevision: session.visible.configurationRevision,
+    sourceSettings: { source: 'json' as const, input: f.input, reload },
+  });
+  try {
+    const loaded = session.start('inspect', request(false));
+    await vi.waitFor(() => expect(session.operation(loaded.operationId)?.state).toBe('succeeded'));
+    expect(session.visible.hasUnsavedReview).toBe(false);
+
+    const row = f.artifact.classifications[0];
+    session.editReview({
+      configurationRevision: session.visible.configurationRevision,
+      contentRevision: session.visible.contentRevision,
+      id: licenseKeyDigest(row.normalizedText),
+      acknowledgeWarning: true,
+      edit: {
+        kind: 'disposition',
+        normalizedText: row.normalizedText,
+        status: 'allowed',
+        reason: 'A fixture override',
+        reviewedBy: 'Reviewer',
+      },
+    });
+    expect(session.visible.analysis?.pendingReviews).toBe(0);
+    expect(session.visible.hasUnsavedReview).toBe(true);
+    expect(() => session.start('inspect', request(true))).toThrow(
+      'Confirm discarding the current unsaved edits'
+    );
+
+    const { configurationRevision, contentRevision } = session.visible;
+    const preview = await session.preview(configurationRevision, contentRevision);
+    const operation = session.save({
+      configurationRevision,
+      operationId: crypto.randomUUID(),
+      contentRevision,
+      previewToken: preview.token,
+      agreeToReplace: false,
+    });
+    await vi.waitFor(() =>
+      expect(session.operation(operation.operationId)?.state).toBe('succeeded')
+    );
+    expect(session.visible.hasUnsavedReview).toBe(false);
+  } finally {
+    await session.close();
+    await f.cleanup();
+  }
+});
