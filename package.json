@@ -73,7 +73,7 @@
     "@scalar/hono-api-reference": "0.9.48",
     "@types/bcryptjs": "^2.4.6",
     "applicationinsights": "3.17.0",
-    "archiver": "7.0.1",
+    "archiver": "8.0.0",
     "bcryptjs": "^3.0.3",
     "better-auth": "1.6.30",
     "dotenv": "16.6.1",
