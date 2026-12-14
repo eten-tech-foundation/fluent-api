@@ -51,6 +51,7 @@ describe('integration-clients service', () => {
         ok({
           clientId: 1,
           slug: 'progressbible',
+          keyPrefix: rawKey.slice(0, 12),
           scopes: [INTEGRATION_SCOPES.COMPLETIONS_READ],
           allowedOrgIds: [3, 7],
         })

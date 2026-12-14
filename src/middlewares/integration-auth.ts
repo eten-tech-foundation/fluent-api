@@ -8,7 +8,8 @@ import { authenticateKey } from '@/domains/integration-clients/integration-clien
 import { logger } from '@/lib/logger';
 import { getHttpStatus } from '@/lib/types';
 
-const BEARER_PATTERN = /^Bearer\s+(\S+)\s*$/;
+// The auth scheme is case-insensitive (RFC 9110 §11.1), so `bearer` and `BEARER` are accepted.
+const BEARER_PATTERN = /^Bearer\s+(\S+)\s*$/i;
 
 /**
  * Authenticates an integration client by its API key (`Authorization: Bearer flk_…`).
@@ -47,7 +48,12 @@ export function requireIntegrationClient(scope?: IntegrationScope) {
 
     c.set('integrationClient', client);
     logger.info(
-      { clientSlug: client.slug, method: c.req.method, path: c.req.path },
+      {
+        clientSlug: client.slug,
+        keyPrefix: client.keyPrefix,
+        method: c.req.method,
+        path: c.req.path,
+      },
       'Integration client request'
     );
     return next();

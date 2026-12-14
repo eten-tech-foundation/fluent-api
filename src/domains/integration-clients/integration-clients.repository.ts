@@ -41,7 +41,6 @@ export async function findKeyByHash(
     const [row] = await db
       .select({
         keyId: integration_client_keys.id,
-        keyPrefix: integration_client_keys.keyPrefix,
         expiresAt: integration_client_keys.expiresAt,
         revokedAt: integration_client_keys.revokedAt,
         lastUsedAt: integration_client_keys.lastUsedAt,
@@ -61,7 +60,6 @@ export async function findKeyByHash(
 
     return ok({
       keyId: row.keyId,
-      keyPrefix: row.keyPrefix,
       expiresAt: row.expiresAt,
       revokedAt: row.revokedAt,
       lastUsedAt: row.lastUsedAt,

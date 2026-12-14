@@ -87,7 +87,17 @@ describe('requireIntegrationClient', () => {
     expect(await res.json()).toEqual({ message: 'Missing required scope: completions:read' });
   });
 
-  it('sets c.var.integrationClient and logs the client and route, never the key', async () => {
+  it.each(['bearer', 'BEARER'])('accepts the %s scheme (case-insensitive)', async (scheme) => {
+    vi.mocked(authenticateKey).mockResolvedValue(ok(buildAuthenticatedClient()));
+    const rawKey = buildRawKey();
+
+    const res = await request(`${scheme} ${rawKey}`);
+
+    expect(res.status).toBe(200);
+    expect(authenticateKey).toHaveBeenCalledWith(rawKey);
+  });
+
+  it('sets c.var.integrationClient and logs the client, key prefix and route, never the key', async () => {
     const client = buildAuthenticatedClient();
     vi.mocked(authenticateKey).mockResolvedValue(ok(client));
     const rawKey = buildRawKey();
@@ -97,7 +107,12 @@ describe('requireIntegrationClient', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual(client);
     expect(logger.info).toHaveBeenCalledWith(
-      { clientSlug: 'progressbible', method: 'GET', path: '/integrations/test/completions' },
+      {
+        clientSlug: 'progressbible',
+        keyPrefix: 'flk_abcdefgh',
+        method: 'GET',
+        path: '/integrations/test/completions',
+      },
       'Integration client request'
     );
     const logged = JSON.stringify(

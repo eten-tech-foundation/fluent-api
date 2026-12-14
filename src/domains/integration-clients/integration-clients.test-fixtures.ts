@@ -34,7 +34,6 @@ export function buildKeyAuthRecord(
   const { client, ...rest } = overrides;
   return {
     keyId: 10,
-    keyPrefix: 'flk_abcdefgh',
     expiresAt: null,
     revokedAt: null,
     lastUsedAt: null,
@@ -50,6 +49,7 @@ export function buildAuthenticatedClient(
   return {
     clientId: 1,
     slug: 'progressbible',
+    keyPrefix: 'flk_abcdefgh',
     scopes: [INTEGRATION_SCOPES.COMPLETIONS_READ],
     allowedOrgIds: [3, 7],
     ...overrides,

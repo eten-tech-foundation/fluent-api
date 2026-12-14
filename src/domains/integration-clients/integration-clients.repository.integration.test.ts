@@ -70,7 +70,6 @@ describe('integration-clients repository (PGlite)', () => {
       expect(result).toEqual(
         ok({
           keyId: 1,
-          keyPrefix: rawKey.slice(0, 12),
           expiresAt: null,
           revokedAt: null,
           lastUsedAt: null,
@@ -181,6 +180,7 @@ describe('integration key lifecycle through the service (PGlite)', () => {
       ok({
         clientId: 1,
         slug: 'progressbible',
+        keyPrefix: issued.data.keyPrefix,
         scopes: [INTEGRATION_SCOPES.COMPLETIONS_READ],
         allowedOrgIds: [1, 2, 3],
       })

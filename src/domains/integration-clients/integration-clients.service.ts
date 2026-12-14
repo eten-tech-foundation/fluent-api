@@ -103,6 +103,7 @@ export async function authenticateKey(
   return ok({
     clientId: key.client.id,
     slug: key.client.slug,
+    keyPrefix,
     scopes: knownScopes(key.client),
     allowedOrgIds: key.allowedOrgIds,
   });

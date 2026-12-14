@@ -42,7 +42,8 @@ and doesn't block the request.
 
 - Only the SHA-256 hash is stored. The full key is shown once, when it is issued.
 - The first 12 characters (`flk_` + 8) are kept as `key_prefix`. Logs identify a key by
-  this prefix and never contain the full key.
+  this prefix and never contain the full key. Every accepted request logs the client slug,
+  key prefix and route, so during a rotation you can see when the old key stops being used.
 
 ## Issue a key
 

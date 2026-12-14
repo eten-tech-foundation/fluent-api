@@ -66,10 +66,13 @@ export interface IntegrationClientRecord {
   disabledAt: Date | null;
 }
 
-/** An unrevoked key joined to its client and the orgs that client may read. */
+/**
+ * A key in any state (revoked, expired, or with a disabled client) joined to its client and the
+ * orgs that client may read. The repository does not filter; the service decides whether it
+ * authenticates.
+ */
 export interface IntegrationKeyAuthRecord {
   keyId: number;
-  keyPrefix: string;
   expiresAt: Date | null;
   revokedAt: Date | null;
   lastUsedAt: Date | null;
@@ -83,6 +86,8 @@ export const authenticatedIntegrationClientSchema = z
   .object({
     clientId: z.number().int(),
     slug: z.string(),
+    /** Public prefix of the key used for this request, for logs. Never the full key. */
+    keyPrefix: z.string(),
     scopes: z.array(integrationScopeSchema),
     allowedOrgIds: z.array(z.number().int()),
   })
