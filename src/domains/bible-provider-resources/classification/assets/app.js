@@ -31,7 +31,7 @@ import {
   setReviewBusy,
   updateReview,
 } from './review.js';
-import { dismissSaveChanges, initSaveChanges, refreshingChanges } from './save-changes.js';
+import { dismissSaveViews, initSaveChanges, refreshingChanges } from './save-changes.js';
 import { createSaveSettings } from './save-settings.js';
 import {
   initSave,
@@ -150,7 +150,7 @@ const stages = createStageNavigation(form, {
   onVisit: observer.refresh,
   syncRoleActions,
   onStage: visitStage,
-  onLeaveSave: dismissSaveChanges,
+  onLeaveSave: dismissSaveViews,
   hasAiDraft: () => Boolean(pending('ai')) || estimateRefresh.blocked,
 });
 const paidControls = createPaidControls(getSetup, syncSettingsActions, start, cancelRerun);

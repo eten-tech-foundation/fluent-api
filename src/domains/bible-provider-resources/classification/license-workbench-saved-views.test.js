@@ -55,6 +55,9 @@ function mockChangesDrawer() {
           this.open = false;
         },
         replaceChildren: vi.fn(),
+        setAttribute: vi.fn(),
+        removeAttribute: vi.fn(),
+        dataset: {},
       });
     }
     return controls.get(id);
@@ -172,6 +175,9 @@ it('keeps the completed report and expanded changes through an estimate and clos
         elements: [],
         querySelector: () => element(`${id}-summary`),
         replaceChildren: vi.fn(),
+        setAttribute: vi.fn(),
+        removeAttribute: vi.fn(),
+        dataset: {},
         close() {
           this.open = false;
         },
