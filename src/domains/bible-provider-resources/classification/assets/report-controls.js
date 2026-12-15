@@ -16,13 +16,23 @@ let generation = 0;
 let attempt;
 let message = '';
 let suggestedPath = '';
+let pathEdited = false;
 let exportedReport;
 
 function suggestPath(directory) {
-  if (!directory || (path.value && path.value !== suggestedPath)) return;
+  if (
+    !directory ||
+    pathEdited ||
+    document.activeElement === path ||
+    (!attempt && document.activeElement === exportButton) ||
+    (path.value && path.value !== suggestedPath)
+  )
+    return false;
   const extension = format.value === 'html' ? 'html' : 'md';
   suggestedPath = `${directory.replace(/\/$/, '')}/license-impact.${extension}`;
+  if (path.value === suggestedPath) return false;
   path.value = suggestedPath;
+  return true;
 }
 
 function unavailable() {
@@ -71,9 +81,8 @@ export function invalidateReportSelection() {
 export function renderReportControls(next, workflowBlocked, viewToken) {
   const nextKey = ['saved', 'previewed'].includes(next.state) ? (next.preview?.token ?? '') : '';
   const nextBlocked = Boolean(workflowBlocked || next.activeOperationId);
-  const previousPath = path.value;
-  suggestPath(next.reportDir);
-  const changed = nextKey !== previewKey || nextBlocked !== blocked || previousPath !== path.value;
+  const pathChanged = suggestPath(next.reportDir);
+  const changed = nextKey !== previewKey || nextBlocked !== blocked || pathChanged;
   previewKey = nextKey;
   blocked = nextBlocked;
   if (changed) invalidateReportSelection();
@@ -102,7 +111,17 @@ export function initReportControls(request, getSetup, recover, token, settingsPe
     invalidateReportSelection();
     renderControls();
   }
-  path.addEventListener('input', changeSelection);
+  path.addEventListener('input', () => {
+    pathEdited = true;
+    changeSelection();
+  });
+  function refreshSuggestionOnDeparture(event) {
+    // Moving from the path to Export must keep the target visible at activation.
+    if (attempt || event.relatedTarget === path || event.relatedTarget === exportButton) return;
+    if (suggestPath(getSetup()?.reportDir)) changeSelection();
+  }
+  path.addEventListener('blur', refreshSuggestionOnDeparture);
+  exportButton.addEventListener('blur', refreshSuggestionOnDeparture);
   format.addEventListener('change', () => {
     suggestPath(getSetup()?.reportDir);
     changeSelection();
