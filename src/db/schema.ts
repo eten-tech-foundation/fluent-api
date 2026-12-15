@@ -1249,6 +1249,20 @@ export const integration_client_orgs = pgTable(
   ]
 );
 
+/**
+ * ProgressBible's authoritative organization list, copied by the periodic sync
+ * (domains/progressbible-orgs). ProgressBible owns the IDs and names. An org that drops out of
+ * the list is marked `removed_at`, not deleted, so IDs stored elsewhere still resolve.
+ * Names are not unique in ProgressBible's data, so only `pb_org_id` identifies an org.
+ */
+export const progressbible_orgs = pgTable('progressbible_orgs', {
+  pbOrgId: integer('pb_org_id').primaryKey(),
+  name: text('name').notNull(),
+  firstSeenAt: timestamp('first_seen_at').notNull().defaultNow(),
+  lastSeenAt: timestamp('last_seen_at').notNull().defaultNow(),
+  removedAt: timestamp('removed_at'),
+});
+
 const { createInsertSchema, createSelectSchema } = createSchemaFactory({
   zodInstance: z,
 });
