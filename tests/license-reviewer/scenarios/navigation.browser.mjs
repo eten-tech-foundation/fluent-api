@@ -12,12 +12,16 @@ async function openReviewRow(reviewer) {
   await page.locator('#review-ready').click();
   const row = page.locator('#review-rows [data-row-id]');
   await expect(row).toHaveCount(1);
-  await row.scrollIntoViewIfNeeded();
-  record({ savedResultsScrollY: await page.evaluate(() => window.scrollY) });
+  // Save the list position near the row, below Search, before opening detail.
+  const savedScrollY = await row.evaluate((link) => {
+    link.scrollIntoView({ block: 'start', behavior: 'instant' });
+    return window.scrollY;
+  });
+  record({ savedResultsScrollY: savedScrollY });
   await row.click();
   await expect(page.locator('textarea[name=reviewComment]')).toBeVisible();
   record('review detail ready');
-  return row;
+  return { row, savedScrollY };
 }
 
 function holdResults(reviewer) {
@@ -40,7 +44,7 @@ for (const delayed of [false, true]) {
     reviewer,
   }) => {
     const { page, record } = reviewer;
-    const row = await openReviewRow(reviewer);
+    const { row, savedScrollY } = await openReviewRow(reviewer);
 
     const gate = delayed ? holdResults(reviewer) : undefined;
     await page.locator('#back-results-top').click();
@@ -51,7 +55,9 @@ for (const delayed of [false, true]) {
     }
 
     await expect(row).toBeFocused();
-    record('restored row focus');
+    const restoredScrollY = await page.evaluate(() => window.scrollY);
+    record({ restoredResultsScrollY: restoredScrollY });
+    expect(restoredScrollY).toBe(savedScrollY);
     const search = page.locator(searchSelector);
     await search.click();
     await page.keyboard.type('Copyright');
@@ -63,15 +69,21 @@ for (const delayed of [false, true]) {
 
 test('Search keeps the active edit across the returned results', async ({ reviewer }) => {
   const { page, record } = reviewer;
-  const row = await openReviewRow(reviewer);
+  const { row, savedScrollY } = await openReviewRow(reviewer);
   const gate = holdResults(reviewer);
   await page.locator('#back-results-top').click();
   await waitForHeldResults(page, row, gate);
-  await page.locator(searchSelector).click();
+  const search = page.locator(searchSelector);
+  await search.click();
   const readSearch = await observeEditor(page, searchSelector);
   await page.keyboard.type('Cop');
   const before = await readSearch();
   record({ searchBeforeResults: before });
+  await expect(search).toBeInViewport({ ratio: 1 });
+  expect(
+    before.scrollY,
+    'Search must be at a different scroll position from the saved list'
+  ).not.toBe(savedScrollY);
 
   gate.release();
   await expect(row).toBeVisible();
