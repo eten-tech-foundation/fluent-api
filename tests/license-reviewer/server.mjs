@@ -1,11 +1,11 @@
-import { rm } from 'node:fs/promises';
+import { copyFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { parseLicenseCommandOptions } from '../../src/domains/bible-provider-resources/classification/license-command-options.ts';
 import { startLicenseWorkbenchServer } from '../../src/domains/bible-provider-resources/classification/license-workbench-server.ts';
 import { licenseFileIo } from '../../src/domains/bible-provider-resources/classification/license-write.ts';
 
-const [directory] = process.argv.slice(2);
+const [directory, profile] = process.argv.slice(2);
 if (!process.send || !directory) throw new Error('Start the fixture through the reviewer suite');
 const { options } = parseLicenseCommandOptions(
   [
@@ -39,6 +39,22 @@ const snapshot = {
     ],
   },
 };
+
+if (profile === 'settings') {
+  snapshot.context.resources.push({
+    ...snapshot.context.resources[0],
+    bibleId: 2,
+    externalId: '2',
+    name: 'Second Test Bible',
+    rawNotice: 'Terms available on request.',
+  });
+  const example = new URL(
+    '../../src/domains/bible-provider-resources/classification/assets/practice-example.json',
+    import.meta.url
+  );
+  for (const file of ['input.json', 'alternate.json'])
+    await copyFile(example, join(directory, file));
+}
 
 function refuse(effect) {
   process.send?.({ effect });

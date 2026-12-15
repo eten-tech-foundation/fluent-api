@@ -59,6 +59,7 @@ const assets = new Map<string, readonly [string, string]>([
   ['/save-settings.js', ['save-settings.js', 'text/javascript; charset=utf-8']],
   ['/save.js', ['save.js', 'text/javascript; charset=utf-8']],
   ['/settings-draft.js', ['settings-draft.js', 'text/javascript; charset=utf-8']],
+  ['/settings-fields.js', ['settings-fields.js', 'text/javascript; charset=utf-8']],
   ['/preview-text.js', ['preview-text.js', 'text/javascript; charset=utf-8']],
 ] as const);
 
@@ -489,14 +490,11 @@ export async function startLicenseWorkbenchServer(
         resolve(candidate);
       });
     });
-  let server: Server;
-  try {
-    server = await listen();
-  } catch (error) {
+  const server = await listen().catch((error: unknown) => {
     if (error instanceof Error && 'code' in error && error.code === 'EADDRINUSE')
       throw new Error(`Local port ${requestedPort} is in use; select another --port`);
     throw error;
-  }
+  });
   return {
     server,
     port: selectedPort,

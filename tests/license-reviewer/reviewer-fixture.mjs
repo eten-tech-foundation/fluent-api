@@ -38,7 +38,8 @@ function allowed(method, target, origin) {
 }
 
 export const test = base.extend({
-  reviewer: async ({ browser }, use, testInfo) => {
+  settingsSources: [false, { option: true }],
+  reviewer: async ({ browser, settingsSources }, use, testInfo) => {
     const directory = await mkdtemp(join(tmpdir(), 'fluent-license-reviewer-'));
     const events = [];
     const unexpected = [];
@@ -47,12 +48,16 @@ export const test = base.extend({
       events.push(event);
       if (events.length > 30) events.shift();
     };
-    const child = fork(new URL('./server.mjs', import.meta.url), [directory], {
-      cwd: root,
-      env: { NODE_ENV: 'test' },
-      execArgv: ['--import', 'tsx'],
-      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-    });
+    const child = fork(
+      new URL('./server.mjs', import.meta.url),
+      [directory, ...(settingsSources ? ['settings'] : [])],
+      {
+        cwd: root,
+        env: { NODE_ENV: 'test' },
+        execArgv: ['--import', 'tsx'],
+        stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      }
+    );
     const exited = once(child, 'exit').catch(() => [1]);
     const ready = Promise.withResolvers();
     child.on('message', ({ url, effect }) => {

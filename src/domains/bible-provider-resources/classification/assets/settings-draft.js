@@ -1,19 +1,5 @@
-const settingFields = [
-  ['source', 'source', 'source', 'load'],
-  ['destination', 'destination', 'destination', 'save'],
-  ['input', 'input', 'input path', 'load'],
-  ['output', 'output', 'output path', 'save'],
-  ['model', 'model', 'model', 'ai'],
-  ['samples', 'sampleCount', 'samples', 'ai'],
-  ['cacheDir', 'cacheDir', 'cache directory', 'ai'],
-  ['reportFormats', 'reportFormats', 'report formats', 'save'],
-  ['reportDir', 'reportDir', 'report directory', 'save'],
-  ['force', 'force', 'replacement option', 'save'],
-  ['noCache', 'noCache', 'cache option', 'ai'],
-  ['preserve', 'preserveExistingNonUnknowns', 'preserve status', 'save'],
-];
-const optionalFields = ['source', 'destination', 'cacheDir', 'reportDir'];
-const paths = ['input', 'output', 'cacheDir', 'reportDir'];
+import { createSettingFields } from './settings-fields.js';
+
 const connectionFields = [
   ['databaseHost', 'host', ''],
   ['databasePort', 'port', 5432],
@@ -21,21 +7,6 @@ const connectionFields = [
   ['databaseUsername', 'username', ''],
   ['databaseTls', 'tls', 'verify-full'],
 ];
-
-const reportFormats = (value) =>
-  [...new Set(value.split(',').map((part) => part.trim()))].sort().reverse().join(',');
-
-function displaySetting(form, applied, name, key) {
-  const field = form.elements[name];
-  if (field.type === 'checkbox') field.checked = applied[key];
-  else field.value = key === 'reportFormats' ? reportFormats(applied[key]) : (applied[key] ?? '');
-}
-
-function settingChanged(applied, draft, key) {
-  const expected = key === 'reportFormats' ? reportFormats(applied[key]) : applied[key];
-  const value = draft[key];
-  return value !== expected && !(paths.includes(key) && value?.trim() === expected);
-}
 
 const fixedPracticeFields = new Set([
   'source',
@@ -53,73 +24,20 @@ const fixedPracticeFields = new Set([
 
 export function syncSettingsFields(form, locked, practice) {
   for (const field of form.elements) {
-    field.disabled = locked || (practice && fixedPracticeFields.has(field.name));
+    const disabled = locked || (practice && fixedPracticeFields.has(field.name));
+    if (field.disabled !== disabled) field.disabled = disabled;
   }
-}
-
-export function rebaseSettings(form, prior, next, editedAi) {
-  if (prior.configurationRevision === next.configurationRevision) return;
-  const draft = readSettings(form, {});
-  for (const [name, key] of settingFields) {
-    if (editedAi?.has(key)) continue;
-    if (prior[key] !== next[key] && !settingChanged(prior, draft, key))
-      displaySetting(form, next, name, key);
-  }
-}
-
-export function populateSettings(form, applied) {
-  const fields = form.elements;
-  for (const [name, key] of settingFields) displaySetting(form, applied, name, key);
-  populateConnection(form, applied[`${form.elements.databaseRole.value}DatabaseConnection`]);
-  fields.discardReviewedState.checked = false;
 }
 
 export function populateConnection(form, connection, keepPassword = false) {
   const fields = form.elements;
-  fields.databaseMode.value = connection.mode;
-  for (const [name, key, fallback] of connectionFields)
-    fields[name].value = connection[key] ?? fallback;
+  if (fields.databaseMode.value !== connection.mode) fields.databaseMode.value = connection.mode;
+  for (const [name, key, fallback] of connectionFields) {
+    const value = connection[key] ?? fallback;
+    if (String(fields[name].value) !== String(value)) fields[name].value = value;
+  }
   if (!keepPassword) fields.databasePassword.value = connection.password ?? '';
   fields.databaseClearPassword.checked = Boolean(connection.clearPassword);
-}
-
-export function readSettings(form, databaseConnection) {
-  const pairs = settingFields.map(([name, key]) => {
-    const field = form.elements[name];
-    const { value } = field;
-    const typed =
-      field.type === 'checkbox'
-        ? field.checked
-        : field.type === 'number'
-          ? Number(value)
-          : optionalFields.includes(key)
-            ? value || null
-            : value;
-    return [key, typed];
-  });
-  return { ...Object.fromEntries(pairs), ...databaseConnection };
-}
-
-export function pendingSettings(applied, draft, stages) {
-  const changed = settingFields
-    .filter(([, key, , stage]) => {
-      if (stages && !stages.includes(stage)) return false;
-      if (key === 'input' && draft.source !== 'json') return false;
-      if (key === 'output' && !['json', 'both'].includes(draft.destination)) return false;
-      return settingChanged(applied, draft, key);
-    })
-    .map(([, , label]) => label);
-  for (const role of ['source', 'destination']) {
-    if (stages && !stages.includes(role === 'source' ? 'load' : 'save')) continue;
-    const entered = draft[`${role}DatabaseConnection`];
-    if (
-      ['database', 'both'].includes(draft[role]) &&
-      entered &&
-      changedConnection(applied[`${role}DatabaseConnection`], entered)
-    )
-      changed.push(`${role} database connection`);
-  }
-  return changed.join(', ');
 }
 
 export function changedConnection(current, entered) {
@@ -139,61 +57,123 @@ export function roleConnectionDrafts(form, draftDatabase, getSetup, onChange) {
   let databaseRole = 'source';
   let submittedLoad;
   let roleDrafts = {};
+  let pendingLabels = '';
   const conflicts = new Set();
-  const appliedConnection = () => getSetup()?.[`${databaseRole}DatabaseConnection`];
-  const readDraft = () => {
-    const connections = {};
-    for (const [role, draft] of Object.entries({
-      ...roleDrafts,
-      [databaseRole]: draftDatabase.read(),
-    })) {
-      if (changedConnection(getSetup()[`${role}DatabaseConnection`], draft))
-        connections[`${role}DatabaseConnection`] = draft;
+  const deferredConnections = new Map();
+  const activeConnection = () => {
+    const active = form.elements.databaseMode.ownerDocument?.activeElement;
+    return Boolean(
+      active && active !== form.elements.databaseRole && active.name?.startsWith('database')
+    );
+  };
+  const connectionKey = (role) => `${role}DatabaseConnection`;
+  const appliedConnection = () => getSetup()?.[connectionKey(databaseRole)];
+  const usesDatabase = (mode) => ['database', 'both'].includes(mode);
+  const connectionDraft = (role) =>
+    role === databaseRole ? draftDatabase.read() : roleDrafts[role];
+  const connectionEdited = (role, setup) => {
+    const draft = connectionDraft(role);
+    return draft && changedConnection(setup[connectionKey(role)], draft);
+  };
+  const fields = createSettingFields(
+    form,
+    getSetup,
+    (role, next) =>
+      (role === databaseRole && (activeConnection() || deferredConnections.has(role))) ||
+      conflicts.has(role) ||
+      connectionEdited(role, next)
+  );
+  const readDraft = () => ({
+    ...fields.read(),
+    ...Object.fromEntries(
+      ['source', 'destination']
+        .filter((role) => connectionEdited(role, getSetup()))
+        .map((role) => [connectionKey(role), connectionDraft(role)])
+    ),
+  });
+  const pending = (...stages) => {
+    const setup = getSetup();
+    if (!setup) return '';
+    const changes = (stages.length ? stages : [undefined]).flatMap(fields.changes);
+    const selected = { ...setup, ...fields.submission().values };
+    const labels = changes.map(({ label }) => label);
+    for (const role of ['source', 'destination']) {
+      if (stages.length && !stages.includes(role === 'source' ? 'load' : 'save')) continue;
+      if (conflicts.has(role)) labels.push(`${role} database connection conflict`);
+      else if (
+        usesDatabase(selected[role]) &&
+        !deferredConnections.has(role) &&
+        connectionEdited(role, setup)
+      )
+        labels.push(`${role} database connection`);
     }
-    return readSettings(form, connections);
+    return labels.join(', ');
+  };
+  const rememberPending = () => (pendingLabels = pending());
+  const checkPending = () => {
+    const before = pendingLabels;
+    if (rememberPending() !== before) onChange();
   };
   form.elements.databaseRole.addEventListener('change', () => {
-    roleDrafts[databaseRole] = draftDatabase.read();
+    const deferred = deferredConnections.delete(databaseRole);
+    if (!deferred) roleDrafts[databaseRole] = draftDatabase.read();
+    else delete roleDrafts[databaseRole];
     databaseRole = form.elements.databaseRole.value;
     populateConnection(form, roleDrafts[databaseRole] ?? appliedConnection());
     draftDatabase.syncFields(appliedConnection());
-    onChange();
+    checkPending();
   });
   return {
+    fields,
     readDraft,
-    pending(...stages) {
-      const setup = getSetup();
-      if (!setup) return '';
-      const draft = readDraft();
-      const affected = [...conflicts].filter(
-        (role) =>
-          ['database', 'both'].includes(draft[role]) &&
-          (!stages.length || stages.includes(role === 'source' ? 'load' : 'save'))
-      );
-      const changes = pendingSettings(setup, draft, stages.length ? stages : undefined);
-      return [changes, ...affected.map((role) => `${role} database connection conflict`)]
-        .filter(Boolean)
-        .join(', ');
+    change(name) {
+      fields.change(name);
+      if (!name.startsWith('database') || name === 'databaseRole') return;
+      const deferred = deferredConnections.get(databaseRole);
+      if (!deferred) return;
+      deferredConnections.delete(databaseRole);
+      if (deferred.peer) conflicts.add(databaseRole);
+      else if (name !== 'databaseClearPassword' && deferred.clear) {
+        form.elements.databaseClearPassword.checked = false;
+      }
     },
+    depart(inFlight) {
+      const setup = getSetup();
+      if (!setup) return;
+      this.rebase(setup, setup);
+      fields.depart((stage) => inFlight[stage]);
+      draftDatabase.syncFields(appliedConnection());
+    },
+    get loadBlocked() {
+      return (
+        fields.changes('load').some(({ conflict }) => conflict) ||
+        fields.composing('load') ||
+        fields.waiting('load') ||
+        (form.elements.source.value === 'database' &&
+          (this.conflicted('source') || this.connectionWaiting('source')))
+      );
+    },
+    pending,
+    rememberPending,
+    checkPending,
     stageSubmission(stage) {
       const applied = getSetup();
-      const draft = readDraft();
-      const fields = settingFields.filter(([name]) => {
-        const label = form.elements[name].closest('label');
-        return label?.dataset.stage === stage && !label.hidden;
-      });
-      const body = Object.fromEntries(settingFields.map(([, key]) => [key, applied[key]]));
-      for (const [, key] of fields) body[key] = draft[key];
-      const role = stage === 'load' ? 'source' : stage === 'save' ? 'destination' : null;
+      const { edits, values } = fields.submission(stage);
+      const body = { ...fields.applied(), ...values };
+      const role = stage === 'load' ? 'source' : 'destination';
       const connection =
-        role && ['database', 'both'].includes(body[role]) && draft[`${role}DatabaseConnection`];
-      if (connection) body[`${role}DatabaseConnection`] = connection;
+        usesDatabase(body[role]) &&
+        !deferredConnections.has(role) &&
+        !conflicts.has(role) &&
+        connectionEdited(role, applied) &&
+        connectionDraft(role);
+      if (connection) body[connectionKey(role)] = connection;
       const confirmation =
         stage === 'load' ? this.discardConfirmation() : { discardReviewedState: false };
       return {
         stage,
         body: { ...body, configurationRevision: applied.configurationRevision, ...confirmation },
-        fields,
+        edits,
         role: connection ? role : null,
       };
     },
@@ -201,8 +181,8 @@ export function roleConnectionDrafts(form, draftDatabase, getSetup, onChange) {
       return Boolean(submittedLoad);
     },
     submitLoad(id) {
-      const { body, fields, role } = this.stageSubmission('load');
-      submittedLoad = { id, fields, role, loadRevision: getSetup().loadRevision };
+      const { body, edits, role } = this.stageSubmission('load');
+      submittedLoad = { id, stage: 'load', edits, role, loadRevision: getSetup().loadRevision };
       const source = body.source;
       const reload = Boolean(getSetup().loadedSource);
       if (source === 'database')
@@ -233,34 +213,52 @@ export function roleConnectionDrafts(form, draftDatabase, getSetup, onChange) {
     get role() {
       return databaseRole;
     },
-    rebase(prior, next, acceptedRole, keepConnection) {
+    connectionWaiting(role) {
+      return Boolean(deferredConnections.get(role)?.peer);
+    },
+    rebase(prior, next, accepted) {
       for (const role of ['source', 'destination']) {
-        const key = `${role}DatabaseConnection`;
-        const active = role === databaseRole;
-        if (role === keepConnection) continue;
-        if (role === acceptedRole) {
+        const key = connectionKey(role);
+        const visible = role === databaseRole;
+        const active = visible && activeConnection();
+        if (role === accepted?.keepConnection) continue;
+        if (role === accepted?.role) {
           delete roleDrafts[role];
-          if (active) {
+          deferredConnections.delete(role);
+          if (visible) {
             const keepPassword =
               role === 'destination' &&
               next[key].passwordRetained &&
               draftDatabase.keepAcceptedPassword();
-            populateConnection(form, next[key], keepPassword);
+            if (active) {
+              deferredConnections.set(role, {
+                peer: false,
+                clear: form.elements.databaseClearPassword.checked,
+              });
+              if (!keepPassword) form.elements.databasePassword.value = '';
+            } else populateConnection(form, next[key], keepPassword);
           }
           continue;
         }
-        if (prior[`${role}Revision`] === next[`${role}Revision`]) continue;
-        const draft = active ? draftDatabase.read() : roleDrafts[role];
-        if (draft && changedConnection(prior[key], draft)) {
-          if (prior[`${role}ConnectionRevision`] !== next[`${role}ConnectionRevision`])
-            conflicts.add(role);
-        } else if (draft) {
-          delete roleDrafts[role];
-          if (active) populateConnection(form, next[key]);
+        const changed =
+          prior[`${role}ConnectionRevision`] !== next[`${role}ConnectionRevision`] ||
+          (!accepted?.edits?.has(role) && usesDatabase(prior[role]) !== usesDatabase(next[role]));
+        const deferred = deferredConnections.get(role);
+        if (!changed && !deferred) continue;
+        if (!deferred && connectionEdited(role, prior)) {
+          if (changed) conflicts.add(role);
+          continue;
         }
+        if (active) {
+          if (changed) deferredConnections.set(role, { ...deferred, peer: true });
+          continue;
+        }
+        deferredConnections.delete(role);
+        delete roleDrafts[role];
+        if (visible) populateConnection(form, next[key]);
       }
     },
-    refresh(prior, next, populate, accepted, editedAi) {
+    refresh(prior, next, populate, accepted) {
       if (submittedLoad) {
         const receipt = next.lastSourceLoad;
         if (receipt?.operationId === submittedLoad.id) {
@@ -283,30 +281,28 @@ export function roleConnectionDrafts(form, draftDatabase, getSetup, onChange) {
         const priorDraft = draftDatabase.read();
         conflicts.clear();
         roleDrafts = {};
-        populateSettings(form, next);
+        deferredConnections.clear();
+        fields.restore(undefined, next);
+        populateConnection(form, next[connectionKey(databaseRole)]);
+        form.elements.discardReviewedState.checked = false;
         if (JSON.stringify(priorDraft) !== JSON.stringify(draftDatabase.read()))
           draftDatabase.invalidate();
       } else if (prior) {
-        rebaseSettings(
-          form,
-          prior,
-          next,
-          new Set([...(editedAi?.keys() ?? []), ...(accepted?.keepFields ?? [])])
-        );
-        this.rebase(prior, next, accepted?.role, accepted?.keepConnection);
-        for (const [name, key] of accepted?.fields ?? []) displaySetting(form, next, name, key);
+        this.rebase(prior, next, accepted);
+        fields.refresh(prior, next, accepted?.edits);
       }
     },
     restoreConnection(role) {
       conflicts.delete(role);
+      deferredConnections.delete(role);
       delete roleDrafts[role];
       draftDatabase.invalidate(role);
       if (databaseRole === role) populateConnection(form, getSetup()[`${role}DatabaseConnection`]);
     },
     restore(stage, applied = getSetup()) {
-      for (const [name, key, , owner] of settingFields)
-        if (stage === owner) displaySetting(form, applied, name, key);
+      fields.restore(stage, applied);
       if (stage === 'save') this.restoreConnection('destination');
+      if (stage === 'load') this.restoreConnection('source');
     },
   };
 }
@@ -323,8 +319,13 @@ export function stageSettingsActions(
   const reload = document.getElementById('reload-source-connection');
   const loadSource = document.getElementById('inspect');
   const discardLabel = document.getElementById('discard-label');
+  const hasLoadConflict = () => drafts.fields.changes('load').some(({ conflict }) => conflict);
   reload.addEventListener('click', () => {
-    drafts.restoreConnection('source');
+    if (reload.hidden || reload.disabled) return;
+    if (hasLoadConflict()) {
+      drafts.restore('load');
+      form.elements.discardReviewedState.checked = false;
+    } else drafts.restoreConnection('source');
     onRestore();
   });
   return (next, stage) => {
@@ -343,6 +344,7 @@ export function stageSettingsActions(
       next.practice ||
       next.state === 'uncertain' ||
       drafts.conflicted(drafts.role) ||
+      drafts.connectionWaiting(drafts.role) ||
       (stage !== 'load' && !destination) ||
       (blocked && !canWait);
     syncDatabaseTest(
@@ -351,19 +353,26 @@ export function stageSettingsActions(
     const role = stage === 'load' ? 'source' : stage === 'save' ? 'destination' : null;
     const conflicted =
       role && ['database', 'both'].includes(form.elements[role].value) && drafts.conflicted(role);
-    reload.hidden = !(stage === 'load' && conflicted);
+    const settingsConflicted = stage === 'load' && hasLoadConflict();
+    reload.hidden = stage !== 'load' || (!conflicted && !settingsConflicted);
+    reload.textContent = settingsConflicted
+      ? 'Use current source settings'
+      : 'Use current source connection';
     const changes = drafts.pending(stage);
-    settingsChangeStatus.textContent = conflicted
-      ? stage === 'load'
-        ? 'The source connection changed in another tab. Review its current settings before re-entering credentials.'
-        : drafts.conflict
-      : stage === 'load' && changes
-        ? `${loadLabel} to use these settings. Your current review stays available until the selected source loads.`
-        : stage === 'ai' && changes
-          ? 'AI settings update the model request estimate automatically.'
-          : changes
-            ? `Updating destination settings: ${changes}.`
-            : '';
+    settingsChangeStatus.textContent =
+      stage === 'load' && settingsConflicted
+        ? 'Source settings changed in another tab. Use the current source settings before loading.'
+        : conflicted
+          ? stage === 'load'
+            ? 'The source connection changed in another tab. Review its current settings before re-entering credentials.'
+            : drafts.conflict
+          : stage === 'load' && changes
+            ? `${loadLabel} to use these settings. Your current review stays available until the selected source loads.`
+            : stage === 'ai' && changes
+              ? 'AI settings update the model request estimate automatically.'
+              : changes
+                ? `Updating destination settings: ${changes}.`
+                : '';
   };
 }
 
@@ -384,4 +393,30 @@ export function equivalentCliCommand(next) {
     ...(next.force ? ['--force'] : []),
     ...(next.preserveExistingNonUnknowns ? ['--preserve-existing-non-unknowns'] : []),
   ].join(' ');
+}
+
+export function bindSettingsEditing(form, drafts, { checkPending, reconcile, sync, submitLoad }) {
+  document.getElementById('inspect').addEventListener('click', submitLoad);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    submitLoad();
+  });
+  for (const event of ['compositionstart', 'compositionend'])
+    form.addEventListener(event, ({ type, target }) => {
+      drafts.fields.composition(target.name, type === 'compositionstart');
+      sync();
+    });
+  form.addEventListener('focusout', ({ target }) => {
+    if (!target.name) return;
+    queueMicrotask(() => {
+      reconcile();
+      sync();
+    });
+  });
+  form.addEventListener('change', ({ target }) => {
+    checkPending();
+    if (target === form.elements.source) sync();
+  });
+  document.addEventListener('focusin', checkPending);
+  document.addEventListener('pointerdown', checkPending, true);
 }

@@ -243,3 +243,13 @@ it('resumes a scheduled preview after password focus blocks its timer', async ()
     vi.useRealTimers();
   }
 });
+
+it('clears the entered password when switching the role connection to the environment', () => {
+  const { action, fields } = connectionTest();
+  fields.databasePassword.value = 'fixture-password';
+  fields.databaseMode.value = 'environment';
+  fields.databaseMode.dispatchEvent(new Event('input'));
+  expect(action.read()).toEqual({ mode: 'environment' });
+  fields.databaseMode.value = 'session';
+  expect(Boolean(action.read().password)).toBe(false);
+});
