@@ -378,3 +378,43 @@ it('only applies a typed destination password after the field loses focus', asyn
     vi.unstubAllGlobals();
   }
 });
+
+it('starts one estimate after its blocker settles despite repeated control updates', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('document', { getElementById: () => new EventTarget() });
+  vi.stubGlobal('window', { setTimeout, clearTimeout });
+  let available = false;
+  let setup = {
+    state: 'reviewing',
+    analysis: {},
+    model: 'google:fixture',
+    sampleCount: 3,
+    cacheDir: null,
+  };
+  const request = vi.fn(async () => ({ ...setup, paidEstimate: {} }));
+  try {
+    const refresh = createEstimateRefresh({
+      getSetup: () => setup,
+      fields: createSettingFields({ elements: {} }, () => setup, vi.fn()),
+      request,
+      render: (next) => {
+        setup = next;
+      },
+      available: () => available,
+      sync: vi.fn(),
+      settle: vi.fn(),
+    });
+    refresh.schedule();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(request).not.toHaveBeenCalled();
+    available = true;
+    for (let update = 0; update < 4; update++) {
+      refresh.schedule();
+      await vi.advanceTimersByTimeAsync(75);
+    }
+    expect(request).toHaveBeenCalledExactlyOnceWith('ai/estimate', 'POST', expect.any(Object));
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

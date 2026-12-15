@@ -5,6 +5,8 @@ import {
   inspectionSummary,
   trackOperationFocus,
   watchSession,
+  workflowFreePreparation,
+  workflowOperationBusy,
   workflowStatus,
 } from './analysis-progress.js';
 import { confirmDatabaseTest, createDraftDatabaseTest } from './database-test.js';
@@ -16,7 +18,7 @@ import {
   createSavePreview,
   initAttestation,
   renderExactPreview,
-  syncPracticeDraftControls as updatePracticeDraftControls,
+  syncPracticeDraftControls,
 } from './preview-ui.js';
 import { initReportControls, invalidateReportSelection } from './report-controls.js';
 import { openWorkbenchSession, requestWorkbenchLauncher } from './review-address.js';
@@ -25,6 +27,7 @@ import {
   hasUnsavedReviewDraft,
   initReview,
   pushStage,
+  reviewObservationFailed,
   setReviewBusy,
   updateReview,
 } from './review.js';
@@ -66,7 +69,8 @@ const observer = watchSession(
   fetchApi,
   token,
   (next) => render(next, false, undefined, true),
-  mayObserve
+  mayObserve,
+  reviewObservationFailed
 );
 const { request } = observer;
 const saveReviewer = document.getElementById('save-reviewer');
@@ -110,18 +114,15 @@ function settingsRequestActive(
   );
 }
 
-function workbenchBusy(next, waitForPreview = false) {
+function workbenchBusy(next, { allowLocalPreview = false, allowFreePreparation = false } = {}) {
   return (
-    (savePreview.busy && !(waitForPreview && savePreview.pending)) ||
+    (savePreview.busy && !(allowLocalPreview && savePreview.pending)) ||
     saveSubmitting() ||
     practiceBusy ||
     Boolean(analysisProgress.starting) ||
     sessionUnconfirmed ||
     saveStatusUnconfirmed() ||
-    Boolean(next.activeOperationId) ||
-    ['inspecting', 'analyzing', 'previewing', 'saving', 'exporting', 'reconfiguring'].includes(
-      next.state
-    )
+    workflowOperationBusy(next, allowFreePreparation)
   );
 }
 
@@ -129,7 +130,7 @@ const syncRoleActions = stageSettingsActions(
   form,
   drafts,
   (next, waitForPreparation) =>
-    workbenchBusy(next, waitForPreparation) ||
+    workbenchBusy(next, { allowLocalPreview: waitForPreparation }) ||
     estimateRefresh.running ||
     draftDatabase.running ||
     next.testingDatabase ||
@@ -186,7 +187,8 @@ function syncSettingsActions(next) {
     form,
     saveSubmitting() ||
       next.state === 'saving' ||
-      (busy && !savePreview.pending && (!observer.observingOperation || drafts.loading)),
+      (workbenchBusy(next, { allowLocalPreview: true, allowFreePreparation: !drafts.loading }) &&
+        (!observer.observingOperation || drafts.loading)),
     next.practice
   );
   const blocked = busy || settingsRequestActive(next);
@@ -246,30 +248,32 @@ function visitStage(stage, intent) {
   if (stage === 'save' && setup?.analysis?.pendingReviews && !saveReviewer.value.trim())
     intent?.restore(saveReviewer);
 }
-const syncPracticeDraftControls = () => updatePracticeDraftControls(setup, previewFlags());
 
 function syncReviewAvailability(next) {
+  estimateRefresh.schedule();
   saveSettings.schedule();
   savePreview.schedule();
   renderExactPreview(next, previewFlags());
   renderSave(next);
-  syncPracticeDraftControls();
+  syncPracticeDraftControls(setup, previewFlags());
   setReviewBusy(
-    workbenchBusy(next) || practiceBusy || settingsRequestActive(next),
-    Boolean(evidenceChanges()) || estimateRefresh.edited
+    workbenchBusy(next, { allowFreePreparation: true }) ||
+      settingsRequestActive(next, estimateRefresh.selecting),
+    Boolean(evidenceChanges()) || estimateRefresh.edited,
+    Boolean(estimateRefresh.preparation) || workflowFreePreparation(next)
   );
 }
 
 initReview(
   request,
   (body) => request('review/draft', 'POST', body),
-  () => {
-    if (!setup) return;
-    estimateRefresh.schedule();
-    syncSessionControls();
-  },
+  () => setup && syncSessionControls(),
   (body) => estimateRefresh.select(body),
-  { refresh: (next) => render(next, false, undefined, true), getSetup },
+  {
+    refresh: (next) => render(next, false, undefined, true),
+    getSetup,
+    estimatePreparation: () => estimateRefresh.preparation,
+  },
   () => stages.navigate('ai')
 );
 async function cancelRerun(body) {
@@ -318,8 +322,6 @@ function render(raw, populate = false, accepted, passive = false) {
   practiceReview.hidden = !next.practice || !next.analysis;
   syncReviewAvailability(next);
   stages.update(next);
-  savePreview.schedule();
-  estimateRefresh.schedule();
   if (!analysisProgress.starting) operationFocus.observe(next.latestOperation);
 }
 const { refresh, pollEvidence } = createEvidencePolling(getSetup, request, render, () => {
@@ -360,10 +362,7 @@ form.addEventListener('input', (event) => {
 bindSettingsEditing(form, drafts, {
   checkPending: checkPendingSettings,
   reconcile: reconcileSettingsDraft,
-  sync: () => {
-    syncSessionControls();
-    estimateRefresh.schedule();
-  },
+  sync: syncSessionControls,
   submitLoad: () => stages.current === 'load' && start('inspect'),
 });
 function reconcileSettingsDraft() {
@@ -439,16 +438,17 @@ stop.addEventListener('click', async () => {
     focusError(status);
   }
 });
-async function recoverActionFailure(message, previewFailure = false) {
+async function recoverActionFailure(message, previewFailure = false, resolved = () => false) {
   try {
     render(await request('setup'));
+    if (resolved()) return;
     status.textContent = `${message} ${setup.state === 'configuring' ? 'Inspect inputs again.' : 'Check the current session before retrying.'}`;
   } catch {
     sessionUnconfirmed = true;
     if (setup) {
       syncSettingsActions(setup);
       renderExactPreview(setup, previewFlags());
-      syncPracticeDraftControls();
+      syncPracticeDraftControls(setup, previewFlags());
       setReviewBusy(true);
       stages.update(setup);
     }

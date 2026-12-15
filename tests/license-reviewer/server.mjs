@@ -77,8 +77,22 @@ const database = async () => ({
   load: async () => structuredClone(snapshot),
   apply: async () => refuse('database write'),
 });
+const heldPreview = Promise.withResolvers();
+process.on('message', (message) => {
+  if (message === 'release preview read') heldPreview.resolve();
+});
+process.once('disconnect', () => heldPreview.resolve());
+let previewReadHeld = false;
 const readOnlyFiles = {
   ...licenseFileIo,
+  async read(path) {
+    if (!previewReadHeld && path === join(directory, 'output.json-held-preview')) {
+      previewReadHeld = true;
+      process.send?.({ previewReadHeld });
+      await heldPreview.promise;
+    }
+    return licenseFileIo.read(path);
+  },
   write: async () => refuse('file write'),
   link: async () => refuse('file link'),
   mkdir: async () => refuse('directory creation'),
