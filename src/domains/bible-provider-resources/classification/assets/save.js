@@ -1,3 +1,5 @@
+import { captureInteraction } from './interaction-intent.js';
+
 const panel = document.getElementById('normal-save');
 const button = document.getElementById('normal-save-button');
 const agreement = document.getElementById('save-replacement-agreement');
@@ -394,6 +396,7 @@ async function startSave() {
   const setup = getSetup();
   if (button.disabled || !setup?.preview || submitting || hasDraft() || isBlocked() || unresolved)
     return;
+  const intent = captureInteraction();
   const body = pending ?? {
     operationId: crypto.randomUUID(),
     configurationRevision: setup.configurationRevision,
@@ -410,7 +413,7 @@ async function startSave() {
   try {
     await submitSave('save', body);
   } catch (error) {
-    await recover(error instanceof Error ? error.message : String(error));
+    await recover(error instanceof Error ? error.message : String(error), { intent });
   } finally {
     submitting = false;
     renderSave(getSetup());
@@ -430,6 +433,7 @@ async function practiceSave() {
     unresolved
   )
     return;
+  const intent = captureInteraction();
   const body = practiceSavePending ?? {
     operationId: crypto.randomUUID(),
     configurationRevision: getSetup().configurationRevision,
@@ -443,7 +447,7 @@ async function practiceSave() {
   try {
     await submitSave('practice/save', body);
   } catch (error) {
-    await recover(error instanceof Error ? error.message : String(error));
+    await recover(error instanceof Error ? error.message : String(error), { intent });
   } finally {
     practiceSaving = false;
     setPracticeBusy(false);

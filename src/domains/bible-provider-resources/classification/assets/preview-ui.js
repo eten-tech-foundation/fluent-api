@@ -1,3 +1,4 @@
+import { captureInteraction } from './interaction-intent.js';
 import {
   jsonDecisionCounts,
   licenseWorkbenchPreviewLines,
@@ -331,6 +332,7 @@ export function createSavePreview({
       hasUnsavedReviewDraft()
     )
       return;
+    const intent = isPreview ? undefined : captureInteraction();
     const edit = previewEdit;
     const before = getSetup();
     busy = true;
@@ -371,7 +373,7 @@ export function createSavePreview({
             }
           : undefined;
       const superseded = () => edit === previewEdit && replacesStaleAttempt(getSetup(), attempt);
-      await recover(error.message, isPreview, superseded);
+      await recover(error.message, { intent, previewFailure: isPreview, resolved: superseded });
       if (isPreview && edit === previewEdit && !superseded()) {
         staleAttempt = attempt;
         previewError = `Preview failed: ${error.message}`;

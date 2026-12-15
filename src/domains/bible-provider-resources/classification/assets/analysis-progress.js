@@ -283,18 +283,19 @@ function sessionRequest(fetchApi, token, write) {
 }
 
 export function createEvidencePolling(getSetup, request, render, unavailable) {
-  async function refresh() {
-    render(await request('setup'));
+  async function refresh(renderSetup = render) {
+    const pollAgain = () => window.setTimeout(pollEvidence, 800, renderSetup);
+    renderSetup(await request('setup'));
     const setup = getSetup();
     if (setup.activeOperationId) {
       const operation = await request(`operations/${encodeURIComponent(setup.activeOperationId)}`);
-      if (operation.state === 'running') window.setTimeout(pollEvidence, 800);
-      else render(await request('setup'));
-    } else if (setup.testingDatabase) window.setTimeout(pollEvidence, 800);
+      if (operation.state === 'running') pollAgain();
+      else renderSetup(await request('setup'));
+    } else if (setup.testingDatabase) pollAgain();
   }
-  async function pollEvidence() {
+  async function pollEvidence(renderSetup) {
     try {
-      await refresh();
+      await refresh(renderSetup);
     } catch {
       unavailable();
     }

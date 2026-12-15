@@ -438,10 +438,10 @@ stop.addEventListener('click', async () => {
     focusError(status);
   }
 });
-async function recoverActionFailure(message, previewFailure = false, resolved = () => false) {
+async function recoverActionFailure(message, { intent, previewFailure, resolved } = {}) {
   try {
-    render(await request('setup'));
-    if (resolved()) return;
+    render(await request('setup'), false, undefined, true);
+    if (resolved?.()) return;
     status.textContent = `${message} ${setup.state === 'configuring' ? 'Inspect inputs again.' : 'Check the current session before retrying.'}`;
   } catch {
     sessionUnconfirmed = true;
@@ -461,12 +461,12 @@ async function recoverActionFailure(message, previewFailure = false, resolved = 
     ).textContent = `Preview failed: ${message} Check the settings, then return to Save to retry.`;
   }
   if (previewFailure) syncSessionControls();
-  else status.focus();
+  else intent?.restore(status);
 }
 initSave({
   request,
   getSetup,
-  refresh,
+  refresh: () => refresh((next) => render(next, false, undefined, true)),
   recover: recoverActionFailure,
   hasDraft: hasUnsavedReviewDraft,
   readiness: savePreview.reason,
