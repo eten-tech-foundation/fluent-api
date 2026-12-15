@@ -11,7 +11,7 @@ import { err, ErrorCode, ok } from '@/lib/types';
 import * as repo from './integration-clients.repository';
 import { authenticateKey, provisionIntegrationKey, revokeKey } from './integration-clients.service';
 import { buildRawKey } from './integration-clients.test-fixtures';
-import { INTEGRATION_SCOPES } from './integration-clients.types';
+import { EXTERNAL_ORG_ID_SOURCES, INTEGRATION_SCOPES } from './integration-clients.types';
 
 const databaseState = vi.hoisted(() => ({ db: undefined as unknown }));
 vi.mock('@/db', () => ({
@@ -78,6 +78,7 @@ describe('integration-clients repository (PGlite)', () => {
             slug: 'progressbible',
             name: 'ProgressBible',
             scopes: ['completions:read'],
+            externalOrgIdSource: null,
             disabledAt: null,
           },
           allowedOrgIds: [1, 3],
@@ -226,5 +227,100 @@ describe('integration key lifecycle through the service (PGlite)', () => {
     await client.exec(`UPDATE integration_clients SET disabled_at = now() WHERE slug = 'rev79'`);
 
     expect(await authenticateKey(issued.data.rawKey)).toEqual(err(ErrorCode.UNAUTHORIZED));
+  });
+});
+
+describe('external org IDs checked against ProgressBible (PGlite)', () => {
+  beforeEach(async () => {
+    await client.exec(`
+      TRUNCATE progressbible_orgs;
+      INSERT INTO progressbible_orgs (pb_org_id, name, removed_at)
+        VALUES (1234, 'Live Org', NULL), (77, 'Dropped Org', '2026-11-30');
+    `);
+  });
+
+  async function storedGrant(slug: string, orgId: number) {
+    const result = await client.query<{ external_org_id: string | null; source: string | null }>(
+      `SELECT o.external_org_id, c.external_org_id_source AS source
+         FROM integration_clients c
+         LEFT JOIN integration_client_orgs o ON o.client_id = c.id AND o.org_id = $2
+        WHERE c.slug = $1`,
+      [slug, orgId]
+    );
+    return result.rows[0];
+  }
+
+  it('flags a client as using ProgressBible IDs and grants an ID that is in the list', async () => {
+    const issued = await provisionIntegrationKey({
+      slug: 'pb-checked',
+      externalOrgIdSource: EXTERNAL_ORG_ID_SOURCES.PROGRESSBIBLE,
+      orgGrants: [{ orgId: 2, externalOrgId: '1234' }],
+    });
+
+    expect(issued.ok).toBe(true);
+    if (!issued.ok) return;
+    expect(issued.data.externalOrgIdSource).toBe('progressbible');
+    expect(issued.data.warnings).toEqual([]);
+    expect(await storedGrant('pb-checked', 2)).toEqual({
+      external_org_id: '1234',
+      source: 'progressbible',
+    });
+  });
+
+  it('rejects an ID not in the list and rolls everything back: no client, grant or key', async () => {
+    const result = await provisionIntegrationKey({
+      slug: 'pb-checked',
+      externalOrgIdSource: EXTERNAL_ORG_ID_SOURCES.PROGRESSBIBLE,
+      orgGrants: [{ orgId: 2, externalOrgId: '555' }],
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.message).toContain('organization list: 555');
+    expect(await storedGrant('pb-checked', 2)).toBeUndefined();
+    const keys = await client.query('SELECT 1 FROM integration_client_keys');
+    expect(keys.rows).toHaveLength(0);
+  });
+
+  it('grants an org ProgressBible has dropped, with a warning', async () => {
+    const issued = await provisionIntegrationKey({
+      slug: 'pb-checked',
+      externalOrgIdSource: EXTERNAL_ORG_ID_SOURCES.PROGRESSBIBLE,
+      orgGrants: [{ orgId: 2, externalOrgId: '77' }],
+    });
+
+    expect(issued.ok && issued.data.warnings).toEqual([
+      "ProgressBible organization 77 (Dropped Org) is no longer in ProgressBible's list (marked removed 2026-11-30); granted anyway.",
+    ]);
+    expect((await storedGrant('pb-checked', 2))?.external_org_id).toBe('77');
+  });
+
+  it('checks an existing client once it is flagged, and leaves the flag when not given', async () => {
+    // The seeded 'progressbible' client has no source yet: any ID scheme is accepted.
+    expect(
+      (
+        await provisionIntegrationKey({
+          slug: 'progressbible',
+          orgGrants: [{ orgId: 2, externalOrgId: 'PB-2' }],
+        })
+      ).ok
+    ).toBe(true);
+
+    const flagged = await provisionIntegrationKey({
+      slug: 'progressbible',
+      externalOrgIdSource: EXTERNAL_ORG_ID_SOURCES.PROGRESSBIBLE,
+      orgGrants: [{ orgId: 2, externalOrgId: 'PB-2' }],
+    });
+    expect(flagged.ok).toBe(false); // 'PB-2' is not a ProgressBible ID
+
+    await provisionIntegrationKey({
+      slug: 'progressbible',
+      externalOrgIdSource: EXTERNAL_ORG_ID_SOURCES.PROGRESSBIBLE,
+    });
+    const later = await provisionIntegrationKey({
+      slug: 'progressbible', // no externalOrgIdSource: stays flagged
+      orgGrants: [{ orgId: 1, externalOrgId: 'nope' }],
+    });
+    expect(later.ok).toBe(false);
+    expect((await storedGrant('progressbible', 1))?.source).toBe('progressbible');
   });
 });

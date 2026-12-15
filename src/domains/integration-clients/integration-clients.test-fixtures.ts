@@ -13,7 +13,7 @@ export function buildRawKey(): string {
   return `flk_${randomBytes(32).toString('base64url')}`;
 }
 
-function buildClientRecord(
+export function buildClientRecord(
   overrides: Partial<IntegrationClientRecord> = {}
 ): IntegrationClientRecord {
   return {
@@ -21,6 +21,7 @@ function buildClientRecord(
     slug: 'progressbible',
     name: 'ProgressBible',
     scopes: [INTEGRATION_SCOPES.COMPLETIONS_READ],
+    externalOrgIdSource: null,
     disabledAt: null,
     ...overrides,
   };

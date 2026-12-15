@@ -51,5 +51,7 @@ redacted. A failure part-way through rolls back the whole sync.
   organizations to Fluent organizations by name.
 - **IDs are integers** (up to 7 digits), while `integration_client_orgs.external_org_id` is
   text, because it is shared by every integration client. Comparing them needs a cast.
-- **Not yet used for checks.** Nothing validates `external_org_id` against this table yet;
-  that is planned as a follow-up.
+- **Used to check external org IDs.** For integration clients flagged
+  `--external-org-ids progressbible`, every external org ID granted must be in this table;
+  removed organizations are accepted with a warning. See
+  [external org IDs](../../integration-clients/README.md#external-org-ids).

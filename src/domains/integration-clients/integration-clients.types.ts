@@ -21,6 +21,30 @@ const INTEGRATION_SCOPE_VALUES = Object.values(INTEGRATION_SCOPES) as [
 export const integrationScopeSchema = z.enum(INTEGRATION_SCOPE_VALUES);
 export type IntegrationScope = z.infer<typeof integrationScopeSchema>;
 
+// ─── External org IDs ─────────────────────────────────────────────────────────
+
+/**
+ * Where a client's external org IDs come from. A client with a source has every
+ * `integration_client_orgs.external_org_id` checked against that source's list when it is
+ * granted; a client without one (null) can use any ID scheme. Stored as plain text, so this
+ * constant is the source of truth.
+ */
+export const EXTERNAL_ORG_ID_SOURCES = {
+  /** ProgressBible organization IDs, checked against `progressbible_orgs`. */
+  PROGRESSBIBLE: 'progressbible',
+} as const;
+
+type ExternalOrgIdSourceValue =
+  (typeof EXTERNAL_ORG_ID_SOURCES)[keyof typeof EXTERNAL_ORG_ID_SOURCES];
+
+export const externalOrgIdSourceSchema = z.enum(
+  Object.values(EXTERNAL_ORG_ID_SOURCES) as [
+    ExternalOrgIdSourceValue,
+    ...ExternalOrgIdSourceValue[],
+  ]
+);
+export type ExternalOrgIdSource = z.infer<typeof externalOrgIdSourceSchema>;
+
 // ─── Keys ─────────────────────────────────────────────────────────────────────
 
 /** Every raw key starts with this, so a leaked key is recognisable in secret scanners. */
@@ -47,6 +71,8 @@ export const provisionIntegrationKeyInputSchema = z.object({
   name: z.string().trim().min(1).max(255).optional(),
   // Undefined leaves an existing client's scopes unchanged; a new client starts with none.
   scopes: z.array(integrationScopeSchema).optional(),
+  // Undefined leaves an existing client's source unchanged; null clears it; a new client has none.
+  externalOrgIdSource: externalOrgIdSourceSchema.nullable().optional(),
   orgGrants: z.array(orgGrantSchema).default([]),
 });
 
@@ -63,6 +89,8 @@ export interface IntegrationClientRecord {
   slug: string;
   name: string;
   scopes: string[];
+  /** Raw column value; the service reads it with `externalOrgIdSourceSchema`. */
+  externalOrgIdSource: string | null;
   disabledAt: Date | null;
 }
 
@@ -111,7 +139,10 @@ export interface IssuedIntegrationKey {
   /** The full key. Returned once, at issue time, and never stored. */
   rawKey: string;
   scopes: IntegrationScope[];
+  externalOrgIdSource: ExternalOrgIdSource | null;
   grantedOrgIds: number[];
+  /** Grants that were saved but deserve a look, e.g. an external org ID marked removed. */
+  warnings: string[];
 }
 
 export interface RevokedIntegrationKey {

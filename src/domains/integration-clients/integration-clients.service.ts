@@ -3,11 +3,13 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { DbTransaction, Result } from '@/lib/types';
 
 import { runInTransaction } from '@/db/transaction';
+import { findProgressBibleOrgs } from '@/domains/progressbible-orgs/progressbible-orgs.service';
 import { logger } from '@/lib/logger';
-import { err, ErrorCode, ok } from '@/lib/types';
+import { err, ErrorCode, ErrorMessages, ok } from '@/lib/types';
 
 import type {
   AuthenticatedIntegrationClient,
+  ExternalOrgIdSource,
   IntegrationClientRecord,
   IntegrationKeyAuthRecord,
   IntegrationScope,
@@ -20,6 +22,8 @@ import type {
 
 import * as repo from './integration-clients.repository';
 import {
+  EXTERNAL_ORG_ID_SOURCES,
+  externalOrgIdSourceSchema,
   INTEGRATION_KEY_PREFIX,
   INTEGRATION_KEY_PREFIX_LENGTH,
   integrationScopeSchema,
@@ -32,6 +36,10 @@ const LAST_USED_THROTTLE_MS = 60_000;
 
 /** `flk_` + base64url of 32 random bytes (43 characters). */
 const INTEGRATION_KEY_PATTERN = /^flk_[\w-]{43}$/;
+
+/** A ProgressBible organization ID as text: a positive integer with no leading zeros. */
+const PROGRESSBIBLE_ORG_ID_PATTERN = /^[1-9]\d{0,9}$/;
+const MAX_PG_INTEGER = 2_147_483_647;
 
 // ─── Key material ─────────────────────────────────────────────────────────────
 
@@ -55,6 +63,29 @@ function knownScopes(client: IntegrationClientRecord): IntegrationScope[] {
     logger.warn({ clientSlug: client.slug, scope }, 'Ignoring unknown integration client scope');
     return [];
   });
+}
+
+/** A VALIDATION_ERROR whose message says what was wrong, for the operator scripts. */
+function validationError(detail: string): Extract<Result<never>, { ok: false }> {
+  return {
+    ok: false,
+    error: {
+      code: ErrorCode.VALIDATION_ERROR,
+      message: `${ErrorMessages[ErrorCode.VALIDATION_ERROR]}: ${detail}`,
+    },
+  };
+}
+
+/** The client's external org ID source; an unrecognised stored value is logged and ignored (FA-R8). */
+function externalOrgIdSourceOf(client: IntegrationClientRecord): ExternalOrgIdSource | null {
+  if (client.externalOrgIdSource === null) return null;
+  const parsed = externalOrgIdSourceSchema.safeParse(client.externalOrgIdSource);
+  if (parsed.success) return parsed.data;
+  logger.warn(
+    { clientSlug: client.slug, externalOrgIdSource: client.externalOrgIdSource },
+    'Ignoring unknown external org ID source; external org IDs are not checked'
+  );
+  return null;
 }
 
 // ─── Authentication ───────────────────────────────────────────────────────────
@@ -117,7 +148,12 @@ export function toWhoamiResponse(client: AuthenticatedIntegrationClient): Whoami
 // ─── Provisioning (used by src/db/scripts) ───────────────────────────────────
 
 async function ensureClient(
-  input: { slug: string; name?: string; scopes?: IntegrationScope[] },
+  input: {
+    slug: string;
+    name?: string;
+    scopes?: IntegrationScope[];
+    externalOrgIdSource?: ExternalOrgIdSource | null;
+  },
   tx: DbTransaction
 ): Promise<Result<IntegrationClientRecord>> {
   const existing = await repo.findClientBySlug(input.slug, tx);
@@ -125,7 +161,12 @@ async function ensureClient(
 
   if (!existing.data) {
     return repo.insertClient(
-      { slug: input.slug, name: input.name ?? input.slug, scopes: input.scopes ?? [] },
+      {
+        slug: input.slug,
+        name: input.name ?? input.slug,
+        scopes: input.scopes ?? [],
+        externalOrgIdSource: input.externalOrgIdSource ?? null,
+      },
       tx
     );
   }
@@ -135,27 +176,94 @@ async function ensureClient(
   const scopesChanged =
     input.scopes !== undefined &&
     [...input.scopes].sort().join(',') !== [...client.scopes].sort().join(',');
-  if (!nameChanged && !scopesChanged) return ok(client);
+  const sourceChanged =
+    input.externalOrgIdSource !== undefined &&
+    input.externalOrgIdSource !== client.externalOrgIdSource;
+  if (!nameChanged && !scopesChanged && !sourceChanged) return ok(client);
 
   return repo.updateClient(
     client.id,
     {
       ...(nameChanged ? { name: input.name } : {}),
       ...(scopesChanged ? { scopes: input.scopes } : {}),
+      ...(sourceChanged ? { externalOrgIdSource: input.externalOrgIdSource } : {}),
     },
     tx
   );
 }
 
-/** Grants the client read access to each org. Unknown org IDs return INVALID_REFERENCE. */
-export async function grantOrgs(
-  clientId: number,
+/**
+ * Checks external org IDs against ProgressBible's organization list. Each must be a
+ * ProgressBible organization ID that is in the list; unknown or malformed IDs are a
+ * VALIDATION_ERROR naming them. An org ProgressBible has since dropped (`removed_at` set) is
+ * accepted, with a warning returned for the caller to show.
+ */
+async function checkProgressBibleOrgIds(
   grants: OrgGrantInput[],
   tx?: DbTransaction
-): Promise<Result<void>> {
+): Promise<Result<string[]>> {
+  const externalIds = grants.flatMap((g) => (g.externalOrgId === null ? [] : [g.externalOrgId]));
+  if (externalIds.length === 0) return ok([]);
+
+  const malformed = externalIds.filter(
+    (id) => !PROGRESSBIBLE_ORG_ID_PATTERN.test(id) || Number(id) > MAX_PG_INTEGER
+  );
+  if (malformed.length > 0) {
+    return validationError(
+      `not ProgressBible organization IDs (expected a positive whole number): ${malformed.join(', ')}`
+    );
+  }
+
+  const found = await findProgressBibleOrgs(externalIds.map(Number), tx);
+  if (!found.ok) return found;
+
+  const byId = new Map(found.data.map((org) => [String(org.pbOrgId), org]));
+  const unknown = externalIds.filter((id) => !byId.has(id));
+  if (unknown.length > 0) {
+    return validationError(
+      `not in ProgressBible's organization list: ${unknown.join(', ')}. ` +
+        'If the list has never been loaded here, run npm run db:sync-progressbible-orgs first.'
+    );
+  }
+
+  return ok(
+    externalIds.flatMap((id) => {
+      const org = byId.get(id)!;
+      if (!org.removedAt) return [];
+      return [
+        `ProgressBible organization ${id} (${org.name}) is no longer in ProgressBible's list ` +
+          `(marked removed ${org.removedAt.toISOString().slice(0, 10)}); granted anyway.`,
+      ];
+    })
+  );
+}
+
+/**
+ * Grants the client read access to each org. A repeated org ID is a VALIDATION_ERROR and an
+ * unknown one INVALID_REFERENCE. When the client has an external org ID source, its external
+ * IDs are checked against it first (see checkProgressBibleOrgIds). Returns any warnings.
+ */
+export async function grantOrgs(
+  client: IntegrationClientRecord,
+  grants: OrgGrantInput[],
+  tx?: DbTransaction
+): Promise<Result<{ warnings: string[] }>> {
   const orgIds = grants.map((g) => g.orgId);
-  if (new Set(orgIds).size !== orgIds.length) return err(ErrorCode.VALIDATION_ERROR);
-  return repo.upsertOrgGrants(clientId, grants, tx);
+  const repeated = orgIds.filter((id, i) => orgIds.indexOf(id) !== i);
+  if (repeated.length > 0) {
+    return validationError(`org IDs listed more than once: ${[...new Set(repeated)].join(', ')}`);
+  }
+
+  let warnings: string[] = [];
+  if (externalOrgIdSourceOf(client) === EXTERNAL_ORG_ID_SOURCES.PROGRESSBIBLE) {
+    const checked = await checkProgressBibleOrgIds(grants, tx);
+    if (!checked.ok) return checked;
+    warnings = checked.data;
+  }
+
+  const granted = await repo.upsertOrgGrants(client.id, grants, tx);
+  if (!granted.ok) return granted;
+  return ok({ warnings });
 }
 
 /** Issues a new key for the client. The raw key is in the result and nowhere else. */
@@ -179,13 +287,13 @@ export async function provisionIntegrationKey(
 ): Promise<Result<IssuedIntegrationKey>> {
   const parsed = provisionIntegrationKeyInputSchema.safeParse(input);
   if (!parsed.success) return err(ErrorCode.VALIDATION_ERROR);
-  const { slug, name, scopes, orgGrants } = parsed.data;
+  const { slug, name, scopes, externalOrgIdSource, orgGrants } = parsed.data;
 
   return runInTransaction(async (tx) => {
-    const client = await ensureClient({ slug, name, scopes }, tx);
+    const client = await ensureClient({ slug, name, scopes, externalOrgIdSource }, tx);
     if (!client.ok) return client;
 
-    const granted = await grantOrgs(client.data.id, orgGrants, tx);
+    const granted = await grantOrgs(client.data, orgGrants, tx);
     if (!granted.ok) return granted;
 
     const issued = await issueKey(client.data.id, tx);
@@ -198,7 +306,9 @@ export async function provisionIntegrationKey(
       keyPrefix: issued.data.keyPrefix,
       rawKey: issued.data.rawKey,
       scopes: knownScopes(client.data),
+      externalOrgIdSource: externalOrgIdSourceOf(client.data),
       grantedOrgIds: orgGrants.map((g) => g.orgId),
+      warnings: granted.data.warnings,
     });
   });
 }

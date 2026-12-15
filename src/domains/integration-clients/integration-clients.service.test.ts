@@ -1,13 +1,23 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { findProgressBibleOrgs } from '@/domains/progressbible-orgs/progressbible-orgs.service';
+import { buildStoredOrg } from '@/domains/progressbible-orgs/progressbible-orgs.test-fixtures';
 import { logger } from '@/lib/logger';
 import { err, ErrorCode, ok } from '@/lib/types';
 
 import * as repo from './integration-clients.repository';
 import { authenticateKey, grantOrgs, revokeKey } from './integration-clients.service';
-import { buildKeyAuthRecord, buildRawKey } from './integration-clients.test-fixtures';
-import { INTEGRATION_SCOPES } from './integration-clients.types';
+import {
+  buildClientRecord,
+  buildKeyAuthRecord,
+  buildRawKey,
+} from './integration-clients.test-fixtures';
+import { EXTERNAL_ORG_ID_SOURCES, INTEGRATION_SCOPES } from './integration-clients.types';
+
+vi.mock('@/domains/progressbible-orgs/progressbible-orgs.service', () => ({
+  findProgressBibleOrgs: vi.fn(),
+}));
 
 vi.mock('./integration-clients.repository', () => ({
   findKeyByHash: vi.fn(),
@@ -201,24 +211,134 @@ describe('integration-clients service', () => {
   });
 
   describe('grantOrgs', () => {
-    it('upserts the grants', async () => {
-      vi.mocked(repo.upsertOrgGrants).mockResolvedValue(ok(undefined));
-      const grants = [{ orgId: 3, externalOrgId: 'PB-1' }];
-
-      const result = await grantOrgs(1, grants);
-
-      expect(result).toEqual(ok(undefined));
-      expect(repo.upsertOrgGrants).toHaveBeenCalledWith(1, grants, undefined);
+    const unchecked = buildClientRecord({ id: 1, externalOrgIdSource: null });
+    const pbChecked = buildClientRecord({
+      id: 1,
+      externalOrgIdSource: EXTERNAL_ORG_ID_SOURCES.PROGRESSBIBLE,
     });
 
-    it('rejects the same org listed twice', async () => {
-      const result = await grantOrgs(1, [
+    beforeEach(() => {
+      vi.mocked(repo.upsertOrgGrants).mockResolvedValue(ok(undefined));
+    });
+
+    it('upserts the grants without checking external IDs for a client with no source', async () => {
+      const grants = [{ orgId: 3, externalOrgId: 'PB-1' }];
+
+      const result = await grantOrgs(unchecked, grants);
+
+      expect(result).toEqual(ok({ warnings: [] }));
+      expect(repo.upsertOrgGrants).toHaveBeenCalledWith(1, grants, undefined);
+      expect(findProgressBibleOrgs).not.toHaveBeenCalled();
+    });
+
+    it('rejects the same org listed twice, naming it', async () => {
+      const result = await grantOrgs(unchecked, [
         { orgId: 3, externalOrgId: null },
         { orgId: 3, externalOrgId: 'PB-1' },
       ]);
 
-      expect(result).toEqual(err(ErrorCode.VALIDATION_ERROR));
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.error.code).toBe(ErrorCode.VALIDATION_ERROR);
+        expect(result.error.message).toContain('org IDs listed more than once: 3');
+      }
       expect(repo.upsertOrgGrants).not.toHaveBeenCalled();
+    });
+
+    describe('for a client whose external IDs are ProgressBible IDs', () => {
+      it("accepts IDs in ProgressBible's list", async () => {
+        vi.mocked(findProgressBibleOrgs).mockResolvedValue(ok([buildStoredOrg(1234)]));
+        const grants = [
+          { orgId: 3, externalOrgId: '1234' },
+          { orgId: 4, externalOrgId: null },
+        ];
+
+        const result = await grantOrgs(pbChecked, grants);
+
+        expect(result).toEqual(ok({ warnings: [] }));
+        expect(findProgressBibleOrgs).toHaveBeenCalledWith([1234], undefined);
+        expect(repo.upsertOrgGrants).toHaveBeenCalledWith(1, grants, undefined);
+      });
+
+      it('rejects IDs that are not in the list, naming them, and grants nothing', async () => {
+        vi.mocked(findProgressBibleOrgs).mockResolvedValue(ok([buildStoredOrg(1234)]));
+
+        const result = await grantOrgs(pbChecked, [
+          { orgId: 3, externalOrgId: '1234' },
+          { orgId: 4, externalOrgId: '999999' },
+        ]);
+
+        expect(result.ok).toBe(false);
+        if (!result.ok) {
+          expect(result.error.code).toBe(ErrorCode.VALIDATION_ERROR);
+          expect(result.error.message).toContain(
+            "not in ProgressBible's organization list: 999999"
+          );
+          expect(result.error.message).toContain('npm run db:sync-progressbible-orgs');
+        }
+        expect(repo.upsertOrgGrants).not.toHaveBeenCalled();
+      });
+
+      it.each(['PB-1', '0123', '-5', '1.5', '99999999999'])(
+        'rejects %s as not a ProgressBible ID without a lookup',
+        async (externalOrgId) => {
+          const result = await grantOrgs(pbChecked, [{ orgId: 3, externalOrgId }]);
+
+          expect(result.ok).toBe(false);
+          if (!result.ok) {
+            expect(result.error.message).toContain(`not ProgressBible organization IDs`);
+            expect(result.error.message).toContain(externalOrgId);
+          }
+          expect(findProgressBibleOrgs).not.toHaveBeenCalled();
+          expect(repo.upsertOrgGrants).not.toHaveBeenCalled();
+        }
+      );
+
+      it('grants an org ProgressBible has dropped, with a warning naming it', async () => {
+        vi.mocked(findProgressBibleOrgs).mockResolvedValue(
+          ok([buildStoredOrg(77, { name: 'Old Mission', removedAt: new Date('2026-11-30') })])
+        );
+
+        const result = await grantOrgs(pbChecked, [{ orgId: 3, externalOrgId: '77' }]);
+
+        expect(result).toEqual(
+          ok({
+            warnings: [
+              "ProgressBible organization 77 (Old Mission) is no longer in ProgressBible's list (marked removed 2026-11-30); granted anyway.",
+            ],
+          })
+        );
+        expect(repo.upsertOrgGrants).toHaveBeenCalled();
+      });
+
+      it('does not look anything up when no grant carries an external ID', async () => {
+        const result = await grantOrgs(pbChecked, [{ orgId: 3, externalOrgId: null }]);
+
+        expect(result).toEqual(ok({ warnings: [] }));
+        expect(findProgressBibleOrgs).not.toHaveBeenCalled();
+      });
+
+      it('returns the lookup error and grants nothing', async () => {
+        vi.mocked(findProgressBibleOrgs).mockResolvedValue(err(ErrorCode.INTERNAL_ERROR));
+
+        const result = await grantOrgs(pbChecked, [{ orgId: 3, externalOrgId: '1234' }]);
+
+        expect(result).toEqual(err(ErrorCode.INTERNAL_ERROR));
+        expect(repo.upsertOrgGrants).not.toHaveBeenCalled();
+      });
+    });
+
+    it('ignores an unknown stored source, logging it, and checks nothing', async () => {
+      const client = buildClientRecord({ externalOrgIdSource: 'someday-source' });
+
+      const result = await grantOrgs(client, [{ orgId: 3, externalOrgId: 'X-1' }]);
+
+      expect(result).toEqual(ok({ warnings: [] }));
+      expect(findProgressBibleOrgs).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        { clientSlug: 'progressbible', externalOrgIdSource: 'someday-source' },
+        'Ignoring unknown external org ID source; external org IDs are not checked'
+      );
     });
   });
 

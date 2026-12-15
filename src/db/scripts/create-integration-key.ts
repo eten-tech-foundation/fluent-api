@@ -2,13 +2,16 @@
  * Issues an API key for an integration client (ProgressBible, Rev79, …).
  *
  *   npm run db:create-integration-key -- --client <slug> [--name <name>] [--scopes a,b]
- *     [--orgs 1,2] [--external-org-id <orgId>=<id>]...
+ *     [--external-org-ids progressbible|none] [--orgs 1,2] [--external-org-id <orgId>=<id>]...
  *
  * Creates the client if it doesn't exist. --name and --scopes, when given, replace an
  * existing client's name and scopes; when omitted they are left as they are. --orgs grants
  * the client read access to those organizations. --external-org-id records the client's
- * own ID for one of those orgs and may be repeated. The key is printed once and cannot be
- * shown again: only its SHA-256 hash is stored.
+ * own ID for one of those orgs and may be repeated. --external-org-ids progressbible says the
+ * client's external org IDs are ProgressBible organization IDs: from then on each one is
+ * checked against the synced ProgressBible list (unknown IDs are refused; IDs ProgressBible
+ * has dropped are accepted with a warning). "none" clears it; omitted leaves it as it is.
+ * The key is printed once and cannot be shown again: only its SHA-256 hash is stored.
  */
 import { parseArgs } from 'node:util';
 
@@ -16,13 +19,16 @@ import type { OrgGrantInput } from '@/domains/integration-clients/integration-cl
 
 import { provisionIntegrationKey } from '@/domains/integration-clients/integration-clients.service';
 import {
+  EXTERNAL_ORG_ID_SOURCES,
+  externalOrgIdSourceSchema,
   INTEGRATION_SCOPES,
   integrationScopeSchema,
 } from '@/domains/integration-clients/integration-clients.types';
 
-const USAGE = `Usage: npm run db:create-integration-key -- --client <slug> [--name <name>] [--scopes a,b] [--orgs 1,2] [--external-org-id <orgId>=<id>]...
-Example: npm run db:create-integration-key -- --client progressbible --name ProgressBible --scopes completions:read --orgs 3 --external-org-id 3=PB-1234
-Valid scopes: ${Object.values(INTEGRATION_SCOPES).join(', ')}`;
+const USAGE = `Usage: npm run db:create-integration-key -- --client <slug> [--name <name>] [--scopes a,b] [--external-org-ids progressbible|none] [--orgs 1,2] [--external-org-id <orgId>=<id>]...
+Example: npm run db:create-integration-key -- --client progressbible --name ProgressBible --scopes completions:read --external-org-ids progressbible --orgs 3 --external-org-id 3=1234
+Valid scopes: ${Object.values(INTEGRATION_SCOPES).join(', ')}
+Valid --external-org-ids: ${Object.values(EXTERNAL_ORG_ID_SOURCES).join(', ')}, none`;
 
 function fail(message: string): never {
   console.error(message);
@@ -67,6 +73,7 @@ async function main() {
         client: { type: 'string' },
         name: { type: 'string' },
         scopes: { type: 'string' },
+        'external-org-ids': { type: 'string' },
         orgs: { type: 'string' },
         'external-org-id': { type: 'string', multiple: true },
       },
@@ -87,12 +94,23 @@ async function main() {
           return parsed.data;
         });
 
+  const sourceArg = values['external-org-ids'];
+  let externalOrgIdSource;
+  if (sourceArg === 'none') {
+    externalOrgIdSource = null;
+  } else if (sourceArg !== undefined) {
+    const parsed = externalOrgIdSourceSchema.safeParse(sourceArg);
+    if (!parsed.success) fail(`Unknown --external-org-ids: ${sourceArg}`);
+    externalOrgIdSource = parsed.data;
+  }
+
   const orgGrants = parseOrgGrants(values.orgs, values['external-org-id'] ?? []);
 
   const result = await provisionIntegrationKey({
     slug: values.client,
     name: values.name,
     scopes,
+    externalOrgIdSource,
     orgGrants,
   });
 
@@ -106,7 +124,9 @@ async function main() {
   const issued = result.data;
   console.log(`Client:      ${issued.slug} (id ${issued.clientId})`);
   console.log(`Scopes:      ${issued.scopes.join(', ') || '(none)'}`);
+  console.log(`Ext org IDs: ${issued.externalOrgIdSource ?? 'any (not checked)'}`);
   console.log(`Orgs added:  ${issued.grantedOrgIds.join(', ') || '(none)'}`);
+  for (const warning of issued.warnings) console.warn(`WARNING: ${warning}`);
   console.log(`Key prefix:  ${issued.keyPrefix} (use this to revoke the key)`);
   console.log('');
   console.log(`API key:     ${issued.rawKey}`);
