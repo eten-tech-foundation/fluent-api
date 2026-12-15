@@ -28,7 +28,7 @@ const postRoutes = new Set([
   '/api/ai/estimate',
 ]);
 const itemRoute =
-  /^\/api\/(?:review\/[a-f0-9]{64}|operations\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/;
+  /^\/api\/(?:review\/[a-f0-9]{64}|(?:operations|changes)\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/;
 
 function allowed(method, target, origin) {
   if (target.origin !== origin) return false;

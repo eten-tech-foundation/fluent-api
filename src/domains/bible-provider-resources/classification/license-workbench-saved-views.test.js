@@ -40,6 +40,129 @@ it('dismisses Preview changes on a backdrop click and keeps clicks inside the dr
   }
 });
 
+function mockChangesDrawer() {
+  const listeners = new Map();
+  const controls = new Map();
+  function element(id) {
+    if (!controls.has(id)) {
+      controls.set(id, {
+        addEventListener: (event, listener) => listeners.set(`${id}:${event}`, listener),
+        open: false,
+        showModal() {
+          this.open = true;
+        },
+        close() {
+          this.open = false;
+        },
+        replaceChildren: vi.fn(),
+      });
+    }
+    return controls.get(id);
+  }
+  vi.stubGlobal('document', { getElementById: element });
+  vi.resetModules();
+  return { listeners, element };
+}
+
+it('ignores errors from a closed Changes view and preserves a reopened view during an old download', async () => {
+  const { listeners, element } = mockChangesDrawer();
+  try {
+    const { dismissSaveChanges, initSaveChanges, syncSaveChanges } =
+      await import('./assets/save-changes.js');
+    const request = vi.fn();
+    const invalidate = vi.fn();
+    const refreshSession = vi.fn();
+    const open = () => listeners.get('view-changes:click')();
+    const download = element('changes-download');
+    const status = element('changes-status');
+    const stale = Object.assign(new Error('Old destination'), { status: 409 });
+    initSaveChanges(request, { invalidate }, vi.fn(), refreshSession);
+    syncSaveChanges('preview', false);
+    const closed = Promise.withResolvers();
+    request.mockReturnValueOnce(closed.promise);
+    const opening = open();
+    element('changes-drawer').close(); // Native Escape, before the queued close event.
+    closed.reject(stale);
+    await opening;
+    expect(download.disabled).toBe(true);
+    expect(status.textContent).toBe('Loading destination changes…');
+
+    const response = { previewToken: 'preview', destinations: [], reviewer: 'Reviewer' };
+    request.mockResolvedValueOnce(response);
+    await open();
+    expect(download.disabled).toBe(false);
+    const abandoned = Promise.withResolvers();
+    request.mockReturnValueOnce(abandoned.promise);
+    const downloading = listeners.get('changes-download:click')();
+    dismissSaveChanges();
+    expect(element('changes-drawer').open).toBe(false);
+    expect(download.disabled).toBe(true);
+    expect(status.textContent).toBe('');
+
+    const reopened = Promise.withResolvers();
+    request.mockReturnValueOnce(reopened.promise);
+    const reopening = open();
+    abandoned.reject(stale);
+    await downloading;
+    expect(download.disabled).toBe(true);
+    expect(status.textContent).toBe('Loading destination changes…');
+    reopened.resolve(response);
+    await reopening;
+    expect(download.disabled).toBe(false);
+    expect(status.textContent).toBe('Pending decisions reviewed by Reviewer.');
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(refreshSession).not.toHaveBeenCalled();
+  } finally {
+    vi.resetModules();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('confirms the saved receipt only for the current Changes view or download', async () => {
+  const { listeners, element } = mockChangesDrawer();
+  try {
+    const { dismissSaveChanges, initSaveChanges, syncSaveChanges } =
+      await import('./assets/save-changes.js');
+    const changes = { previewToken: 'preview', destinations: [] };
+    const setup = {
+      preview: { saved: true, token: 'preview' },
+      saveOutcome: { operationId: 'save', state: 'succeeded', configurationRevision: 1 },
+      configurationRevision: 1,
+    };
+    const request = vi.fn(async (path) => (path === 'setup' ? setup : changes));
+    initSaveChanges(request, { invalidate: vi.fn() }, vi.fn(), vi.fn());
+    const open = listeners.get('view-changes:click');
+    syncSaveChanges('preview', false, 'save');
+
+    const pendingView = Promise.withResolvers();
+    request.mockReturnValueOnce(pendingView.promise);
+    const opening = open();
+    element('changes-drawer').close();
+    pendingView.resolve(changes);
+    await opening;
+    expect(request.mock.calls).toEqual([['changes/preview']]);
+
+    request.mockClear();
+    await open();
+    expect(request.mock.calls).toEqual([['changes/preview'], ['setup']]);
+    expect(element('changes-download').disabled).toBe(false);
+
+    request.mockClear();
+    const pendingDownload = Promise.withResolvers();
+    request.mockReturnValueOnce(pendingDownload.promise);
+    const downloading = listeners.get('changes-download:click')();
+    dismissSaveChanges();
+    await open();
+    pendingDownload.resolve(changes);
+    await downloading;
+    expect(request.mock.calls).toEqual([['changes/preview'], ['changes/preview'], ['setup']]);
+    expect(element('changes-download').disabled).toBe(false);
+  } finally {
+    vi.resetModules();
+    vi.unstubAllGlobals();
+  }
+});
+
 it('keeps the completed report and expanded changes through an estimate and closes them at a real receipt or preview boundary', async () => {
   const controls = new Map();
   const element = (id) => {
