@@ -262,6 +262,7 @@ for (const { stage, mode, path } of modeCases) {
               : { ...connection, database: form.elements.databaseName.value },
           invalidate: () => {},
           syncFields: () => {},
+          resetPasswordAcceptance: () => {},
         },
         () => setup,
         () => {}

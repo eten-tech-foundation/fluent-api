@@ -59,6 +59,11 @@ export function roleConnectionDrafts(form, draftDatabase, getSetup, onChange) {
   let roleDrafts = {};
   let pendingLabels = '';
   const conflicts = new Set();
+  const connectionEdits = { source: 0, destination: 0 };
+  const populateVisible = (connection, keepPassword = false) => {
+    if (!keepPassword) draftDatabase.resetPasswordAcceptance();
+    populateConnection(form, connection, keepPassword);
+  };
   const deferredConnections = new Map();
   const activeConnection = () => {
     const active = form.elements.databaseMode.ownerDocument?.activeElement;
@@ -119,7 +124,7 @@ export function roleConnectionDrafts(form, draftDatabase, getSetup, onChange) {
     if (!deferred) roleDrafts[databaseRole] = draftDatabase.read();
     else delete roleDrafts[databaseRole];
     databaseRole = form.elements.databaseRole.value;
-    populateConnection(form, roleDrafts[databaseRole] ?? appliedConnection());
+    populateVisible(roleDrafts[databaseRole] ?? appliedConnection());
     draftDatabase.syncFields(appliedConnection());
     checkPending();
   });
@@ -129,6 +134,7 @@ export function roleConnectionDrafts(form, draftDatabase, getSetup, onChange) {
     change(name) {
       fields.change(name);
       if (!name.startsWith('database') || name === 'databaseRole') return;
+      connectionEdits[databaseRole]++;
       const deferred = deferredConnections.get(databaseRole);
       if (!deferred) return;
       deferredConnections.delete(databaseRole);
@@ -175,14 +181,16 @@ export function roleConnectionDrafts(form, draftDatabase, getSetup, onChange) {
         body: { ...body, configurationRevision: applied.configurationRevision, ...confirmation },
         edits,
         role: connection ? role : null,
+        connectionEdit: connectionEdits[role],
+        passwordRevision: connection?.password ? draftDatabase.passwordRevision(role) : undefined,
       };
     },
     get loading() {
       return Boolean(submittedLoad);
     },
     submitLoad(id) {
-      const { body, edits, role } = this.stageSubmission('load');
-      submittedLoad = { id, stage: 'load', edits, role, loadRevision: getSetup().loadRevision };
+      const { body, ...submission } = this.stageSubmission('load');
+      submittedLoad = { ...submission, id, loadRevision: getSetup().loadRevision };
       const source = body.source;
       const reload = Boolean(getSetup().loadedSource);
       if (source === 'database')
@@ -221,22 +229,27 @@ export function roleConnectionDrafts(form, draftDatabase, getSetup, onChange) {
         const key = connectionKey(role);
         const visible = role === databaseRole;
         const active = visible && activeConnection();
-        if (role === accepted?.keepConnection) continue;
-        if (role === accepted?.role) {
+        if (role === accepted?.role || role === accepted?.keepConnection) {
+          const keepPassword = next[key].mode === 'session' && next[key].passwordRetained;
+          if (
+            keepPassword &&
+            accepted.passwordRevision !== undefined &&
+            accepted.passwordRevision === draftDatabase.passwordRevision(role)
+          ) {
+            if (visible) draftDatabase.acceptPassword();
+            else if (roleDrafts[role]) roleDrafts[role].password = '';
+          }
+          if (role === accepted.keepConnection || accepted.connectionEdit !== connectionEdits[role])
+            continue;
           delete roleDrafts[role];
           deferredConnections.delete(role);
           if (visible) {
-            const keepPassword =
-              role === 'destination' &&
-              next[key].passwordRetained &&
-              draftDatabase.keepAcceptedPassword();
             if (active) {
               deferredConnections.set(role, {
                 peer: false,
                 clear: form.elements.databaseClearPassword.checked,
               });
-              if (!keepPassword) form.elements.databasePassword.value = '';
-            } else populateConnection(form, next[key], keepPassword);
+            } else populateVisible(next[key], keepPassword);
           }
           continue;
         }
@@ -255,7 +268,8 @@ export function roleConnectionDrafts(form, draftDatabase, getSetup, onChange) {
         }
         deferredConnections.delete(role);
         delete roleDrafts[role];
-        if (visible) populateConnection(form, next[key]);
+        if (visible)
+          populateVisible(next[key], !changed && !deferred?.peer && next[key].passwordRetained);
       }
     },
     refresh(prior, next, populate, accepted) {
@@ -283,7 +297,7 @@ export function roleConnectionDrafts(form, draftDatabase, getSetup, onChange) {
         roleDrafts = {};
         deferredConnections.clear();
         fields.restore(undefined, next);
-        populateConnection(form, next[connectionKey(databaseRole)]);
+        populateVisible(next[connectionKey(databaseRole)]);
         form.elements.discardReviewedState.checked = false;
         if (JSON.stringify(priorDraft) !== JSON.stringify(draftDatabase.read()))
           draftDatabase.invalidate();
@@ -297,7 +311,7 @@ export function roleConnectionDrafts(form, draftDatabase, getSetup, onChange) {
       deferredConnections.delete(role);
       delete roleDrafts[role];
       draftDatabase.invalidate(role);
-      if (databaseRole === role) populateConnection(form, getSetup()[`${role}DatabaseConnection`]);
+      if (databaseRole === role) populateVisible(getSetup()[connectionKey(role)]);
     },
     restore(stage, applied = getSetup()) {
       fields.restore(stage, applied);
