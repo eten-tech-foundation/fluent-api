@@ -6,6 +6,7 @@ import { recordView } from './save-change-diff.js';
 const dialog = document.getElementById('changes-drawer');
 const button = document.getElementById('view-changes');
 const refreshButton = document.getElementById('refresh-changes');
+const availability = document.getElementById('changes-availability');
 const refreshStatus = document.getElementById('refresh-changes-status');
 const heading = document.getElementById('changes-heading');
 const download = document.getElementById('changes-download');
@@ -79,7 +80,7 @@ export function dismissSaveViews() {
 
 const currentView = (started) => dialog.open && started === generation;
 
-export function syncSaveChanges(viewToken, conflicts, operationId, mayRefresh) {
+export function syncSaveChanges(viewToken, conflicts, operationId, mayRefresh, blockedReason) {
   const key = conflicts ? undefined : viewToken;
   if (token !== key || receipt !== operationId) {
     generation++;
@@ -92,6 +93,23 @@ export function syncSaveChanges(viewToken, conflicts, operationId, mayRefresh) {
   heading.textContent = receipt && !comparison ? 'Changes from last save' : 'Preview changes';
   button.disabled = !key || refreshing || Boolean(comparison?.conflicts);
   refreshButton.disabled = !viewToken || !mayRefresh || refreshing;
+  const sharedReason = !viewToken && blockedReason;
+  const fallback =
+    !viewToken && !sharedReason && 'Prepare a current preview to view or refresh changes.';
+  const conflict = conflicts ? 'Resolve destination conflicts before viewing changes.' : '';
+  const cannotRefresh =
+    viewToken && !mayRefresh ? 'Wait for the current operation before refreshing changes.' : '';
+  if (availability) availability.textContent = fallback || conflict || cannotRefresh || '';
+  const description = (ownReason) =>
+    refreshing
+      ? 'refresh-changes-status'
+      : sharedReason
+        ? 'save-readiness'
+        : ownReason
+          ? 'changes-availability'
+          : 'refresh-changes-status';
+  button.setAttribute?.('aria-describedby', description(fallback || conflict));
+  refreshButton.setAttribute?.('aria-describedby', description(fallback || cannotRefresh));
 }
 
 export function initSaveChanges(request, preview, sync, refreshSession) {
@@ -135,6 +153,7 @@ export function initSaveChanges(request, preview, sync, refreshSession) {
     const started = ++generation;
     let recheck = false;
     refreshing = true;
+    refreshStatus.dataset.state = 'busy';
     refreshStatus.textContent = 'Refreshing changes…';
     sync();
     try {
@@ -142,6 +161,7 @@ export function initSaveChanges(request, preview, sync, refreshSession) {
       await confirmReceipt(expected, operationId);
       if (generation !== started || result.previewToken !== expected) return;
       comparison = result;
+      refreshStatus.dataset.state = result.conflicts?.length ? 'error' : 'ready';
       refreshStatus.textContent = result.conflicts?.length
         ? `Destination conflicts: ${result.conflicts.join('; ')}`
         : 'Changes refreshed. View changes to inspect the current comparison.';
@@ -150,6 +170,7 @@ export function initSaveChanges(request, preview, sync, refreshSession) {
         // Retain the historical receipt and identify it explicitly after a failed comparison.
         comparison = undefined;
         recheck = true;
+        refreshStatus.dataset.state = 'error';
         refreshStatus.textContent = `Could not refresh changes. ${error.message} View changes shows the last save.`;
       }
     } finally {
@@ -165,6 +186,7 @@ export function initSaveChanges(request, preview, sync, refreshSession) {
     snapshot = undefined;
     downloadAction.clear();
     download.disabled = true;
+    status.dataset.state = 'busy';
     status.textContent = 'Loading destination changes…';
     records.replaceChildren();
     dialog.showModal();
@@ -173,12 +195,14 @@ export function initSaveChanges(request, preview, sync, refreshSession) {
       if (!currentView(started) || response.previewToken !== token) return;
       snapshot = response;
       records.replaceChildren(...response.destinations.map(destinationView));
+      status.dataset.state = 'ready';
       status.textContent = response.reviewer
         ? `${receipt ? 'Saved' : 'Pending'} decisions reviewed by ${response.reviewer}.`
         : '';
       download.disabled = false;
     } catch (error) {
       if (currentView(started)) {
+        status.dataset.state = 'error';
         status.textContent = error.message;
         if (error.status === 409) stale(error.message);
       }

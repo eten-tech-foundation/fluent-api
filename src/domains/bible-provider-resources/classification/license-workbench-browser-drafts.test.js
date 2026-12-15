@@ -5,6 +5,7 @@ import { readReview, reviewAddress } from './assets/review-address.js';
 import { reviewShortcuts } from './assets/review-edit-feedback.js';
 import { initReviewNavigation } from './assets/review-navigation.js';
 import { createSaveSettings } from './assets/save-settings.js';
+import { stageSettingsActions } from './assets/settings-draft.js';
 import { createSettingFields } from './assets/settings-fields.js';
 
 function gate() {
@@ -415,6 +416,53 @@ it('starts one estimate after its blocker settles despite repeated control updat
     expect(request).toHaveBeenCalledExactlyOnceWith('ai/estimate', 'POST', expect.any(Object));
   } finally {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('shows a destination setup failure only in its own stage and resumes pending feedback on retry', () => {
+  const nodes = new Map();
+  const getElementById = (id) => {
+    if (!nodes.has(id)) nodes.set(id, Object.assign(new EventTarget(), { dataset: {} }));
+    return nodes.get(id);
+  };
+  vi.stubGlobal('document', { getElementById });
+  const failure = 'Destination settings could not be prepared. Fixture refusal.';
+  const reason = vi.fn().mockReturnValue(failure);
+  const form = {
+    elements: {
+      source: { value: 'json' },
+      discardReviewedState: {},
+      destination: { value: 'json' },
+    },
+  };
+  const drafts = {
+    fields: { changes: () => [] },
+    conflicted: () => false,
+    connectionWaiting: () => false,
+    pending: (stage) => (stage === 'save' ? 'output path' : ''),
+  };
+  try {
+    const sync = stageSettingsActions(
+      form,
+      drafts,
+      () => false,
+      vi.fn(),
+      () => true,
+      reason
+    );
+    const status = getElementById('settings-change-status');
+    sync({}, 'save');
+    expect(status).toMatchObject({ textContent: failure, dataset: { state: 'error' } });
+    sync({}, 'load');
+    expect(status.textContent).toBe('');
+    reason.mockReturnValue('');
+    sync({}, 'save');
+    expect(status).toMatchObject({
+      textContent: 'Updating destination settings: output path.',
+      dataset: { state: 'busy' },
+    });
+  } finally {
     vi.unstubAllGlobals();
   }
 });

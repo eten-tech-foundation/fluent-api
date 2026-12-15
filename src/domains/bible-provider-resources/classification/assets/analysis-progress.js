@@ -98,7 +98,16 @@ export function workflowOperationBusy(next, allowFreePreparation = false) {
   );
 }
 
-export function workflowStatus(next, { busy, dirty, starting }) {
+export const chooseSourceMessage = 'Choose a source, then load it to prepare its evidence.';
+
+export function workflowStatusState(next, busy, source) {
+  if (busy) return 'busy';
+  if (source === '' || next.latestOperation?.state === 'failed' || next.state === 'uncertain')
+    return 'error';
+  return 'ready';
+}
+
+export function workflowStatus(next, { busy, dirty, starting, source }) {
   if (next.state === 'uncertain')
     return 'Save outcome uncertain. Check the actual Save targets before continuing.';
   const operation = next.latestOperation;
@@ -127,15 +136,16 @@ export function workflowStatus(next, { busy, dirty, starting }) {
   if (next.practice && next.state === 'saved')
     return `Incomplete practice JSON saved to ${next.saveOutcome.result.targets[0]?.path}. Discard the scratch directory when finished.`;
   if (busy) return 'The workbench is busy. Checking operation status…';
+  if (source === '') return chooseSourceMessage;
   if (next.analysis)
     return next.practice
       ? `Practice analysis ready: ${next.analysis.rows} rows. Review the evidence below, then save only to scratch.`
       : `Review available for ${next.analysis.rows} rows. Open a row to inspect its evidence.`;
 
   if (dirty) return `Unapplied settings: ${dirty}.`;
-  return next.readyForInspect
+  return (source ?? next.readyForInspect)
     ? 'Settings ready. Load the source.'
-    : 'Choose a source, then load it to prepare its evidence.';
+    : chooseSourceMessage;
 }
 
 export function evidenceActions(next, blocked, dirtySettings, dirtyRow) {
@@ -301,4 +311,65 @@ export function createEvidencePolling(getSetup, request, render, unavailable) {
     }
   }
   return { refresh, pollEvidence };
+}
+
+export function bindStopAction(stop, status, request, captureFocus, getSetup) {
+  let pending;
+  let acknowledged;
+  const owner = (setup) => {
+    if (setup?.state !== 'analyzing') return;
+    return (
+      setup.activeOperationId ??
+      JSON.stringify([
+        setup.launchId,
+        setup.loadRevision,
+        setup.configurationRevision,
+        setup.contentRevision,
+      ])
+    );
+  };
+  const stopping = (setup) =>
+    Boolean(
+      setup.activeOperationId &&
+      setup.latestOperation?.operationId === setup.activeOperationId &&
+      setup.latestOperation.progress?.stopRequested
+    );
+  function sync(setup) {
+    const id = owner(setup);
+    if (pending && (pending.id !== id || stopping(setup))) pending = undefined;
+    if (acknowledged !== id) acknowledged = undefined;
+    if (pending) stop.setAttribute('aria-busy', 'true');
+    else stop.removeAttribute('aria-busy');
+    stop.hidden = setup.state !== 'analyzing';
+    stop.disabled = stop.hidden || stopping(setup) || Boolean(id && acknowledged === id);
+  }
+  stop.addEventListener('click', async () => {
+    const setup = getSetup();
+    const id = owner(setup);
+    if (!id || stop.disabled || pending) return;
+    const attempt = { id };
+    pending = attempt;
+    sync(setup);
+    const focusError = captureFocus();
+    const owns = () => pending === attempt && owner(getSetup()) === id && !stopping(getSetup());
+    try {
+      await request('stop', 'POST');
+      if (!owns()) return;
+      acknowledged = id;
+      status.dataset.state = 'busy';
+      status.textContent = 'Stop requested after the current key.';
+    } catch (error) {
+      if (!owns()) return;
+      status.dataset.state = 'error';
+      status.textContent = error.message;
+      focusError(status);
+    } finally {
+      if (pending === attempt) {
+        pending = undefined;
+        if (getSetup()) sync(getSetup());
+        else stop.removeAttribute('aria-busy');
+      }
+    }
+  });
+  return sync;
 }

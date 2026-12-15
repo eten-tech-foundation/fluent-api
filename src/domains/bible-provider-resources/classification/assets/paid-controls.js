@@ -5,6 +5,7 @@ export function createPaidControls(getSetup, sync, start, cancelRerun) {
   const humanConsent = humanLabel.querySelector('input');
   const notice = document.getElementById('paid-notice');
   const reason = document.getElementById('paid-reason');
+  const retryEstimate = document.getElementById('retry-estimate');
   const cancel = document.getElementById('cancel-selected');
   let paidReceipt;
   cancel.addEventListener('click', async () => {
@@ -22,6 +23,7 @@ export function createPaidControls(getSetup, sync, start, cancelRerun) {
         confirmation: estimate.fingerprint,
       });
     } catch (error) {
+      reason.dataset.state = 'error';
       reason.textContent = error.message;
     }
   });
@@ -102,6 +104,8 @@ export function createPaidControls(getSetup, sync, start, cancelRerun) {
       const keyAction = banner.hidden
         ? ''
         : 'Set GOOGLE_AI_API_KEY in the server environment and restart the reviewer to enable paid classification.';
+      reason.dataset.state =
+        !banner.hidden || !retryEstimate.hidden ? 'error' : refreshing ? 'busy' : '';
       reason.textContent = [message, keyAction].filter(Boolean).join(' ');
       paid.disabled = Boolean(message) || !next.hasPaidCredential;
     },

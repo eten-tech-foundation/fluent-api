@@ -60,6 +60,7 @@ const assets = new Map<string, readonly [string, string]>([
   ['/save-changes.js', ['save-changes.js', 'text/javascript; charset=utf-8']],
   ['/save-settings.js', ['save-settings.js', 'text/javascript; charset=utf-8']],
   ['/save.js', ['save.js', 'text/javascript; charset=utf-8']],
+  ['/source-ui.js', ['source-ui.js', 'text/javascript; charset=utf-8']],
   ['/settings-draft.js', ['settings-draft.js', 'text/javascript; charset=utf-8']],
   ['/settings-fields.js', ['settings-fields.js', 'text/javascript; charset=utf-8']],
   ['/preview-text.js', ['preview-text.js', 'text/javascript; charset=utf-8']],
@@ -417,9 +418,8 @@ function createLicenseWorkbenchApp(
   app.get('*', async (c) => {
     const asset = assets.get(c.req.path);
     if (!asset) return c.text('Not found', 404);
-    const [name, contentType] = asset;
-    c.header('Content-Type', contentType);
-    return c.body(new Uint8Array(await readFile(join(assetDirectory, name))));
+    c.header('Content-Type', asset[1]);
+    return c.body(new Uint8Array(await readFile(join(assetDirectory, asset[0]))));
   });
   return app;
 }
