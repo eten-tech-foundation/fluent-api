@@ -5,7 +5,7 @@ import { parseLicenseCommandOptions } from '../../src/domains/bible-provider-res
 import { startLicenseWorkbenchServer } from '../../src/domains/bible-provider-resources/classification/license-workbench-server.ts';
 import { licenseFileIo } from '../../src/domains/bible-provider-resources/classification/license-write.ts';
 
-const [directory, profile] = process.argv.slice(2);
+const [directory, ...profiles] = process.argv.slice(2);
 if (!process.send || !directory) throw new Error('Start the fixture through the reviewer suite');
 const { options } = parseLicenseCommandOptions(
   [
@@ -40,7 +40,19 @@ const snapshot = {
   },
 };
 
-if (profile === 'settings') {
+if (profiles.includes('navigation')) {
+  for (let index = 2; index <= 24; index++) {
+    snapshot.context.resources.push({
+      ...snapshot.context.resources[0],
+      bibleId: index,
+      externalId: String(index),
+      name: `Test Bible ${index}`,
+      rawNotice: `Copyright Example Press. Licence terms ${index}.`,
+    });
+  }
+}
+
+if (profiles.includes('settings')) {
   snapshot.context.resources.push({
     ...snapshot.context.resources[0],
     bibleId: 2,

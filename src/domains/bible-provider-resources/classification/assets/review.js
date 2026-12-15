@@ -3,6 +3,7 @@ import { reviewAddress } from './review-address.js';
 import { createDraftSync, createReviewDiscard, reviewShortcuts } from './review-edit-feedback.js';
 import { appendEvidence, node, reviewChip } from './review-evidence.js';
 import {
+  bindClearFilters,
   bindReviewLink,
   initReviewNavigation,
   keepEditorPosition,
@@ -34,6 +35,7 @@ let onDraftChange = () => {};
 let currentSetup;
 let loadedRevision = null;
 let renderedView;
+let pendingRestoration;
 let listRequest = 0;
 let detailRequest = 0;
 let editBusy = false;
@@ -55,19 +57,10 @@ document.addEventListener('keydown', (event) => {
 let updateEditorControls = () => {};
 const navigation = initReviewNavigation(
   form,
-  (focus) => updateReview(currentSetup, focus),
+  (intent) => updateReview(currentSetup, intent),
   () => activeSync?.flush() ?? true
 );
-const filterStatus = node('span');
-filterStatus.setAttribute('role', 'status');
-const clearFilters = node('button', '×');
-clearFilters.id = 'clear-review-filters';
-clearFilters.type = 'button';
-clearFilters.setAttribute('aria-label', 'Clear review filters');
-document.getElementById('review-filtered').append(filterStatus, clearFilters);
-clearFilters.addEventListener('click', async () => {
-  if (await navigation.clearFilters()) form.elements.search.focus();
-});
+bindClearFilters(navigation.clearFilters);
 
 export const { pushStage } = navigation;
 
@@ -92,9 +85,9 @@ function setDraftDirty(value) {
 export const hasUnsavedReviewDraft = () => editDirty;
 
 const revisionOf = (row) => `${row.configurationRevision}:${row.contentRevision}`;
-async function loadRows(view, focusRow) {
+async function loadRows(view, { intent, focusRow }) {
   const sequence = ++listRequest;
-  pagination.loading();
+  pagination.loading(intent);
   try {
     const result = await request(`review?${new URLSearchParams(reviewQuery(view))}`);
     if (sequence !== listRequest) return;
@@ -104,27 +97,31 @@ async function loadRows(view, focusRow) {
     navigation.setPage(view, page);
     renderReviewRows(rows, result.rows, view, navigation.openRow);
     summary.textContent = `${total} of ${allCount} classifications · ${result.remaining} left${filtered(view) ? ' (filtered)' : ''}. ${result.context.disclaimer}`;
-    pagination.render(result);
+    pagination.render(result, intent);
     if (!result.rows.length) {
       const empty = node('tr');
       empty.append(node('td', 'No matching classifications. Change search or filters.'));
       rows.append(empty);
     }
-    if (focusRow && !view.row && section.getClientRects().length) {
-      (
-        rows.querySelector(`[data-row-id="${view.anchor ?? focusRow}"]`) ?? form.elements.search
-      ).focus({ preventScroll: true });
-      window.scrollTo(0, view.scroll ?? 0);
+    if (focusRow && renderedView === view && !results.hidden) {
+      const anchor =
+        rows.querySelector(`[data-row-id="${view.anchor ?? focusRow}"]`) ?? form.elements.search;
+      intent?.restore(anchor, () => {
+        anchor.focus({ preventScroll: true });
+        window.scrollTo(0, view.scroll ?? 0);
+      });
     }
   } catch (error) {
     if (sequence === listRequest) {
       rows.replaceChildren();
-      pagination.clear();
+      pagination.clear(intent);
       summary.textContent =
         error.message === 'Start analysis before reviewing evidence'
           ? 'Review is no longer available. Reload to see the current setup.'
           : error.message;
     }
+  } finally {
+    if (sequence === listRequest) pendingRestoration = undefined;
   }
 }
 function reviewEditor(item, refreshEvidence) {
@@ -349,7 +346,7 @@ function reviewEditor(item, refreshEvidence) {
   update();
   return editor;
 }
-async function openDetail(id, focus = true, retainEditor = false, restorePosition) {
+async function openDetail(id, { intent, position } = {}, retainEditor = false) {
   const sequence = ++detailRequest;
   try {
     const item = await request(detailPath(id));
@@ -385,9 +382,10 @@ async function openDetail(id, focus = true, retainEditor = false, restorePositio
       );
     viewStatus.hidden = true;
     detail.hidden = false;
-    if (focus && section.getClientRects().length) {
-      if (restorePosition) restorePosition(detail.querySelector('.review-editor'));
-      else backLinks[0].focus();
+    if (renderedView.row === id) {
+      const editor = detail.querySelector('.review-editor');
+      if (position) intent?.restore(editor, () => position(editor));
+      else intent?.restore(backLinks[0]);
     }
   } catch (error) {
     if (sequence === detailRequest) {
@@ -397,13 +395,15 @@ async function openDetail(id, focus = true, retainEditor = false, restorePositio
           'Review changed. Local edits will be checked against the session before syncing.';
         return;
       }
-      navigation.forgetRow();
+      navigation.forgetRow(intent);
       viewStatus.hidden = false;
       viewStatus.textContent =
         error.message === 'Review row was not found'
           ? 'This row is no longer available. Showing results.'
           : 'Could not open this row. Check the results or reload the review.';
     }
+  } finally {
+    if (sequence === detailRequest) pendingRestoration = undefined;
   }
 }
 
@@ -437,7 +437,7 @@ export function setReviewBusy(busy, pendingAiSettings = aiSettingsPending) {
   if (changed) syncRerunOutcome(detail, detail.dataset.rowId, currentSetup, aiSettingsPending);
 }
 
-export function updateReview(setup, focus = true) {
+export function updateReview(setup, intent) {
   currentSetup = setup;
   const view = navigation.sync(setup);
   for (const link of backLinks) {
@@ -454,6 +454,7 @@ export function updateReview(setup, focus = true) {
   if (!setup.analysis) {
     listRequest++;
     detailRequest++;
+    pendingRestoration = undefined;
     if (loadedRevision !== null || previous !== view) form.reset();
     loadedRevision = null;
     setDraftDirty(false);
@@ -472,12 +473,14 @@ export function updateReview(setup, focus = true) {
     listRequest++;
     detailRequest++;
     const focusRow = previous?.row;
-    if (
-      ['search', 'status', 'source', 'reviewState', 'pageSize', 'page'].some(
-        (key) => previous?.[key] !== view[key]
-      )
-    )
-      rows.replaceChildren();
+    const passive = !intent;
+    const restoration = (passive && previous === view && pendingRestoration) || {
+      intent,
+      focusRow,
+      position: focusRow && view.row && intent?.current() ? keepEditorPosition(detail) : undefined,
+    };
+    pendingRestoration = restoration;
+    if (previous !== view || !passive) rows.replaceChildren();
     if (previous !== view) {
       for (const key of ['search', 'status', 'source', 'reviewState'])
         form.elements[key].value = view[key];
@@ -485,25 +488,21 @@ export function updateReview(setup, focus = true) {
       activeSync = undefined;
     }
     loadedRevision = revision;
-    if (previous === view && view.row && !detail.hidden && !focus) {
-      void openDetail(view.row, false, true);
+    if (previous === view && view.row && !detail.hidden && passive) {
+      void openDetail(view.row, undefined, true);
       return;
     }
-    const restorePosition = focusRow && view.row ? keepEditorPosition(detail) : undefined;
     detail.replaceChildren();
     detail.hidden = true;
     results.hidden = Boolean(view.row);
     viewStatus.hidden = !view.row;
     viewStatus.textContent = view.row ? 'Loading classification evidence…' : '';
     updateEditorControls = () => {};
-    if (view.row) void openDetail(view.row, focus, false, restorePosition);
-    else {
-      rows.replaceChildren();
-      void loadRows(view, focus && focusRow);
-    }
-    if (focus && !view.row && !focusRow && previous === view) {
+    if (view.row) void openDetail(view.row, restoration);
+    else void loadRows(view, restoration);
+    if (intent && !passive && !view.row && !focusRow && previous === view) {
       heading.tabIndex = -1;
-      heading.focus();
+      intent.restore(heading);
     }
   }
 }

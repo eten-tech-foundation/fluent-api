@@ -1,3 +1,4 @@
+import { captureInteraction, startNavigation } from './interaction-intent.js';
 import { equivalentCliCommand } from './settings-draft.js';
 
 const instructions = {
@@ -10,23 +11,12 @@ const names = { load: 'Load', ai: 'AI classification', review: 'Review', save: '
 
 // Disabling the submitting button may return focus to the body while the request runs.
 export function trackActionFocus() {
-  let version = 0;
-  const moved = () => {
-    version++;
-  };
-  for (const event of ['focusin', 'input', 'pointerdown', 'keydown'])
-    document.addEventListener(event, moved, true);
-  window.addEventListener('popstate', moved);
   return () => {
-    const started = version;
+    const intent = captureInteraction();
     const opener = document.activeElement;
     return (error) => {
-      if (
-        started === version &&
-        error?.getClientRects().length &&
-        (document.activeElement === opener || document.activeElement === document.body)
-      )
-        error.focus();
+      if (document.activeElement === opener || document.activeElement === document.body)
+        intent.restore(error);
     };
   };
 }
@@ -145,7 +135,7 @@ export function createStageNavigation(
     syncRoleActions(next, stage);
   }
 
-  async function navigate(target, traversal = false) {
+  async function navigate(target, intent, traversal = false) {
     if (!Object.hasOwn(names, target)) return;
     if (target === 'ai' && !aiAvailable) {
       if (!traversal) return;
@@ -157,34 +147,36 @@ export function createStageNavigation(
     onVisit();
     const requested = new URL(location.href).searchParams.get('stage');
     if (target === stage && (!requested || requested === target)) {
-      if (!traversal) onStage(stage);
-      return;
+      if (!traversal) onStage(stage, intent);
+      return true;
     }
     const url = new URL(location.href);
     url.searchParams.set('stage', target);
-    if (!traversal && !(await pushStage(url))) return;
+    if (!traversal && !(await pushStage(url, intent))) return;
     stage = target === 'review' && !getSetup().analysis ? 'load' : target;
     display(getSetup());
-    heading.focus();
-    onStage(stage);
+    intent?.restore(heading);
+    onStage(stage, intent);
+    return true;
   }
   for (const link of [...links, nextLink, ...statusLinks])
     link.addEventListener('click', async (event) => {
       event.preventDefault();
       if (!link.hasAttribute('href')) return;
       const target = new URL(link.href).searchParams.get('stage');
-      await navigate(target);
-      if (link.id.endsWith('-test-status') && !link.hidden && stage === target) {
+      const intent = startNavigation();
+      const visited = await navigate(target, intent);
+      if (visited && link.id.endsWith('-test-status') && !link.hidden && stage === target) {
         const field = form.elements.databaseMode;
-        (field.disabled ? document.getElementById('database-test-result') : field).focus();
+        intent.restore(field.disabled ? document.getElementById('database-test-result') : field);
       }
     });
   form.addEventListener('change', () => display(getSetup()));
-  window.addEventListener('review-location', () =>
-    navigate(new URL(location.href).searchParams.get('stage') ?? 'load', true)
+  window.addEventListener('review-location', ({ detail: intent }) =>
+    navigate(new URL(location.href).searchParams.get('stage') ?? 'load', intent, true)
   );
   return {
-    navigate,
+    navigate: (target) => navigate(target, startNavigation()),
     get current() {
       return stage;
     },

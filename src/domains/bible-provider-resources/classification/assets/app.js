@@ -10,6 +10,7 @@ import {
 import { confirmDatabaseTest, createDraftDatabaseTest } from './database-test.js';
 import { createEstimateRefresh, olderSetup } from './estimate-refresh.js';
 import { createStageNavigation, renderSetupContext, trackActionFocus } from './guide.js';
+import { captureInteraction } from './interaction-intent.js';
 import { createPaidControls } from './paid-controls.js';
 import {
   createSavePreview,
@@ -237,12 +238,12 @@ savePreview = createSavePreview({
   recover: recoverActionFailure,
 });
 initSaveChanges(request, savePreview, syncSessionControls, observer.refresh);
-function visitStage(stage) {
+function visitStage(stage, intent) {
   saveSettings.schedule();
   savePreview.schedule(true);
   estimateRefresh.schedule();
   if (stage === 'save' && setup?.analysis?.pendingReviews && !saveReviewer.value.trim())
-    saveReviewer.focus();
+    intent?.restore(saveReviewer);
 }
 const renderExactPreview = (next) => updateExactPreview(next, previewFlags());
 const syncPracticeDraftControls = () => updatePracticeDraftControls(setup, previewFlags());
@@ -286,7 +287,8 @@ function render(raw, populate = false, accepted, passive = false) {
   estimateRefresh.rebase(next);
   drafts.refresh(setup, next, populate, accepted);
   setup = next;
-  if (!passive || !hasUnsavedReviewDraft()) updateReview(next, !passive);
+  if (!passive || !hasUnsavedReviewDraft())
+    updateReview(next, passive ? undefined : captureInteraction());
   draftDatabase.syncFields(appliedConnection());
   form.hidden = false;
   renderSetupContext(form, next, drafts.readDraft());

@@ -44,6 +44,7 @@ const assets = new Map<string, readonly [string, string]>([
   ['/database-test.js', ['database-test.js', 'text/javascript; charset=utf-8']],
   ['/preview-ui.js', ['preview-ui.js', 'text/javascript; charset=utf-8']],
   ['/guide.js', ['guide.js', 'text/javascript; charset=utf-8']],
+  ['/interaction-intent.js', ['interaction-intent.js', 'text/javascript; charset=utf-8']],
   ['/help.js', ['help.js', 'text/javascript; charset=utf-8']],
   ['/report-controls.js', ['report-controls.js', 'text/javascript; charset=utf-8']],
   ['/review-evidence.js', ['review-evidence.js', 'text/javascript; charset=utf-8']],

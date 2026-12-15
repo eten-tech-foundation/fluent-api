@@ -1,3 +1,4 @@
+import { startNavigation } from './interaction-intent.js';
 import {
   defaultReview as initial,
   maxSearchLength,
@@ -5,6 +6,8 @@ import {
   reviewAddress,
   validReview,
 } from './review-address.js';
+import { node } from './review-evidence.js';
+
 const stateKey = 'licenseReviewNavigationV2';
 function validEntry(entry) {
   const uuid = /^[\da-f-]{36}$/;
@@ -30,6 +33,17 @@ export function reviewQuery(view) {
       .filter((key) => key !== 'row')
       .map((key) => [key, view[key]])
   );
+}
+
+export function bindClearFilters(clear) {
+  const status = node('span');
+  status.setAttribute('role', 'status');
+  const button = node('button', '×');
+  button.id = 'clear-review-filters';
+  button.type = 'button';
+  button.setAttribute('aria-label', 'Clear review filters');
+  button.addEventListener('click', () => void clear());
+  document.getElementById('review-filtered').append(status, button);
 }
 
 export function showFilters(form, view) {
@@ -85,11 +99,11 @@ export function initReviewNavigation(form, onNavigate, flush) {
       stage ? reviewAddress(entry, stage) : location.pathname
     );
   };
-  const notify = () => {
-    window.dispatchEvent(new Event('review-location'));
-    onNavigate();
+  const notify = (intent) => {
+    window.dispatchEvent(new CustomEvent('review-location', { detail: intent }));
+    onNavigate(intent);
   };
-  function push(change, url, render = onNavigate) {
+  function push(change, url, intent = startNavigation(), render = true) {
     if (!entry || traversal) return false;
     if (!render) {
       entry.index++;
@@ -98,39 +112,39 @@ export function initReviewNavigation(form, onNavigate, flush) {
     }
     entry = { ...entry, ...change, index: entry.index + 1 };
     write('pushState', url);
-    render();
+    onNavigate(intent);
     return true;
   }
-  async function depart(proceed, ready = () => !dirty || flush()) {
+  async function depart(proceed, ready = () => !dirty || flush(), originalIntent) {
     if (!entry || departure || traversal) return false;
     const source = entry;
-    const intent = {};
+    const intent = originalIntent ?? startNavigation();
     departure = intent;
     try {
       if (!(await ready()) || departure !== intent || source !== entry || traversal) return false;
       const here = read();
       if (here?.chain !== source.chain || here.index !== source.index) return false;
-      return proceed();
+      return proceed(intent);
     } finally {
       if (departure === intent) departure = undefined;
     }
   }
-  function openRow(row) {
+  function openRow(row, intent) {
     if (!row || row === entry.row) return false;
     if (!entry.row) {
       entry.anchor = row;
       entry.scroll = window.scrollY;
       write('replaceState');
     }
-    return push({ row, listIndex: entry.row ? entry.listIndex : entry.index });
+    return push({ row, listIndex: entry.row ? entry.listIndex : entry.index }, undefined, intent);
   }
-  function back() {
+  function back(intent) {
     if (!entry.row) return false;
     if (entry.listIndex != null && entry.listIndex < entry.index) {
-      traversal = { destination: entry.listIndex };
+      traversal = { destination: entry.listIndex, intent };
       history.go(entry.listIndex - entry.index);
     } else {
-      push({ row: null, listIndex: null });
+      push({ row: null, listIndex: null }, undefined, intent);
     }
     return true;
   }
@@ -138,6 +152,11 @@ export function initReviewNavigation(form, onNavigate, flush) {
     departure = undefined;
     const target = read();
     if (!entry) return;
+    const expected = traversal?.repair ? entry.index : traversal?.destination;
+    const intent =
+      target?.chain === entry.chain && target.index === expected
+        ? traversal.intent
+        : startNavigation();
     if (!target) {
       const raw = history.state?.[stateKey];
       if (
@@ -145,7 +164,7 @@ export function initReviewNavigation(form, onNavigate, flush) {
         Number.isSafeInteger(raw.index) &&
         raw.index !== entry.index
       ) {
-        traversal = { repair: true, destination: entry.index };
+        traversal = { repair: true, destination: entry.index, intent };
         history.go(entry.index - raw.index);
       }
       return;
@@ -165,19 +184,19 @@ export function initReviewNavigation(form, onNavigate, flush) {
       const kept = await flush();
       if (traversal !== repair || read()?.index !== entry.index) return;
       if (kept) {
-        traversal = { destination };
+        traversal = { destination, intent: repair.intent };
         history.go(destination - entry.index);
       } else traversal = undefined;
       return;
     }
     if (dirty && target.index !== entry.index) {
-      traversal = { repair: true, destination: target.index };
+      traversal = { repair: true, destination: target.index, intent };
       history.go(entry.index - target.index);
       return;
     }
     traversal = undefined;
     entry = target;
-    notify();
+    notify(intent);
   });
   const search = form.elements.search;
   search.maxLength = maxSearchLength;
@@ -232,17 +251,19 @@ export function initReviewNavigation(form, onNavigate, flush) {
       }
       return entry;
     },
-    pushStage(url) {
-      return depart(() => push({}, url, false));
+    pushStage(url, intent) {
+      return depart((current) => push({}, url, current, false), undefined, intent);
     },
     clearFilters() {
-      return depart(() => {
+      return depart((intent) => {
         search.setCustomValidity('');
-        return push(
+        const changed = push(
           { ...initial, pageSize: entry.pageSize, listIndex: null, anchor: null, scroll: 0 },
           undefined,
-          () => onNavigate(false)
+          intent
         );
+        if (changed) intent.restore(search);
+        return changed;
       });
     },
     goTo(page, pageSize = entry.pageSize) {
@@ -250,21 +271,21 @@ export function initReviewNavigation(form, onNavigate, flush) {
         push({ page, pageSize, anchor: null, scroll: 0 });
     },
     openRow(row) {
-      return depart(() => openRow(typeof row === 'function' ? row() : row));
+      return depart((intent) => openRow(typeof row === 'function' ? row() : row, intent));
     },
     backToResults() {
       return depart(back);
     },
     finishAction(ready, nextRow) {
-      return depart(() => {
+      return depart((intent) => {
         const row = nextRow();
-        return row === null ? back() : openRow(row);
+        return row === null ? back(intent) : openRow(row, intent);
       }, ready);
     },
-    forgetRow() {
+    forgetRow(intent) {
       entry = { ...entry, row: null, listIndex: null };
       write('replaceState');
-      onNavigate();
+      onNavigate(intent);
     },
     setPage(view, page) {
       if (entry === view && entry.page !== page) {
