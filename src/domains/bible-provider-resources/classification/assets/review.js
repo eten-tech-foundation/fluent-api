@@ -1,5 +1,6 @@
+import { olderSetup } from './estimate-refresh.js';
 import { reviewAddress } from './review-address.js';
-import { createDraftSync, reviewShortcuts } from './review-edit-feedback.js';
+import { createDraftSync, createReviewDiscard, reviewShortcuts } from './review-edit-feedback.js';
 import { appendEvidence, node, reviewChip } from './review-evidence.js';
 import {
   bindReviewLink,
@@ -43,6 +44,7 @@ let activeSync;
 let refreshEditor;
 let shortcut;
 let refreshSetup;
+let getSetup;
 const filtered = (view) =>
   view.search || [view.status, view.source, view.reviewState].some((v) => v !== 'all');
 const detailPath = (id) =>
@@ -89,16 +91,14 @@ function setDraftDirty(value) {
 
 export const hasUnsavedReviewDraft = () => editDirty;
 
-function currentRevision(result) {
-  return `${result.configurationRevision}:${result.contentRevision}` === loadedRevision;
-}
+const revisionOf = (row) => `${row.configurationRevision}:${row.contentRevision}`;
 async function loadRows(view, focusRow) {
   const sequence = ++listRequest;
   pagination.loading();
   try {
     const result = await request(`review?${new URLSearchParams(reviewQuery(view))}`);
     if (sequence !== listRequest) return;
-    if (!currentRevision(result))
+    if (revisionOf(result) !== loadedRevision)
       throw new Error('Review changed. Reload to see the current results.');
     const { page, total, allCount } = result;
     navigation.setPage(view, page);
@@ -160,50 +160,62 @@ function reviewEditor(item, refreshEvidence) {
   let nextNavigation;
   let retry;
   let useSession;
+  let invalidateDiscard = () => {};
   let update;
-  function rebaseFields(values, unchanged) {
-    if (unchanged('status')) decision.value = values.status;
-    if (unchanged('reviewComment') && comment.value !== (values.reviewComment ?? ''))
-      comment.value = values.reviewComment ?? '';
+  const controls = { status: decision, reviewComment: comment };
+  const { launchId, loadRevision } = currentSetup;
+  const currentEditor = () => editor.isConnected && detail.contains(editor);
+  const sameSource = (setup) => setup.launchId === launchId && setup.loadRevision === loadRevision;
+  const matches = (row, setup) => row.id === item.id && revisionOf(row) === revisionOf(setup);
+  function adoptRow(fresh, setup) {
+    refreshEvidence(fresh);
+    loadedRevision = revisionOf(setup);
+    currentSetup = setup;
+    viewStatus.hidden = true;
   }
   const sync = createDraftSync(item, {
     send: submitEdit,
-    rebaseFields,
     values: () => ({ status: decision.value, reviewComment: comment.value || null }),
-    dirty: setDraftDirty,
-    feedback: (text, failed = false, conflict = false) => {
+    write(field, value, force) {
+      const el = controls[field];
+      if (!force && document.activeElement === el) return false;
+      if (el.value !== (value ?? '')) el.value = value ?? '';
+      return true;
+    },
+    dirty: (value) => {
+      if (currentEditor()) setDraftDirty(value);
+    },
+    feedback: (text, failed = false, conflict = false, refreshOnly = false) => {
+      if (!currentEditor()) return;
+      invalidateDiscard();
       feedback.textContent = text;
+      retry.textContent = refreshOnly ? 'Refresh review' : 'Retry sync';
       retry.hidden = !failed;
-      useSession.hidden = !conflict;
+      useSession.hidden = !conflict && !refreshOnly;
       update();
     },
-    async acknowledged(ack, kind, unchanged) {
+    async refresh(ack, kind) {
+      if (!currentEditor()) return;
       const [fresh, setup] = await Promise.all([request(detailPath(item.id)), request('setup')]);
+      if (!currentEditor()) return;
       if (
-        fresh.epoch !== ack.epoch ||
-        fresh.contentRevision !== ack.contentRevision ||
-        setup.contentRevision !== ack.contentRevision
-      ) {
-        throw Object.assign(
-          new Error(
-            JSON.stringify({
-              epoch: fresh.epoch,
-              contentRevision: fresh.contentRevision,
-              values: fresh,
-            })
-          ),
-          { status: 409 }
-        );
-      }
-      refreshEvidence(fresh);
-      Object.assign(item, fresh);
-      loadedRevision = `${item.configurationRevision}:${item.contentRevision}`;
-      currentSetup = setup;
+        !matches(fresh, setup) ||
+        fresh.epoch !== item.epoch ||
+        !sameSource(setup) ||
+        fresh.contentRevision < ack.contentRevision ||
+        olderSetup(getSetup(), setup)
+      )
+        throw new Error('Review changed during refresh.');
+      adoptRow(fresh, setup);
       refreshSetup(setup);
-      rebaseFields(item, unchanged);
-      if (kind === 'mark-next') nextNavigation = ack.navigation;
+      if (
+        fresh.contentRevision !== ack.contentRevision ||
+        fresh.configurationRevision !== item.configurationRevision
+      )
+        nextNavigation = undefined;
+      else if (kind === 'mark-next') nextNavigation = ack.navigation;
       else if (nextNavigation) nextNavigation = fresh.navigation;
-      update();
+      return fresh;
     },
   });
   activeSync = sync;
@@ -232,22 +244,26 @@ function reviewEditor(item, refreshEvidence) {
     )
   );
   retry.hidden = true;
-  useSession = button('Discard my local edit and load the session version', async () => {
-    try {
-      const before = sync.generation;
-      const latest = await request('setup');
-      if (before !== sync.generation) {
-        feedback.textContent = 'You edited this row again. Retry sync or discard the current edit.';
-        return;
-      }
-      setDraftDirty(false);
-      loadedRevision = null;
-      refreshEditor = undefined;
-      refreshSetup(latest);
-    } catch (error) {
-      feedback.textContent = error.message;
-    }
+  const discard = createReviewDiscard({
+    generation: () => sync.generation,
+    current: (setup) => currentEditor() && (!setup || !olderSetup(getSetup(), setup)),
+    readSetup: () => request('setup'),
+    readRow: (setup) =>
+      setup.analysis && sameSource(setup) ? request(detailPath(item.id)) : undefined,
+    replace(fresh, setup) {
+      if (fresh && !matches(fresh, setup)) throw new Error('Review changed during refresh.');
+      if (fresh) {
+        adoptRow(fresh, setup);
+        nextNavigation = undefined;
+        sync.discard(fresh);
+      } else setDraftDirty(false);
+      refreshSetup(setup);
+    },
+    report: (message) => (feedback.textContent = message),
+    waiting: (value) => (retry.disabled = value),
   });
+  invalidateDiscard = discard.invalidate;
+  useSession = button('Discard my local edit and load the session version', discard.load);
   useSession.hidden = true;
   const move = (key) => {
     if (!editBusy) void navigation.openRow(() => item.navigation[key]);
@@ -301,14 +317,8 @@ function reviewEditor(item, refreshEvidence) {
   };
   refreshEditor = (fresh) => {
     refreshEvidence(fresh);
-    Object.assign(item, fresh);
-    decision.value = item.status;
-    const value = item.reviewComment ?? '';
-    if (comment.value !== value) {
-      const { selectionStart, selectionEnd } = comment;
-      comment.value = value;
-      comment.setSelectionRange(selectionStart, selectionEnd);
-    }
+    sync.observe(fresh);
+    viewStatus.hidden = true;
     feedback.textContent = item.pending ? 'Kept in session · awaiting Save' : 'No pending edit';
     update();
   };
@@ -319,8 +329,10 @@ function reviewEditor(item, refreshEvidence) {
   };
   decision.addEventListener('change', () => change('status'));
   comment.addEventListener('input', () => change('reviewComment'));
-  for (const el of [comment, decision])
+  for (const [field, el] of Object.entries(controls))
     el.addEventListener('blur', () => {
+      sync.reconcile(field);
+      update();
       if (editDirty) void sync.flush();
     });
   shortcut = reviewShortcuts({
@@ -342,9 +354,9 @@ async function openDetail(id, focus = true, retainEditor = false, restorePositio
   try {
     const item = await request(detailPath(id));
     if (sequence !== detailRequest) return;
-    if (!currentRevision(item))
+    if (revisionOf(item) !== loadedRevision)
       throw new Error('Review changed. Reload to see the current results.');
-    if (retainEditor && editDirty) return;
+    if (retainEditor && (editDirty || olderSetup(getSetup(), currentSetup))) return;
     if (retainEditor && refreshEditor) {
       refreshEditor(item);
       return;
@@ -395,9 +407,17 @@ async function openDetail(id, focus = true, retainEditor = false, restorePositio
   }
 }
 
-export function initReview(fetchReview, sendEdit, draftChanged, onRerun, refresh, navigateToAi) {
+export function initReview(
+  fetchReview,
+  sendEdit,
+  draftChanged,
+  onRerun,
+  { refresh, getSetup: readSetup },
+  navigateToAi
+) {
   goToAi = navigateToAi;
   refreshSetup = refresh;
+  getSetup = readSetup;
   request = fetchReview;
   submitEdit = sendEdit;
   selectRerun = onRerun;
@@ -447,7 +467,7 @@ export function updateReview(setup, focus = true) {
     viewStatus.hidden = true;
     return;
   }
-  const revision = `${setup.configurationRevision}:${setup.contentRevision}`;
+  const revision = revisionOf(setup);
   if (loadedRevision !== revision || previous !== view) {
     listRequest++;
     detailRequest++;
