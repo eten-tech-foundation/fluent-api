@@ -56,16 +56,23 @@ function destinationView(destination) {
   return section;
 }
 
+export function dismissSaveChanges() {
+  if (dialog.open) dialog.close();
+  snapshot = undefined;
+  status.textContent = '';
+  download.disabled = true;
+  records.replaceChildren();
+}
+
+const currentView = (started) => dialog.open && started === generation;
+
 export function syncSaveChanges(viewToken, conflicts, operationId, mayRefresh) {
   const key = conflicts ? undefined : viewToken;
   if (token !== key || receipt !== operationId) {
     generation++;
     comparison = undefined;
-    snapshot = undefined;
     refreshStatus.textContent = '';
-    download.disabled = true;
-    records.replaceChildren();
-    if (dialog.open) dialog.close();
+    dismissSaveChanges();
   }
   token = key;
   receipt = operationId;
@@ -98,10 +105,10 @@ export function initSaveChanges(request, preview, sync, refreshSession) {
       });
     }
   }
-  async function currentChanges(expected) {
+  async function currentChanges(expected, started) {
     const operationId = receipt;
     const displayed = comparison ?? (await request(`changes/${expected}`));
-    if (operationId) await confirmReceipt(expected, operationId);
+    if (operationId && currentView(started)) await confirmReceipt(expected, operationId);
     return displayed;
   }
   refreshButton.addEventListener('click', async () => {
@@ -139,13 +146,14 @@ export function initSaveChanges(request, preview, sync, refreshSession) {
     if (button.disabled || !token) return;
     const started = ++generation;
     const expected = token;
+    snapshot = undefined;
     download.disabled = true;
     status.textContent = 'Loading destination changes…';
     records.replaceChildren();
     dialog.showModal();
     try {
-      const response = await currentChanges(expected);
-      if (started !== generation || response.previewToken !== token || !dialog.open) return;
+      const response = await currentChanges(expected, started);
+      if (!currentView(started) || response.previewToken !== token) return;
       snapshot = response;
       records.replaceChildren(...response.destinations.map(destinationView));
       status.textContent = response.reviewer
@@ -153,7 +161,7 @@ export function initSaveChanges(request, preview, sync, refreshSession) {
         : '';
       download.disabled = false;
     } catch (error) {
-      if (started === generation) {
+      if (currentView(started)) {
         status.textContent = error.message;
         if (error.status === 409) stale(error.message);
       }
@@ -165,8 +173,8 @@ export function initSaveChanges(request, preview, sync, refreshSession) {
     const expected = token;
     download.disabled = true;
     try {
-      const current = await currentChanges(expected);
-      if (generation !== started || current.previewToken !== token || !dialog.open) return;
+      const current = await currentChanges(expected, started);
+      if (!currentView(started) || current.previewToken !== token) return;
       const url = URL.createObjectURL(
         new Blob([`${JSON.stringify(current, null, 2)}\n`], { type: 'application/json' })
       );
@@ -176,14 +184,14 @@ export function initSaveChanges(request, preview, sync, refreshSession) {
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 30000);
     } catch (error) {
-      if (generation === started) {
+      if (currentView(started)) {
         snapshot = undefined;
         records.replaceChildren();
         status.textContent = error.message;
         if (error.status === 409) stale(error.message);
       }
     } finally {
-      if (generation === started) download.disabled = !snapshot;
+      if (currentView(started)) download.disabled = !snapshot;
     }
   });
 }
