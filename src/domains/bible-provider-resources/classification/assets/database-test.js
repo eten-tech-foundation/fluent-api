@@ -96,6 +96,11 @@ export function createDraftDatabaseTest(form, request, confirm, updateControls, 
     form.elements[name].addEventListener('input', clearEnteredPassword);
     form.elements[name].addEventListener('change', clearEnteredPassword);
   }
+  form.elements.databaseMode.addEventListener('input', () => {
+    if (form.elements.databaseMode.value !== 'environment') return;
+    acceptedPassword = undefined;
+    passwordField.value = '';
+  });
   passwordField.addEventListener('input', () => {
     acceptedPassword = undefined;
   });

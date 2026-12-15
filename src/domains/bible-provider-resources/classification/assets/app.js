@@ -37,6 +37,7 @@ import {
   withTabSaveOutcome,
 } from './save.js';
 import {
+  bindSettingsEditing,
   roleConnectionDrafts,
   stageSettingsActions,
   syncSettingsFields,
@@ -52,7 +53,6 @@ const inspection = document.getElementById('inspection');
 const databaseTest = document.getElementById('database-test');
 const databaseSettings = document.getElementById('database-settings');
 let setup;
-let dirty = '';
 let saveSettings;
 let savePreview;
 let practiceBusy = false;
@@ -89,8 +89,8 @@ function mayObserve() {
     !analysisProgress.starting
   );
 }
-const drafts = roleConnectionDrafts(form, draftDatabase, getSetup, checkPendingSettings);
-const { appliedConnection, pending } = drafts;
+const drafts = roleConnectionDrafts(form, draftDatabase, getSetup, syncSessionControls);
+const { appliedConnection, pending, checkPending: checkPendingSettings } = drafts;
 const loadChanges = () => pending('load');
 const evidenceChanges = () => pending('ai');
 const saveChanges = () => pending('save');
@@ -153,14 +153,14 @@ const stages = createStageNavigation(form, {
 const paidControls = createPaidControls(getSetup, syncSettingsActions, start, cancelRerun);
 estimateRefresh = createEstimateRefresh({
   getSetup,
-  read: drafts.readDraft,
+  fields: drafts.fields,
   restoreAi: (next) => drafts.restore('ai', next),
-  dirty: evidenceChanges,
   request,
-  render: (next) => render(next, false, undefined, true),
+  render: (next, accepted) => render(next, false, accepted, true),
   available: () => !workbenchBusy(setup) && !settingsRequestActive() && !hasUnsavedReviewDraft(),
   reviewDetail: document.getElementById('review-detail'),
   sync: syncSessionControls,
+  settle: reconcileSettingsDraft,
 });
 saveSettings = createSaveSettings({
   getSetup,
@@ -169,6 +169,7 @@ saveSettings = createSaveSettings({
   request,
   render: (next, accepted) => render(next, false, accepted, true),
   sync: syncSessionControls,
+  settle: reconcileSettingsDraft,
   available: () =>
     stages.current === 'save' &&
     !setup.practice &&
@@ -195,8 +196,7 @@ function syncSettingsActions(next) {
     hasUnsavedReviewDraft()
   );
   paidControls.update(next, actions.analyze && !estimateRefresh.blocked, estimateRefresh.message());
-  inspect.disabled =
-    !actions.inspect || (form.elements.source.value === 'database' && drafts.conflicted('source'));
+  inspect.disabled = !actions.inspect || drafts.loadBlocked;
   inspection.hidden = !next.inspected;
   inspection.textContent = inspectionSummary(next, evidenceChanges());
 }
@@ -259,15 +259,6 @@ function syncReviewAvailability(next) {
   );
 }
 
-function checkPendingSettings() {
-  const changes = pending();
-  if (changes !== dirty) {
-    dirty = changes;
-    syncSessionControls();
-  }
-  return Boolean(changes);
-}
-
 initReview(
   request,
   (body) => request('review/draft', 'POST', body),
@@ -292,13 +283,13 @@ function render(raw, populate = false, accepted, passive = false) {
   sessionUnconfirmed = false;
   if (setup?.loadRevision !== next.loadRevision || setup?.contentRevision !== next.contentRevision)
     form.elements.discardReviewedState.checked = false;
-  drafts.refresh(setup, next, populate, accepted, estimateRefresh.rebase(next));
+  estimateRefresh.rebase(next);
+  drafts.refresh(setup, next, populate, accepted);
   setup = next;
   if (!passive || !hasUnsavedReviewDraft()) updateReview(next, !passive);
   draftDatabase.syncFields(appliedConnection());
   form.hidden = false;
   renderSetupContext(form, next, drafts.readDraft());
-  dirty = pending();
   const busy = workbenchBusy(next);
   syncSettingsActions(next);
   databaseTest.hidden = next.practice;
@@ -316,7 +307,11 @@ function render(raw, populate = false, accepted, passive = false) {
     : next.latestOperation?.state === 'failed' || next.state === 'uncertain'
       ? 'error'
       : 'ready';
-  status.textContent = workflowStatus(next, { busy, dirty, starting: analysisProgress.starting });
+  status.textContent = workflowStatus(next, {
+    busy,
+    dirty: drafts.rememberPending(),
+    starting: analysisProgress.starting,
+  });
   const practiceReview = document.getElementById('practice-review');
   practiceReview.hidden = !next.practice || !next.analysis;
   syncReviewAvailability(next);
@@ -336,6 +331,7 @@ const { refresh, pollEvidence } = createEvidencePolling(getSetup, request, rende
   syncSessionControls();
 });
 form.addEventListener('input', (event) => {
+  drafts.change(event.target.name ?? '');
   if (
     stages.current === 'save' &&
     (event.target.closest('label')?.dataset.stage === 'save' ||
@@ -346,31 +342,33 @@ form.addEventListener('input', (event) => {
   }
   if (event.target.closest('label')?.dataset.stage === 'ai') {
     paidControls.resetConsent();
-    estimateRefresh.change(event.target.name);
+    estimateRefresh.change();
   }
   draftDatabase.syncFields(appliedConnection());
   if (databaseSettings.contains(event.target) || event.target === form.elements.destination) {
     draftDatabase.invalidate();
     stages.update(setup);
   }
-  if (stages.current === 'load' && event.target !== form.elements.discardReviewedState) {
-    drafts.rejectLoad();
+  if (stages.current === 'load' && event.target !== form.elements.discardReviewedState)
     form.elements.discardReviewedState.checked = false;
-  }
   checkPendingSettings();
   if (stages.current === 'save') syncSessionControls();
   renderSetupContext(form, setup, drafts.readDraft());
 });
-form.addEventListener('change', (event) => {
-  checkPendingSettings();
-  if (event.target === form.elements.source) syncSettingsActions(setup);
+bindSettingsEditing(form, drafts, {
+  checkPending: checkPendingSettings,
+  reconcile: reconcileSettingsDraft,
+  sync: () => {
+    syncSessionControls();
+    estimateRefresh.schedule();
+  },
+  submitLoad: () => stages.current === 'load' && start('inspect'),
 });
-document.addEventListener('focusin', checkPendingSettings);
-document.addEventListener('pointerdown', checkPendingSettings, true);
-form.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  if (stages.current === 'load') return start('inspect');
-});
+function reconcileSettingsDraft() {
+  drafts.depart({ load: drafts.loading, save: saveSettings.running, ai: estimateRefresh.running });
+  renderSetupContext(form, setup, drafts.readDraft());
+  drafts.rememberPending();
+}
 function confirmTestRevision(revision, role) {
   return confirmDatabaseTest(
     request,
@@ -426,7 +424,6 @@ async function start(kind, paidBody) {
     if (kind === 'paid' && error.requestRejected) paidControls.resetReceipt();
   }
 }
-inspect.addEventListener('click', () => start('inspect'));
 stop.addEventListener('click', async () => {
   if (stop.disabled || sessionUnconfirmed) return;
   const focusError = captureFocus();

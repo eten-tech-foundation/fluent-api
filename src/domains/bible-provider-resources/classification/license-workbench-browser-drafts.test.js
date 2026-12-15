@@ -5,6 +5,7 @@ import { readReview, reviewAddress } from './assets/review-address.js';
 import { reviewShortcuts } from './assets/review-edit-feedback.js';
 import { initReviewNavigation } from './assets/review-navigation.js';
 import { createSaveSettings } from './assets/save-settings.js';
+import { createSettingFields } from './assets/settings-fields.js';
 
 function gate() {
   let release;
@@ -70,6 +71,7 @@ it('defers a queued model request estimate while the reviewer is editing', async
   try {
     const refresh = createEstimateRefresh({
       getSetup: () => setup,
+      fields: createSettingFields({ elements: {} }, () => setup, vi.fn()),
       request,
       render: (next) => {
         setup = next;
@@ -77,6 +79,7 @@ it('defers a queued model request estimate while the reviewer is editing', async
       available: () => true,
       reviewDetail,
       sync: vi.fn(),
+      settle: vi.fn(),
     });
     refresh.schedule();
     editingReview = true;
@@ -129,7 +132,17 @@ it.each(['disjoint', 'conflicting', 'retargeted', 'reselected'])(
       selectedModelId: mode === 'retargeted' ? 'new-row' : current.selectedModelId,
       reassessmentScopeRevision: ['retargeted', 'reselected'].includes(mode) ? 3 : 1,
     };
-    const restoreAi = vi.fn();
+    const form = {
+      elements: {
+        model: {},
+        samples: { value: '4', type: 'number' },
+        cacheDir: {},
+        noCache: { type: 'checkbox' },
+        reportFormats: { value: 'none' },
+      },
+    };
+    const fields = createSettingFields(form, () => current, vi.fn());
+    const restoreAi = vi.fn((next) => fields.restore('ai', next));
     const request = vi.fn(async (path, _method, body) => {
       if (path === 'setup') return remote;
       if (body.configurationRevision === 1) throw new Error('Configuration changed');
@@ -138,19 +151,20 @@ it.each(['disjoint', 'conflicting', 'retargeted', 'reselected'])(
     try {
       const refresh = createEstimateRefresh({
         getSetup: () => current,
-        // This tab only touched Samples. Its old model must never be posted against the new revision.
-        read: () => ({ ...current, model: 'google:original', sampleCount: 4 }),
-        dirty: () => false,
+        fields,
         restoreAi,
         available: () => true,
         sync: () => refresh.message(),
-        render: (next) => {
+        settle: vi.fn(),
+        render: (next, accepted) => {
           refresh.rebase(next);
+          fields.refresh(current, next, accepted?.edits);
           current = next;
         },
         request,
       });
-      refresh.change('samples');
+      fields.change('samples');
+      refresh.change();
       await vi.advanceTimersByTimeAsync(1000);
       if (['retargeted', 'reselected'].includes(mode)) {
         expect(restoreAi).toHaveBeenCalledWith(remote);
@@ -329,6 +343,7 @@ it('only applies a typed destination password after the field loses focus', asyn
       drafts: {
         pending: () => dirty,
         conflicted: () => false,
+        fields: { changes: () => [], composing: () => false },
         stageSubmission: () => ({
           body: { destinationDatabaseConnection: { password: password.value } },
           fields: [],
@@ -340,6 +355,7 @@ it('only applies a typed destination password after the field loses focus', asyn
         dirty = false;
       },
       sync: () => settings.schedule(),
+      settle: vi.fn(),
       available: () => true,
     });
     settings.change('databasePassword');
@@ -358,48 +374,6 @@ it('only applies a typed destination password after the field loses focus', asyn
     });
   } finally {
     vi.useRealTimers();
-    vi.unstubAllGlobals();
-  }
-});
-
-it('uses the latest destination revision after the previous local edit was undone', () => {
-  const controls = new Map();
-  vi.stubGlobal('document', {
-    getElementById(id) {
-      if (!controls.has(id)) controls.set(id, { addEventListener: vi.fn() });
-      return controls.get(id);
-    },
-  });
-  try {
-    const setup = { destinationRevision: 1, output: 'original.json' };
-    const form = { elements: { destination: { value: 'json' }, output: { value: setup.output } } };
-    const settings = createSaveSettings({
-      getSetup: () => setup,
-      form,
-      available: () => false,
-      drafts: {
-        pending: () => form.elements.output.value !== setup.output,
-        conflicted: () => false,
-      },
-    });
-    const edit = (value) => {
-      form.elements.output.value = value;
-      settings.change('output');
-    };
-    edit('abandoned.json');
-    edit('original.json');
-    setup.output = form.elements.output.value = 'other-tab.json';
-    setup.destinationRevision++;
-    settings.schedule();
-    edit('new-local.json');
-    expect(settings.message()).toBe('');
-    expect(controls.get('current-save-settings').hidden).toBe(true);
-    setup.output = 'concurrent-change.json';
-    setup.destinationRevision++;
-    settings.schedule();
-    expect(settings.message()).toContain('changed in another tab');
-    expect(controls.get('current-save-settings').hidden).toBe(false);
-  } finally {
     vi.unstubAllGlobals();
   }
 });

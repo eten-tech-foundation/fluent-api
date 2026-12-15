@@ -1,23 +1,34 @@
 // Commit the destination form after typing settles. A later edit owns its field
 // even when its value is identical to an earlier, still unacknowledged edit.
-export function createSaveSettings({ getSetup, drafts, form, request, render, sync, available }) {
+export function createSaveSettings({
+  getSetup,
+  drafts,
+  form,
+  request,
+  render,
+  sync,
+  settle,
+  available,
+}) {
   let timer;
   let running = false;
   let error = '';
   let generation = 0;
-  const edits = new Map();
-  let revision;
+  let connectionGeneration = 0;
+  let unconfirmedConnection = false;
   const retry = document.getElementById('retry-save-settings');
   const current = document.getElementById('current-save-settings');
   const password = form.elements.databasePassword;
   const editingPassword = () => Boolean(password && document.activeElement === password);
-  const canCommit = () => available() && !editingPassword();
+  const canCommit = () => available() && !editingPassword() && !drafts.fields.composing('save');
   password?.addEventListener('blur', () => sync());
   const dirty = () => drafts.pending('save');
   const conflict = () =>
-    Boolean(dirty() && revision !== undefined && revision !== getSetup().destinationRevision);
+    drafts.fields.changes('save').some(({ conflict }) => conflict) ||
+    drafts.conflicted('destination') ||
+    unconfirmedConnection;
   function message() {
-    if (conflict() || (dirty() && drafts.conflicted('destination')))
+    if (conflict())
       return 'Destination settings changed in another tab. Review the current destination before continuing.';
     if (error) return error;
     if (
@@ -31,19 +42,15 @@ export function createSaveSettings({ getSetup, drafts, form, request, render, sy
   function schedule() {
     clearTimeout(timer);
     const changes = dirty();
-    if (!running && !changes) {
-      edits.clear();
-      revision = undefined;
-    }
     const reason = message();
     retry.disabled = current.disabled = running || !available();
     retry.hidden = !error || conflict();
-    current.hidden = !conflict() && !drafts.conflicted('destination');
+    current.hidden = !conflict();
     if (!running && changes && !reason && canCommit()) timer = setTimeout(commit, 350);
   }
   function change(name) {
-    if (!edits.size) revision = getSetup().destinationRevision;
-    edits.set(name, ++generation);
+    generation++;
+    if (name.startsWith('database')) connectionGeneration++;
     error = '';
     schedule();
   }
@@ -63,39 +70,38 @@ export function createSaveSettings({ getSetup, drafts, form, request, render, sy
     }
     const submission = drafts.stageSubmission('save');
     const started = generation;
-    const version = getSetup().destinationRevision;
+    const connectionStarted = connectionGeneration;
+    const { configurationRevision, destinationConnectionRevision } = getSetup();
     running = true;
     sync();
     try {
       const next = await request('setup', 'POST', submission.body);
-      revision = next.destinationRevision;
-      const fields = submission.fields.filter(([name]) => (edits.get(name) ?? 0) <= started);
-      const keepConnection = [...edits].some(
-        ([name, gen]) => name.startsWith('database') && gen > started
-      );
+      const keepConnection = connectionGeneration !== connectionStarted ? submission.role : null;
       render(next, {
         ...submission,
-        fields,
         role: keepConnection ? null : submission.role,
-        keepConnection: keepConnection && submission.role,
-        keepFields: new Set(
-          submission.fields
-            .filter(([name]) => (edits.get(name) ?? 0) > started)
-            .map(([, key]) => key)
-        ),
+        keepConnection,
       });
-      for (const [name, gen] of edits) if (gen <= started) edits.delete(name);
     } catch (failure) {
-      if (generation === started)
-        error = `Destination settings could not be prepared. ${failure.message}`;
       try {
         render(await request('setup'));
+        const next = getSetup();
+        const rebased =
+          failure.status === 409 && next.configurationRevision !== configurationRevision;
+        if (generation === started && !rebased)
+          error = `Destination settings could not be prepared. ${failure.message}`;
+        if (
+          submission.role &&
+          !failure.requestRejected &&
+          next.destinationConnectionRevision !== destinationConnectionRevision
+        )
+          unconfirmedConnection = true;
       } catch {
         error = 'Session status unavailable. Recheck the destination settings before saving.';
       }
-      if (getSetup().destinationRevision !== version) revision = version;
     } finally {
       running = false;
+      settle();
       sync();
       schedule();
     }
@@ -106,9 +112,9 @@ export function createSaveSettings({ getSetup, drafts, form, request, render, sy
     sync();
   });
   current.addEventListener('click', () => {
+    if (current.hidden || current.disabled) return;
     drafts.restore('save');
-    edits.clear();
-    revision = undefined;
+    unconfirmedConnection = false;
     error = '';
     render(getSetup());
   });
