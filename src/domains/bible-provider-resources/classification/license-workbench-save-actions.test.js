@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
+import { createEvidencePolling } from './assets/analysis-progress.js';
 import { createDraftDatabaseTest } from './assets/database-test.js';
 
 vi.mock('./assets/review.js', () => ({ hasUnsavedReviewDraft: () => false }));
@@ -313,9 +314,10 @@ it.each([
       setup = next;
     };
     if (scenario === 'recovery')
-      recover.mockImplementation(async (_message, _isPreview, superseded) => {
+      recover.mockImplementation(async (_message, { previewFailure, resolved }) => {
         observe();
-        expect(superseded()).toBeTruthy();
+        expect(previewFailure).toBe(true);
+        expect(resolved()).toBeTruthy();
       });
     await preview.action('preview', {
       reviewedBy: 'Reviewer',
@@ -380,4 +382,99 @@ it.each([
   });
   await preview.action('preview', { reviewedBy: field.value });
   expect(preview.blocked).toBe(blocked);
+});
+
+it.each([false, true])(
+  'recovers a rejected attestation with its original intent after newer interaction: %s',
+  async (interrupted) => {
+    vi.resetModules();
+    const element = controls();
+    document.addEventListener = vi.fn();
+    const { createSavePreview, initAttestation } = await import('./assets/preview-ui.js');
+    const response = Promise.withResolvers();
+    const recovered = Promise.withResolvers();
+    const setup = {
+      configurationRevision: 1,
+      contentRevision: 2,
+      preview: { reviewContentHash: 'fixture-hash' },
+    };
+    const getSetup = () => setup;
+    const request = vi.fn().mockReturnValue(response.promise);
+    const preview = createSavePreview({
+      getSetup,
+      saveSettings: { editingPassword: false },
+      field: element('save-reviewer'),
+      saveChanges: () => false,
+      available: () => true,
+      request,
+      sync: vi.fn(),
+      recover: (...args) => recovered.resolve(args),
+    });
+    const attestation = element('attestation');
+    attestation.elements = {
+      responsibility: { checked: true },
+      reviewedBy: { value: 'Reviewer' },
+      reviewReason: { value: 'Fixture review' },
+    };
+    initAttestation(getSetup, preview.action, () => false);
+    attestation.dispatchEvent(new Event('submit'));
+    expect(request).toHaveBeenCalledWith('attest', 'POST', {
+      configurationRevision: 1,
+      contentRevision: 2,
+      reviewContentHash: 'fixture-hash',
+      reviewedBy: 'Reviewer',
+      reviewReason: 'Fixture review',
+      responsibility: true,
+    });
+    if (interrupted) {
+      const wheel = document.addEventListener.mock.calls.find(([type]) => type === 'wheel');
+      wheel?.[1]();
+    }
+    response.reject(new Error('Fixture attestation rejection'));
+    const [message, { intent } = {}] = await recovered.promise;
+    expect(message).toBe('Fixture attestation rejection');
+    expect(intent?.current()).toBe(!interrupted);
+  }
+);
+
+it('keeps Save polling passive through a delayed content revision change', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('window', { setTimeout });
+  try {
+    const saving = { state: 'saving', contentRevision: 5, activeOperationId: 'fixture-save' };
+    const saved = { state: 'saved', contentRevision: 6 };
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(saving)
+      .mockResolvedValueOnce({ state: 'running' })
+      .mockResolvedValueOnce(saving)
+      .mockResolvedValueOnce({ state: 'running' })
+      .mockResolvedValueOnce(saving)
+      .mockResolvedValueOnce({ state: 'completed' })
+      .mockResolvedValueOnce(saved);
+    let setup;
+    const render = vi.fn((next) => (setup = next));
+    const renderPassive = vi.fn((next) => (setup = next));
+    const unavailable = vi.fn();
+    const { refresh } = createEvidencePolling(() => setup, request, render, unavailable);
+
+    await refresh(renderPassive);
+    await vi.runAllTimersAsync();
+
+    expect(renderPassive.mock.calls).toEqual([[saving], [saving], [saving], [saved]]);
+    expect(render).not.toHaveBeenCalled();
+    expect(unavailable).not.toHaveBeenCalled();
+    expect(request.mock.calls).toEqual([
+      ['setup'],
+      ['operations/fixture-save'],
+      ['setup'],
+      ['operations/fixture-save'],
+      ['setup'],
+      ['operations/fixture-save'],
+      ['setup'],
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
 });

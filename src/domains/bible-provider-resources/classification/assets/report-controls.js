@@ -1,3 +1,5 @@
+import { captureInteraction } from './interaction-intent.js';
+
 const path = document.getElementById('report-path');
 const format = document.getElementById('report-format');
 const status = document.getElementById('report-target');
@@ -57,24 +59,22 @@ function renderControls() {
   if (status.textContent !== text) status.textContent = text;
 }
 
-function finish(text, restoreFocus = false) {
+function finish(text, pending) {
   attempt = undefined;
   message = text;
   const wasConfirming = confirmation.open;
   if (wasConfirming) confirmation.close();
   renderControls();
-  if (
-    restoreFocus &&
-    !exportButton.disabled &&
-    (wasConfirming || document.activeElement === document.body)
-  )
-    exportButton.focus();
+  if (exportButton.disabled) return;
+  if (wasConfirming) exportButton.focus();
+  else if (pending?.restoreFocus && document.activeElement === document.body)
+    pending.intent.restore(exportButton);
 }
 
 export function invalidateReportSelection() {
   generation++;
   if (attempt?.step === 'confirming') {
-    finish('The report selection or preview changed. Choose Export report again.', true);
+    finish('The report selection or preview changed. Choose Export report again.');
   }
 }
 
@@ -128,7 +128,7 @@ export function initReportControls(request, getSetup, recover, token, settingsPe
   });
 
   const cancel = () => {
-    if (attempt?.step === 'confirming') finish('Export canceled.', true);
+    if (attempt?.step === 'confirming') finish('Export canceled.');
   };
   document.getElementById('report-cancel').addEventListener('click', cancel);
   confirmation.addEventListener('cancel', (event) => {
@@ -139,11 +139,11 @@ export function initReportControls(request, getSetup, recover, token, settingsPe
   async function write(pending, overwrite) {
     if (settingsPending() || !isCurrent(pending)) {
       if (attempt === pending)
-        finish('The report selection or preview changed. Choose Export report again.', true);
+        finish('The report selection or preview changed. Choose Export report again.');
       return;
     }
     pending.step = 'writing';
-    if (confirmation.open) confirmation.close();
+    if (confirmation.open) pending.intent.restore(confirmation, () => confirmation.close());
     renderControls();
     try {
       const result = await request('report/export', 'POST', {
@@ -154,18 +154,17 @@ export function initReportControls(request, getSetup, recover, token, settingsPe
       exportedReport = result;
       exportedFile.textContent = `Last export: ${result.format} report · ${result.displayPath}`;
       actions.hidden = false;
-      finish(`Exported ${result.format} report.`, pending.restoreFocus);
+      finish(`Exported ${result.format} report.`, pending);
     } catch (error) {
-      await recover(error.message);
-      finish(
-        `${error.message} Choose Export report to check the target again.`,
-        pending.restoreFocus
-      );
+      await recover(error.message, { intent: pending.intent });
+      finish(`${error.message} Choose Export report to check the target again.`, pending);
     }
   }
 
   document.getElementById('report-confirm-write').addEventListener('click', () => {
-    if (attempt?.step === 'confirming') void write(attempt, true);
+    if (attempt?.step !== 'confirming') return;
+    attempt.intent = captureInteraction();
+    void write(attempt, true);
   });
   exportButton.addEventListener('click', async () => {
     if (settingsPending() || exportButton.disabled) return;
@@ -181,6 +180,7 @@ export function initReportControls(request, getSetup, recover, token, settingsPe
       generation,
       selection,
       step: 'checking',
+      intent: captureInteraction(),
       restoreFocus: document.activeElement === exportButton,
     };
     attempt = pending;
@@ -193,18 +193,21 @@ export function initReportControls(request, getSetup, recover, token, settingsPe
       }
       pending.plan = plan;
       if (plan.existed) {
-        pending.step = 'confirming';
-        confirmationPath.textContent = plan.displayPath;
-        confirmation.showModal();
-        renderControls();
+        const opened = pending.intent.restore(exportButton, () => {
+          pending.step = 'confirming';
+          confirmationPath.textContent = plan.displayPath;
+          confirmation.showModal();
+          renderControls();
+        });
+        if (!opened) finish('The report already exists. Choose Export report again to confirm.');
       } else await write(pending, false);
     } catch (error) {
       if (!isCurrent(pending)) {
         finish('The report selection or preview changed. Choose Export report again.');
         return;
       }
-      await recover(error.message);
-      finish(error.message, pending.restoreFocus);
+      await recover(error.message, { intent: pending.intent });
+      finish(error.message, pending);
     }
   });
 

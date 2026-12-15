@@ -24,6 +24,7 @@ function browserControls() {
     },
   });
   vi.stubGlobal('document', {
+    addEventListener: vi.fn(),
     getElementById(id) {
       if (!controls.has(id))
         controls.set(id, {
