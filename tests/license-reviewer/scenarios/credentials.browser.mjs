@@ -403,7 +403,12 @@ test('A TLS edit made before the password acknowledgement keeps the accepted pas
 
   await page.locator('select[name=databaseTls]').selectOption('disable');
   expect(await destination.passwordMatches(destination.replacement)).toBe(true);
+  // Both edits share a pending message. The retry control becomes enabled
+  // when the first save settles and the page schedules the TLS save.
+  const retry = page.locator('#retry-save-settings');
+  await expect(retry).toBeDisabled();
   passwordAcknowledgement.release();
+  await expect(retry, 'password save settled before advancing the TLS timer').toBeEnabled();
   await destination.applySettings(tlsAcknowledgement);
   await destination.finishPreview(preview);
   expect((await destination.readRequests()).settings.slice(initial.settings.length)).toMatchObject([
@@ -411,6 +416,10 @@ test('A TLS edit made before the password acknowledgement keeps the accepted pas
     { hasPassword: false },
   ]);
   expect(await destination.passwordMatches(destination.replacement)).toBe(true);
+
+  const connection = (await destination.readSetup()).destinationDatabaseConnection;
+  expect(connection.tls).toBe('disable');
+  expect(connection.passwordRetained).toBe(true);
 
   // Exercise the real UI and confirmation refresh without reaching the database
   // test route, which does not use the fixture's database adapter.
