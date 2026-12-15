@@ -1200,6 +1200,8 @@ export const integration_clients = pgTable('integration_clients', {
     .array()
     .notNull()
     .default(sql`'{}'::text[]`),
+  // Where this client's external org IDs come from (EXTERNAL_ORG_ID_SOURCES); null = unchecked.
+  externalOrgIdSource: varchar('external_org_id_source', { length: 30 }),
   disabledAt: timestamp('disabled_at'),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at')
