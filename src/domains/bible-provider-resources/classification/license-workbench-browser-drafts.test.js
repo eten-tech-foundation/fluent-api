@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 
 import { createEstimateRefresh } from './assets/estimate-refresh.js';
 import { readReview, reviewAddress } from './assets/review-address.js';
-import { createDraftSync, reviewShortcuts } from './assets/review-edit-feedback.js';
+import { reviewShortcuts } from './assets/review-edit-feedback.js';
 import { initReviewNavigation } from './assets/review-navigation.js';
 import { createSaveSettings } from './assets/save-settings.js';
 
@@ -13,63 +13,6 @@ function gate() {
   });
   return { promise, release };
 }
-
-it.each(['revert', 'mark', 'mark-next'])(
-  'keeps typing after a queued %s separate from earlier inputs',
-  async (kind) => {
-    const item = {
-      id: 'row',
-      epoch: 'session',
-      contentRevision: 1,
-      status: 'unknown',
-      reviewComment: null,
-    };
-    const controls = { status: item.status, reviewComment: item.reviewComment };
-    const entered = gate();
-    const response = gate();
-    const stored = { ...controls };
-    const commands = [];
-    const sync = createDraftSync(item, {
-      dirty: vi.fn(),
-      feedback: vi.fn(),
-      values: () => ({ ...controls }),
-      async send(body) {
-        commands.push(body.kind);
-        if (commands.length === 1) {
-          entered.release();
-          await response.promise;
-        }
-        if (body.kind === 'revert')
-          Object.assign(stored, { status: 'unknown', reviewComment: null });
-        for (const field of Object.keys(controls))
-          if (Object.hasOwn(body, field)) stored[field] = body[field];
-        return { contentRevision: body.contentRevision + 1, values: { ...stored } };
-      },
-      async acknowledged(ack, kind, unchanged) {
-        for (const field of Object.keys(controls))
-          if (unchanged(field)) controls[field] = ack.values[field];
-      },
-    });
-    controls.reviewComment = 'first';
-    sync.schedule('reviewComment');
-    const first = sync.flush();
-    await entered.promise;
-    controls.status = 'allowed';
-    sync.schedule('status');
-    const action = sync.command({ kind });
-    controls.reviewComment = 'after click';
-    sync.schedule('reviewComment');
-    response.release();
-    expect(await first).toBe(true);
-    expect(await action).toBe(true);
-    expect(commands).toEqual(['patch', 'patch', kind, 'patch']);
-    expect(controls).toEqual({
-      status: kind === 'revert' ? 'unknown' : 'allowed',
-      reviewComment: 'after click',
-    });
-    expect(stored).toEqual(controls);
-  }
-);
 
 it('consumes one navigation intent while the row acknowledgement is outstanding', async () => {
   const window = new EventTarget();

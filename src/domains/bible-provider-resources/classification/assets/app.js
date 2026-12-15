@@ -277,7 +277,7 @@ initReview(
     syncSessionControls();
   },
   (body) => estimateRefresh.select(body),
-  (next) => render(next, false, undefined, true),
+  { refresh: (next) => render(next, false, undefined, true), getSetup },
   () => stages.navigate('ai')
 );
 async function cancelRerun(body) {
