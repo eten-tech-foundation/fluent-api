@@ -25,7 +25,7 @@ org IDs, so a client can check its credentials.
 
 | Table                     | Holds                                                                                                                                                                        |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `integration_clients`     | One row per client: `slug` (unique, e.g. `progressbible`), `name`, `scopes text[]`, `disabled_at`. Disabling a client rejects all its keys.                                  |
+| `integration_clients`     | One row per client: `slug` (unique, e.g. `progressbible`), `name`, `scopes text[]`, `external_org_id_source`, `disabled_at`. Disabling a client rejects all its keys.        |
 | `integration_client_keys` | Keys: `key_hash` (SHA-256 hex, unique), `key_prefix` (first 12 characters, for logs), `created_by`, `last_used_at`, `expires_at`, `revoked_at`. The raw key is never stored. |
 | `integration_client_orgs` | Org grants, primary key `(client_id, org_id)`: `external_org_id` (the client's own ID for the org, e.g. a ProgressBible org ID), `granted_by`, `granted_at`.                 |
 
@@ -49,16 +49,34 @@ and doesn't block the request.
 
 ```sh
 npm run db:create-integration-key -- --client progressbible --name ProgressBible \
-  --scopes completions:read --orgs 3,7 --external-org-id 3=PB-1234
+  --scopes completions:read --external-org-ids progressbible --orgs 3,7 --external-org-id 3=1234
 ```
 
 - Creates the client if `--client` doesn't exist yet (`--name` defaults to the slug).
-- `--name` and `--scopes`, when given, replace an existing client's name and scopes. When
-  omitted they are left alone, so issuing a second key doesn't change the client.
+- `--name`, `--scopes` and `--external-org-ids`, when given, replace an existing client's
+  settings. When omitted they are left alone, so issuing a second key doesn't change the
+  client.
 - `--orgs` adds org grants; existing grants are kept. `--external-org-id <orgId>=<id>` may
   be repeated, and each org must also be in `--orgs`.
-- Client, grants and key are written in one transaction. An unknown org ID fails the
-  whole command.
+- Client, grants and key are written in one transaction. An unknown org ID, or an
+  external org ID that fails its check (below), fails the whole command.
+
+### External org IDs
+
+`--external-org-ids progressbible` records that the client's external org IDs are
+ProgressBible organization IDs (`integration_clients.external_org_id_source`). From then on,
+every `--external-org-id` given for that client is checked against the synced ProgressBible
+list (`progressbible_orgs`; see
+[organization sync](../progressbible-sync/reference/organization-sync.md)):
+
+- It must be a positive whole number that is in the list. Anything else is refused, and the
+  error names the IDs. On a fresh database, run `npm run db:sync-progressbible-orgs` first.
+- An organization ProgressBible has since dropped (marked removed) is accepted, and the
+  script prints a warning naming it.
+
+`--external-org-ids none` turns the check off. A client without a source accepts any ID
+scheme, so clients with their own IDs are unaffected. Grants made before a client was
+flagged are not re-checked.
 
 The script prints the key once, with a warning. Copy it straight into the client's secret
 store, and don't paste it into tickets, chat or commits.

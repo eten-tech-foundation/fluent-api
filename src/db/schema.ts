@@ -1200,6 +1200,8 @@ export const integration_clients = pgTable('integration_clients', {
     .array()
     .notNull()
     .default(sql`'{}'::text[]`),
+  // Where this client's external org IDs come from (EXTERNAL_ORG_ID_SOURCES); null = unchecked.
+  externalOrgIdSource: varchar('external_org_id_source', { length: 30 }),
   disabledAt: timestamp('disabled_at'),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at')
@@ -1248,6 +1250,20 @@ export const integration_client_orgs = pgTable(
     index('idx_integration_client_orgs_org').on(table.orgId),
   ]
 );
+
+/**
+ * ProgressBible's authoritative organization list, copied by the periodic sync
+ * (domains/progressbible-orgs). ProgressBible owns the IDs and names. An org that drops out of
+ * the list is marked `removed_at`, not deleted, so IDs stored elsewhere still resolve.
+ * Names are not unique in ProgressBible's data, so only `pb_org_id` identifies an org.
+ */
+export const progressbible_orgs = pgTable('progressbible_orgs', {
+  pbOrgId: integer('pb_org_id').primaryKey(),
+  name: text('name').notNull(),
+  firstSeenAt: timestamp('first_seen_at').notNull().defaultNow(),
+  lastSeenAt: timestamp('last_seen_at').notNull().defaultNow(),
+  removedAt: timestamp('removed_at'),
+});
 
 const { createInsertSchema, createSelectSchema } = createSchemaFactory({
   zodInstance: z,
