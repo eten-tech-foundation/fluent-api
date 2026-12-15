@@ -401,3 +401,87 @@ it('offers discard for a replaced source and sends no stale draft', async () => 
     false
   );
 });
+
+it.each(['commit', 'cancel'])(
+  'waits for composition after draft preparation and resumes on %s',
+  async (outcome) => {
+    const ready = gate();
+    const prepared = gate();
+    const { sync, edit, commands, controls, dirty } = draftEditor({
+      async prepare() {
+        await ready.promise;
+        prepared.release();
+      },
+    });
+    edit('reviewComment', 'Earlier edit');
+    const departure = sync.flush();
+    const settled = vi.fn();
+    void departure.then(settled);
+    sync.beginComposition();
+    controls.reviewComment = 'Earlier editかんじ';
+    ready.release();
+    await prepared.promise;
+    await Promise.resolve();
+    expect(commands).toEqual([]);
+    expect(settled).not.toHaveBeenCalled();
+    expect(dirty).toHaveBeenLastCalledWith(true);
+
+    const final = outcome === 'commit' ? 'Earlier edit漢字' : 'Earlier edit';
+    controls.reviewComment = final;
+    sync.endComposition(outcome === 'commit' ? '漢字' : '');
+    expect(await departure).toBe(true);
+    expect(commands).toEqual([expect.objectContaining({ reviewComment: final })]);
+    expect(dirty).toHaveBeenLastCalledWith(false);
+  }
+);
+
+it.each(['commit', 'same-value commit', 'cancel'])(
+  'defers a Revert reset through composition and %s',
+  async (outcome) => {
+    const response = gate();
+    const read = gate();
+    const { sync, controls, commands, focus } = draftEditor({
+      send: () => response.promise,
+      async refresh(ack) {
+        read.release();
+        return { ...ack.values, contentRevision: ack.contentRevision };
+      },
+    });
+    const revert = sync.command({ kind: 'revert' });
+    focus('reviewComment');
+    sync.beginComposition();
+    controls.reviewComment = 'A noteかんじ';
+    response.release();
+    await read.promise;
+    expect(controls.reviewComment).toBe('A noteかんじ');
+    expect(commands.map((command) => command.kind)).toEqual(['revert']);
+
+    const final = outcome === 'commit' ? 'A note漢字' : 'A note';
+    controls.reviewComment = final;
+    sync.endComposition(outcome === 'cancel' ? '' : final);
+    expect(await revert).toBe(true);
+    expect(controls.reviewComment).toBe(outcome === 'cancel' ? null : final);
+    expect(commands.map((command) => command.kind)).toEqual(
+      outcome === 'cancel' ? ['revert'] : ['revert', 'patch']
+    );
+  }
+);
+
+it('keeps a canceled composition pristine and retains ordinary type-and-erase intent', async () => {
+  const { sync, edit, controls, commands, dirty } = draftEditor();
+  sync.beginComposition();
+  controls.reviewComment = 'A noteかんじ';
+  const departure = sync.flush();
+  expect(sync.hasLocalIntent).toBe(false);
+  expect(dirty).toHaveBeenLastCalledWith(true);
+  controls.reviewComment = 'A note';
+  sync.endComposition('');
+  expect(await departure).toBe(true);
+  expect(commands).toEqual([]);
+  expect(dirty).toHaveBeenLastCalledWith(false);
+
+  edit('reviewComment', 'A note123');
+  edit('reviewComment', 'A note');
+  expect(await sync.flush()).toBe(true);
+  expect(commands).toEqual([expect.objectContaining({ reviewComment: 'A note', touched: true })]);
+});

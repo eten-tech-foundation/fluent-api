@@ -42,6 +42,34 @@ export function reviewEditorFields(item) {
   return { editor, decision, comment, state, count, warning, feedback, button, guide };
 }
 
+export function bindReviewEdits(controls, sync, update, dirty, invalidateDiscard) {
+  const { status: decision, reviewComment: comment } = controls;
+  const change = (field) => {
+    sync.schedule(field);
+    update();
+  };
+  decision.addEventListener('change', () => change('status'));
+  comment.addEventListener('input', (event) => {
+    if (!event.isComposing && !sync.composing) change('reviewComment');
+  });
+  comment.addEventListener('compositionstart', () => {
+    invalidateDiscard();
+    sync.beginComposition();
+    update();
+  });
+  comment.addEventListener('compositionend', ({ data }) => {
+    sync.endComposition(data);
+    update();
+  });
+  for (const [field, el] of Object.entries(controls))
+    el.addEventListener('blur', () => {
+      sync.reconcile(field);
+      update();
+      if (dirty()) void sync.flush();
+    });
+  return () => change('status');
+}
+
 const fields = ['status', 'reviewComment'];
 const fieldValue = (values, field) => values[field] ?? null;
 
@@ -69,8 +97,13 @@ export function createDraftSync(
   let finishPreparation;
   let conflict;
   let action;
+  let composition;
 
   function reconcile(field, force = false) {
+    if (field === 'reviewComment' && composition) {
+      if (force) composition.reset = true;
+      return;
+    }
     const value = fieldValue(item, field);
     if ((changedAt.get(field) ?? 0) <= kept && write(field, value, force))
       displayed.set(field, value);
@@ -80,6 +113,7 @@ export function createDraftSync(
     for (const field of fields) reconcile(field);
   }
   function schedule(field) {
+    if (field === 'reviewComment' && composition) return;
     if ((changedAt.get(field) ?? 0) <= kept) bases.set(field, displayed.get(field));
     changedAt.set(field, ++generation);
     dirty(true);
@@ -146,7 +180,7 @@ export function createDraftSync(
     });
   }
   async function drain() {
-    while (receipt || pending || kept < generation || action) {
+    for (;;) {
       if (receipt) {
         try {
           const fresh = await refresh(receipt.ack, receipt.kind);
@@ -158,6 +192,11 @@ export function createDraftSync(
         }
         continue;
       }
+      if (composition) {
+        await composition.done;
+        continue;
+      }
+      if (!pending && kept === generation && !action) break;
       try {
         const preparation = prepare?.(!pending);
         const fresh = preparation && (await preparation);
@@ -174,6 +213,7 @@ export function createDraftSync(
           error instanceof ReviewDraftSourceChanged
         );
       }
+      if (composition) continue;
       if (!pending) {
         // The action separates earlier inputs from typing that followed its click.
         const before = action?.before ?? snapshot();
@@ -267,6 +307,26 @@ export function createDraftSync(
     },
     reconcile,
     schedule,
+    beginComposition() {
+      if (composition) return;
+      const { promise: done, resolve: finish } = Promise.withResolvers();
+      composition = { before: values().reviewComment, done, finish, reset: false };
+      dirty(true);
+    },
+    endComposition(data) {
+      if (!composition) return;
+      const { before, finish, reset } = composition;
+      composition = undefined;
+      // Chromium delivers the final composing input before compositionend.
+      const changed = Boolean(data) || before !== values().reviewComment;
+      if (changed) schedule('reviewComment');
+      else reconcile('reviewComment', reset);
+      finish();
+      if (!changed) void flush();
+    },
+    get composing() {
+      return Boolean(composition);
+    },
     flush,
     resume() {
       if (finishPreparation && !stillPreparing()) finishPreparation(true);
@@ -283,7 +343,7 @@ export function createDraftSync(
       );
     },
     async command(command) {
-      if (action || failed) return false;
+      if (action || failed || composition) return false;
       action = { command, before: snapshot(), revision: item.contentRevision };
       dirty(true);
       feedback('Syncing…');
