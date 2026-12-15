@@ -15,7 +15,7 @@ import { createPaidControls } from './paid-controls.js';
 import {
   createSavePreview,
   initAttestation,
-  renderExactPreview as updateExactPreview,
+  renderExactPreview,
   syncPracticeDraftControls as updatePracticeDraftControls,
 } from './preview-ui.js';
 import { initReportControls, invalidateReportSelection } from './report-controls.js';
@@ -28,7 +28,7 @@ import {
   setReviewBusy,
   updateReview,
 } from './review.js';
-import { initSaveChanges, refreshingChanges } from './save-changes.js';
+import { dismissSaveChanges, initSaveChanges, refreshingChanges } from './save-changes.js';
 import { createSaveSettings } from './save-settings.js';
 import {
   initSave,
@@ -149,6 +149,7 @@ const stages = createStageNavigation(form, {
   onVisit: observer.refresh,
   syncRoleActions,
   onStage: visitStage,
+  onLeaveSave: dismissSaveChanges,
   hasAiDraft: () => Boolean(pending('ai')) || estimateRefresh.blocked,
 });
 const paidControls = createPaidControls(getSetup, syncSettingsActions, start, cancelRerun);
@@ -245,13 +246,12 @@ function visitStage(stage, intent) {
   if (stage === 'save' && setup?.analysis?.pendingReviews && !saveReviewer.value.trim())
     intent?.restore(saveReviewer);
 }
-const renderExactPreview = (next) => updateExactPreview(next, previewFlags());
 const syncPracticeDraftControls = () => updatePracticeDraftControls(setup, previewFlags());
 
 function syncReviewAvailability(next) {
   saveSettings.schedule();
   savePreview.schedule();
-  renderExactPreview(next);
+  renderExactPreview(next, previewFlags());
   renderSave(next);
   syncPracticeDraftControls();
   setReviewBusy(
@@ -447,7 +447,7 @@ async function recoverActionFailure(message, previewFailure = false) {
     sessionUnconfirmed = true;
     if (setup) {
       syncSettingsActions(setup);
-      renderExactPreview(setup);
+      renderExactPreview(setup, previewFlags());
       syncPracticeDraftControls();
       setReviewBusy(true);
       stages.update(setup);

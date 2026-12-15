@@ -35,7 +35,7 @@ function configureStageHelp(practice) {
 
 export function createStageNavigation(
   form,
-  { getSetup, pushStage, draftStatus, onVisit, syncRoleActions, hasAiDraft, onStage }
+  { getSetup, pushStage, draftStatus, onVisit, syncRoleActions, hasAiDraft, onStage, onLeaveSave }
 ) {
   const links = [...document.querySelectorAll('[data-route]')];
   const nextLink = document.getElementById('stage-next');
@@ -153,8 +153,11 @@ export function createStageNavigation(
     const url = new URL(location.href);
     url.searchParams.set('stage', target);
     if (!traversal && !(await pushStage(url, intent))) return;
+    const previous = stage;
     stage = target === 'review' && !getSetup().analysis ? 'load' : target;
     display(getSetup());
+    // Hide the Save opener before native dialog close can restore focus to it.
+    if (previous === 'save' && stage !== 'save') onLeaveSave();
     intent?.restore(heading);
     onStage(stage, intent);
     return true;
