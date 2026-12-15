@@ -139,3 +139,55 @@ test('A delayed report inspection leaves the newer text selection active', async
     held.release();
   }
 });
+
+for (const target of ['path', 'format']) {
+  test(`A delayed new report inspection preserves editing the ${target}`, async ({ reviewer }) => {
+    const { page } = reviewer;
+    await openSave(reviewer);
+    const inspected = await holdAction(page, 'report/inspect', {
+      json: { id: 'fixture-plan', displayPath: 'fixture target', existed: false },
+    });
+    let writes = 0;
+    await page.route(new URL('/api/report/export', page.url()).href, async (route) => {
+      if (route.request().method() !== 'POST') return route.abort();
+      writes++;
+      await route.fulfill({ json: { format: 'html', displayPath: 'fixture target' } });
+    });
+
+    try {
+      const button = page.locator('#report-write');
+      await button.click();
+      await inspected.entered;
+      const selector = `#report-${target}`;
+      const field = page.locator(selector);
+      if (target === 'path') await selectEnd(page, field);
+      else await field.focus();
+      const read = await observeEditor(page, selector);
+      const { scrollY: initialScroll, ...before } = await read();
+      const initialTop = await field.evaluate((node) => node.getBoundingClientRect().top);
+      inspected.release();
+
+      const status = page.locator('#report-target');
+      await expect(status).not.toHaveText('Checking report target…');
+      await expect.soft(status).toContainText('No report was written', { timeout: 500 });
+      await expect.soft(button).toBeEnabled({ timeout: 500 });
+      const { scrollY, ...after } = await read();
+      expect.soft(after).toEqual(before);
+      if (scrollY !== initialScroll) {
+        const top = await field.evaluate((node) => node.getBoundingClientRect().top);
+        expect.soft(top).toBeCloseTo(initialTop, 0);
+      }
+      expect(writes).toBe(0);
+
+      if (target === 'path') {
+        await page.keyboard.type('X');
+        await expect(field).toHaveValue(`${before.value.slice(0, -1)}X`);
+      } else {
+        await page.keyboard.press('ArrowDown');
+        await expect(field).toHaveValue('markdown');
+      }
+    } finally {
+      inspected.release();
+    }
+  });
+}
