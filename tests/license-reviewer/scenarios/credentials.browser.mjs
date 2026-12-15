@@ -104,8 +104,11 @@ async function prepareDestination(reviewer) {
       });
     });
   }
-  const passwordCleared = () =>
-    password.evaluate((field) => document.activeElement !== field && field.value === '');
+  const passwordMatches = (expected) =>
+    password.evaluate(
+      (field, value) => field.type === 'password' && field.value === value,
+      expected
+    );
   const inspectFocus = (expected, caret) =>
     observation.evaluate((read, { expected, caret }) => read(expected, caret), { expected, caret });
   const statusIsClear = () =>
@@ -180,7 +183,9 @@ async function prepareDestination(reviewer) {
   await focusPassword();
   await typePassword(seed);
   await page.keyboard.press('Tab');
+  expect(await passwordMatches(seed), 'seed remains masked after blur').toBe(true);
   await applySettings(seedGate);
+  expect(await passwordMatches(seed), 'seed remains masked after acknowledgement').toBe(true);
   expect((await readRequests()).settings).toEqual([
     {
       hasPassword: true,
@@ -203,7 +208,8 @@ async function prepareDestination(reviewer) {
     holdPreview,
     holdSettings,
     inspectFocus,
-    passwordCleared,
+    passwordMatches,
+    seed,
     middle,
     prefix,
     readRequests,
@@ -236,6 +242,7 @@ for (const paused of [false, true]) {
     const initial = await destination.readRequests();
     const acknowledgement = destination.holdSettings();
     await destination.focusPassword();
+    await page.keyboard.press('ControlOrMeta+a');
     await destination.watchFocus();
     await destination.typePassword(prefix);
     if (paused) await page.clock.runFor(1000);
@@ -297,9 +304,10 @@ for (const paused of [false, true]) {
           ]
         : [{ hasPassword: true, replacementMatches: true }]
     );
-    expect(await destination.passwordCleared(), 'accepted password cleared after departure').toBe(
-      true
-    );
+    expect(
+      await destination.passwordMatches(paused ? edited : replacement),
+      'accepted password stays masked after departure'
+    ).toBe(true);
     expect(await destination.retainsPassword(), 'replacement retained in UI').toBe(true);
     expect(
       (await destination.readSetup()).destinationDatabaseConnection.passwordRetained === true
@@ -338,7 +346,9 @@ test('Destination credentials survive TLS changes and are invalidated by a chang
   expect(Boolean(afterTls.preview), 'new configuration requires a fresh preview').toBe(false);
 
   await page.clock.runFor(1000);
-  expect(await destination.inspectFocus('', 0)).toEqual(intactFocus);
+  expect(await destination.inspectFocus(destination.seed, destination.seed.length)).toEqual(
+    intactFocus
+  );
   const whileFocused = await destination.readRequests();
   record({ previewsWhileFocused: whileFocused.previews - initialRequests.previews });
   expect(whileFocused.settings.slice(initialRequests.settings.length)).toMatchObject([
@@ -349,6 +359,10 @@ test('Destination credentials survive TLS changes and are invalidated by a chang
   );
   await page.keyboard.press('Tab');
   await destination.finishPreview(deferredPreview);
+  expect(
+    await destination.passwordMatches(destination.seed),
+    'deferred TLS sync keeps the password'
+  ).toBe(true);
   const afterBlur = await destination.readRequests();
   record({ previewsAfterBlur: afterBlur.previews - whileFocused.previews });
   expect(afterBlur.previews, 'one fresh preview after blur').toBe(whileFocused.previews + 1);
@@ -358,6 +372,7 @@ test('Destination credentials survive TLS changes and are invalidated by a chang
   await page.locator('input[name=databaseHost]').fill(changedHost);
   await page.keyboard.press('Tab');
   await destination.applySettings(changedAccount);
+  expect(await destination.passwordMatches(''), 'changed account clears the field').toBe(true);
   const changed = (await destination.readSetup()).destinationDatabaseConnection;
   const accountChanged = changed.host === changedHost;
   record({ accountChanged, retainedAfterAccountChange: changed.passwordRetained === true });
@@ -367,4 +382,59 @@ test('Destination credentials survive TLS changes and are invalidated by a chang
   expect(
     (await destination.readRequests()).settings.slice(afterBlur.settings.length)
   ).toMatchObject([{ hasPassword: false }]);
+});
+
+test('A TLS edit made before the password acknowledgement keeps the accepted password', async ({
+  reviewer,
+}) => {
+  const { page } = reviewer;
+  const destination = await prepareDestination(reviewer);
+  const initial = await destination.readRequests();
+  const passwordAcknowledgement = destination.holdSettings();
+  const tlsAcknowledgement = destination.holdSettings();
+  const preview = destination.holdPreview();
+
+  await destination.focusPassword();
+  await page.keyboard.press('ControlOrMeta+a');
+  await destination.typePassword(destination.replacement);
+  await page.keyboard.press('Tab');
+  await page.clock.runFor(500);
+  expect(await passwordAcknowledgement.fetched).toBe(200);
+
+  await page.locator('select[name=databaseTls]').selectOption('disable');
+  expect(await destination.passwordMatches(destination.replacement)).toBe(true);
+  passwordAcknowledgement.release();
+  await destination.applySettings(tlsAcknowledgement);
+  await destination.finishPreview(preview);
+  expect((await destination.readRequests()).settings.slice(initial.settings.length)).toMatchObject([
+    { hasPassword: true, replacementMatches: true },
+    { hasPassword: false },
+  ]);
+  expect(await destination.passwordMatches(destination.replacement)).toBe(true);
+
+  // Exercise the real UI and confirmation refresh without reaching the database
+  // test route, which does not use the fixture's database adapter.
+  const tested = await page.evaluateHandle(() => {
+    let body;
+    const fetch = window.fetch;
+    window.fetch = (url, options) => {
+      if (
+        options?.method === 'POST' &&
+        new URL(url, location.href).pathname === '/api/database/test'
+      ) {
+        const request = JSON.parse(options.body);
+        body = { role: request.role, sentDraft: 'databaseConnection' in request };
+        return Promise.resolve(Response.json({}));
+      }
+      return fetch(url, options);
+    };
+    return () => body;
+  });
+  await page.locator('#database-test').click();
+  await expect(page.locator('#database-test-result')).toHaveText('Applied connection passed.');
+  expect(await tested.evaluate((read) => read())).toEqual({
+    role: 'destination',
+    sentDraft: false,
+  });
+  expect(await destination.passwordMatches(destination.replacement)).toBe(true);
 });

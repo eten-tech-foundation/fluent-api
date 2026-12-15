@@ -40,7 +40,7 @@ const help = [
   ],
   [
     '#setup [name="databasePassword"]',
-    'Dots indicate a retained password. Enter a password to replace it. A blank field retains the password when the connection details and TLS setting stay the same.',
+    'A password you enter stays masked for this connection. A blank field keeps a retained password for the same account, including when TLS changes. Clear password, switching connection modes or roles, and changing the database account reset the field.',
   ],
   [
     '#setup [name="databaseClearPassword"]',
