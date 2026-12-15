@@ -1,5 +1,7 @@
 # Fluent API
 
+> Licensing implementation: text and recording notices are separate. See the [current delivery and operations](docs/features/tts-licence-ingestion/release-delivery.md) for classification authority and the three-release rollout.
+
 Backend API for the Fluent Bible-translation platform: organizations run translation Projects whose Milestones move through workflow phases via Chapter Assignments, governed by scoped role grants.
 Single context; this file is the glossary for the whole repo.
 
@@ -77,9 +79,9 @@ user or organization. Only _allowed_ permits synthesis.
 _Avoid_: "TTS permission", "TTS access" — those mean the user-level `TTS_USE`.
 
 **Unknown (licence status)**:
-Nobody has decided yet. Treated exactly like _forbidden_ for synthesis, and it
-is what "flagged for review" means. New or unrecognised licences land here
-(deny-by-default).
+The evidence does not establish permission to synthesize speech. Both a
+missing classification and an explicit _unknown_ decision block synthesis.
+Only a missing classification puts a notice on the new-notice backlog.
 _Avoid_: "pending", "unreviewed", or "flagged" as a separate state.
 
 **Licence notice**:
@@ -89,8 +91,9 @@ licence field.
 _Avoid_: "license type", "license code".
 
 **All rights reserved**:
-A licence notice that reserves all rights. Always _forbidden_ — the one hard
-rule.
+The classifier proposes _forbidden_ when it matches this wording. A human
+override requires a rationale. The reviewer warns before the change and
+preserves the original decision.
 
 **Licence fence**:
 The single place in the web client that reads a Bible's TTS licence status
@@ -99,8 +102,10 @@ only; recorded audio is unaffected.
 
 **Bible**:
 Fluent's own record of a source edition — its name, abbreviation, language,
-and which provider resources it is built from and plays. Holds Fluent's
-records and choices, never provider facts.
+and which provider resources it is built from and plays. Release 1 keeps
+provider identity and audio availability on the Bible for compatibility.
+Release 2 moves consumers to the linked text resource. Release 3 removes
+the old columns.
 _Avoid_: "edition" for this record; a provider's edition is a provider resource.
 
 **Provider resource**:
