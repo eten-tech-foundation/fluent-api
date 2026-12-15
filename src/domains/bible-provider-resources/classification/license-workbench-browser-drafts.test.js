@@ -32,6 +32,7 @@ it('consumes one navigation intent while the row acknowledgement is outstanding'
     elements: { search: field(), status: field(), source: field(), reviewState: field() },
   });
   vi.stubGlobal('window', window);
+  vi.stubGlobal('document', new EventTarget());
   vi.stubGlobal('history', history);
   vi.stubGlobal('location', new URL('http://localhost/?stage=review'));
   try {
