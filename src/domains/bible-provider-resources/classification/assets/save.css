@@ -76,6 +76,11 @@
   overflow-wrap: anywhere;
 }
 
+/* Keep Save feedback at the existing line height above the report controls. */
+:is(#save-readiness, #save-result, #changes-availability).action-feedback:not(:empty) {
+  padding-block: 0;
+}
+
 .action-feedback[data-state='busy'] {
   border-color: #af7713;
   background: #fff9e8;
@@ -125,6 +130,31 @@
 
 @media (prefers-reduced-motion: reduce) {
   .download-trigger[aria-disabled='true']::after {
+    animation: none;
+  }
+}
+
+:where(
+    #report-write,
+    #stop,
+    #reconcile-save,
+    #source-inspect,
+    #source-resolution button,
+    .review-editor button
+  )[aria-busy='true']::after {
+  content: '';
+  display: inline-block;
+  width: 0.75em;
+  height: 0.75em;
+  margin-inline-start: 0.45em;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: save-spin 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button[aria-busy='true']::after {
     animation: none;
   }
 }

@@ -18,7 +18,8 @@ export function reviewEditorFields(item) {
   const state = node('p');
   const count = node('span');
   const warning = node('p', '', 'notice');
-  const feedback = node('p');
+  const feedback = node('p', undefined, 'action-feedback');
+  feedback.id = 'review-edit-status';
   feedback.setAttribute('role', 'status');
   const decisionLabel = node('label', 'Permission');
   const commentLabel = node('label', 'Optional comment');
@@ -27,6 +28,7 @@ export function reviewEditorFields(item) {
   const button = (text, run) => {
     const el = node('button', text);
     el.type = 'button';
+    el.setAttribute('aria-describedby', feedback.id);
     el.addEventListener('click', run);
     return el;
   };
@@ -377,12 +379,14 @@ export function createReviewDiscard({
   replace,
   report,
   waiting,
+  progress = () => {},
 }) {
   let revision = 0;
   return {
     invalidate() {
       revision++;
       waiting(false);
+      progress(false);
     },
     async load() {
       const attempt = ++revision;
@@ -398,6 +402,7 @@ export function createReviewDiscard({
         return true;
       }
       try {
+        progress(true);
         const setup = await readSetup();
         if (!stillApplies(setup)) return;
         waiting(true);
@@ -407,7 +412,10 @@ export function createReviewDiscard({
         if (stillApplies())
           report(`Could not load the session version. Your draft is still here. ${error.message}`);
       } finally {
-        if (ownsDiscard()) waiting(false);
+        if (ownsDiscard()) {
+          waiting(false);
+          progress(false);
+        }
       }
     },
   };
@@ -465,4 +473,13 @@ export function reviewShortcuts({ back, decision, comment, change, mark, next, r
       else void move(key === 'j' ? 'nextId' : 'previousId');
     }
   };
+}
+
+export function showReviewEditFeedback(
+  feedback,
+  text,
+  state = text.endsWith('…') ? 'busy' : 'ready'
+) {
+  feedback.dataset.state = state;
+  feedback.textContent = text;
 }

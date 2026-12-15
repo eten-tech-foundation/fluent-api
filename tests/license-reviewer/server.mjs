@@ -64,8 +64,9 @@ if (profiles.includes('settings')) {
     '../../src/domains/bible-provider-resources/classification/assets/practice-example.json',
     import.meta.url
   );
-  for (const file of ['input.json', 'alternate.json'])
-    await copyFile(example, join(directory, file));
+  await Promise.all(
+    ['input.json', 'alternate.json'].map((file) => copyFile(example, join(directory, file)))
+  );
 }
 
 function refuse(effect) {

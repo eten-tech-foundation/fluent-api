@@ -28,6 +28,9 @@ function browserControls() {
     getElementById(id) {
       if (!controls.has(id))
         controls.set(id, {
+          dataset: {},
+          setAttribute: vi.fn(),
+          removeAttribute: vi.fn(),
           addEventListener(event, callback) {
             this[event] = callback;
           },
@@ -382,14 +385,25 @@ it('allows source comparison while a failed preview blocks Save', async () => {
   const { controls } = browserControls();
   vi.resetModules();
   try {
-    const { initSave } = await import('./assets/save.js');
+    const { initSave, renderSave } = await import('./assets/save.js');
     const request = vi.fn().mockRejectedValue(new Error('Source currently unavailable'));
+    const setup = { state: 'reviewing', sourceChanged: true, loadRevision: 1, contentRevision: 1 };
     let busy = true;
-    initSave({ request, isBlocked: () => true, canReconcileSource: () => !busy });
-    await controls.get('source-inspect').click();
+    initSave({
+      request,
+      getSetup: () => setup,
+      isBlocked: () => true,
+      canReconcileSource: () => !busy,
+    });
+    renderSave(setup);
+    const compare = controls.get('source-inspect');
+    expect(compare.disabled).toBe(true);
+    await compare.click();
     expect(request).not.toHaveBeenCalled();
     busy = false;
-    await controls.get('source-inspect').click();
+    renderSave(setup);
+    expect(compare.disabled).toBe(false);
+    await compare.click();
     expect(request).toHaveBeenCalledExactlyOnceWith('source/reconcile', 'POST', {});
     expect(controls.get('source-resolution-status').textContent).toBe(
       'Source currently unavailable'

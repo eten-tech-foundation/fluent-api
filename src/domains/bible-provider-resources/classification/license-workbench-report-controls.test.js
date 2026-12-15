@@ -8,6 +8,8 @@ async function reportControls(request = vi.fn()) {
         id,
         Object.assign(new EventTarget(), {
           value: '',
+          dataset: {},
+          setAttribute: vi.fn(),
           querySelector: () => element(`${id}-summary`),
         })
       );

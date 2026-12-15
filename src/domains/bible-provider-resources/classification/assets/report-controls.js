@@ -29,6 +29,7 @@ let blocked = false;
 let generation = 0;
 let attempt;
 let message = '';
+let messageState = '';
 let suggestedPath = '';
 let pathEdited = false;
 let exportedReport;
@@ -86,12 +87,17 @@ function renderControls() {
         : attempt?.step === 'confirming'
           ? 'Confirm whether to overwrite the existing report.'
           : reason || message;
+  const writing = attempt?.step === 'writing';
+  const checking = attempt?.step === 'checking';
+  exportButton.setAttribute('aria-busy', String(writing || checking));
+  status.dataset.state = attempt ? 'busy' : reason ? '' : messageState;
   if (status.textContent !== text) status.textContent = text;
 }
 
-function finish(text, pending) {
+function finish(text, pending, state = '') {
   attempt = undefined;
   message = text;
+  messageState = state;
   const wasConfirming = confirmation.open;
   if (wasConfirming) confirmation.close();
   renderControls();
@@ -188,10 +194,10 @@ export function initReportControls(request, getSetup, recover, token, settingsPe
       exportedReport = result;
       exportedFile.textContent = `Last export: ${result.format} report · ${result.displayPath}`;
       actions.hidden = false;
-      finish(`Exported ${result.format} report.`, pending);
+      finish(`Exported ${result.format} report.`, pending, 'ready');
     } catch (error) {
       await recover(error.message, { intent: pending.intent });
-      finish(`${error.message} Choose Export report to check the target again.`, pending);
+      finish(`${error.message} Choose Export report to check the target again.`, pending, 'error');
     }
   }
 
@@ -248,7 +254,7 @@ export function initReportControls(request, getSetup, recover, token, settingsPe
         return;
       }
       await recover(error.message, { intent: pending.intent });
-      finish(error.message, pending);
+      finish(error.message, pending, 'error');
     }
   });
 

@@ -46,7 +46,8 @@ export function renderExactPreview(
     viewToken,
     next.preview?.conflicts.length,
     next.preview?.saved && sameSave && receipt.operationId,
-    !settingsBusy && ['saved', 'previewed'].includes(next.state)
+    !settingsBusy && ['saved', 'previewed'].includes(next.state),
+    next.state === 'saved' ? '' : readiness
   );
   const technical = document.getElementById('preview-technical');
   technical.hidden = !next.preview || unavailable || !['saved', 'previewed'].includes(next.state);
@@ -68,7 +69,9 @@ export function renderExactPreview(
       : saveStatusUnconfirmed()
         ? 'Save acknowledgment is unresolved. Inspect actual targets before another mutation.'
         : dirty
-          ? `Updating destination settings: ${dirty}.`
+          ? readiness && readiness !== 'Preparing preview…'
+            ? 'Preview is waiting for the destination settings above.'
+            : `Updating destination settings: ${dirty}.`
           : 'Waiting for the row edit to be kept in this session.';
     return;
   }
@@ -337,6 +340,11 @@ export function createSavePreview({
     const before = getSetup();
     busy = true;
     previewPending = isPreview;
+    const attestationStatus = isPreview ? null : document.getElementById('attestation-status');
+    if (attestationStatus) {
+      attestationStatus.dataset.state = 'busy';
+      attestationStatus.textContent = 'Attesting the exact review hash…';
+    }
     invalidateReportSelection();
     sync();
     try {
@@ -381,6 +389,7 @@ export function createSavePreview({
     } finally {
       busy = false;
       previewPending = false;
+      if (attestationStatus) attestationStatus.textContent = '';
       sync();
     }
   }

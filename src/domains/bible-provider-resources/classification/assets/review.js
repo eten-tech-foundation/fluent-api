@@ -8,6 +8,7 @@ import {
   ReviewDraftSourceChanged,
   reviewEditorFields,
   reviewShortcuts,
+  showReviewEditFeedback,
 } from './review-edit-feedback.js';
 import { appendEvidence, node, reviewChip } from './review-evidence.js';
 import {
@@ -211,7 +212,7 @@ function reviewEditor(item, refreshEvidence) {
     feedback: (text, failed = false, conflict = false, refreshOnly = false) => {
       if (!currentEditor()) return;
       invalidateDiscard();
-      feedback.textContent = text;
+      showReviewEditFeedback(feedback, text, failed || conflict ? 'error' : undefined);
       retry.textContent = refreshOnly ? 'Refresh review' : 'Retry sync';
       retry.hidden = !failed;
       useSession.hidden = !conflict && !refreshOnly;
@@ -278,8 +279,9 @@ function reviewEditor(item, refreshEvidence) {
       } else setDraftDirty(false);
       refreshSetup(setup);
     },
-    report: (message) => (feedback.textContent = message),
+    report: (message) => showReviewEditFeedback(feedback, message, 'error'),
     waiting: (value) => (retry.disabled = value),
+    progress: (value) => useSession?.setAttribute('aria-busy', String(value)),
   });
   invalidateDiscard = discard.invalidate;
   useSession = button('Discard my local edit and load the session version', discard.load);
