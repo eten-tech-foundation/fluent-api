@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { serve } from '@hono/node-server';
 
 import { shutdownInFlightGenerations } from '@/domains/assistant/assistant.cache';
+import { startProgressBibleOrgSync } from '@/domains/progressbible-orgs/progressbible-orgs.scheduler';
 import { reclaimOrphanedStorageObjects } from '@/domains/verse-audio/verse-audio.service';
 import env from '@/env';
 import { initializeAudioStorage, isAudioStorageConfigured } from '@/lib/audio-storage';
@@ -66,6 +67,10 @@ async function startServer() {
       }
     })();
 
+    // ProgressBible's organization list: synced in the background now and on a schedule.
+    // An outage there is logged and retried; it never delays or fails startup.
+    const stopProgressBibleOrgSync = startProgressBibleOrgSync();
+
     void Promise.allSettled([queueReady, blobVerified, audioReady]).then((results) => {
       for (const result of results) {
         if (result.status === 'rejected') {
@@ -80,6 +85,7 @@ async function startServer() {
       logger.info(`${signal} received, shutting down server`);
       try {
         if (audioReclaimInterval) clearInterval(audioReclaimInterval);
+        stopProgressBibleOrgSync();
         // Stop the monitor's timer now but drain its in-flight sweep alongside
         // the listener close. Awaiting it first would hold the socket open for
         // up to DLQ_SHUTDOWN_TIMEOUT_MS of the orchestrator's grace period.
