@@ -8,6 +8,7 @@ const commentSelector = 'textarea[name=reviewComment]';
 const draftPath = '/api/review/draft';
 const estimatePath = '/api/ai/estimate';
 const kept = 'Kept in session · awaiting Save';
+const fromPage = (page) => (request) => request.frame().page() === page;
 
 async function openComment(reviewer) {
   const { page } = reviewer;
@@ -400,7 +401,7 @@ for (const recovery of ['newer revision', 'failed read']) {
       await expect(peer.locator(commentSelector)).toHaveValue('A local');
       await peerEdit(peer, 'reviewComment');
     } else {
-      failedRead = reviewer.holdResponse('GET', `/api/review/${rowId}`, () => true);
+      failedRead = reviewer.holdResponse('GET', `/api/review/${rowId}`, fromPage(page));
     }
     const before = (await reviewer.readSetup()).contentRevision;
     gate.release();
@@ -440,11 +441,7 @@ for (const outcome of ['newer conflict', 'newer edit']) {
     await expect(feedback).toContainText('B reply');
     const discard = page.getByRole('button', { name: /Discard my local edit/ });
     const retry = page.getByRole('button', { name: 'Retry sync' });
-    const gate = reviewer.holdResponse(
-      'GET',
-      '/api/setup',
-      (request) => request.frame().page() === page
-    );
+    const gate = reviewer.holdResponse('GET', '/api/setup', fromPage(page));
     await discard.click();
     expect(await gate.fetched).toBe(200);
 
@@ -489,11 +486,7 @@ test('Discard keeps the draft guarded until a replacement row is ready', async (
   await expect(feedback).toContainText('B reply');
   const discard = page.getByRole('button', { name: /Discard my local edit/ });
   const retry = page.getByRole('button', { name: 'Retry sync' });
-  const held = reviewer.holdResponse(
-    'GET',
-    `/api/review/${rowId}`,
-    (request) => request.frame().page() === page
-  );
+  const held = reviewer.holdResponse('GET', `/api/review/${rowId}`, fromPage(page));
   const revision = (await reviewer.readSetup()).contentRevision;
   await discard.click();
   expect(await held.fetched).toBe(200);
@@ -507,11 +500,7 @@ test('Discard keeps the draft guarded until a replacement row is ready', async (
   await expect(comment).toHaveValue('A local');
   await expect(permission).toHaveValue('allowed');
 
-  const failed = reviewer.holdResponse(
-    'GET',
-    `/api/review/${rowId}`,
-    (request) => request.frame().page() === page
-  );
+  const failed = reviewer.holdResponse('GET', `/api/review/${rowId}`, fromPage(page));
   await discard.click();
   expect(await failed.fetched).toBe(200);
   failed.drop();
