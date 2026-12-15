@@ -11,6 +11,13 @@ import { reviewerMatchesPreview, saveStatusUnconfirmed, saveSubmitting } from '.
 const normalPreview = document.getElementById('normal-preview');
 
 const previewResult = document.getElementById('preview-result');
+const changedPreviewMessage =
+  'The preview changed in another tab. Check the current destination and reviewer.';
+const stalePreviewErrors = [
+  'Stale configuration revision',
+  'Stale license workflow content revision',
+  changedPreviewMessage,
+];
 export function renderExactPreview(
   next,
   { dirty, practiceBusy, sessionUnconfirmed, settingsBusy, savedViewBusy, readiness }
@@ -209,11 +216,39 @@ export function createSavePreview({
   recover,
 }) {
   let previewError = '';
+  let staleAttempt;
   let previewPending = false;
   let busy = false;
   let previewEdit = 0;
   let retryingSave = '';
   let lastToken;
+  function clearError() {
+    previewError = '';
+    staleAttempt = undefined;
+  }
+  function replacesStaleAttempt(next, attempt) {
+    const preview = next?.preview;
+    return (
+      attempt &&
+      preview?.token &&
+      preview.token !== attempt.expectedPreviewToken &&
+      next.loadRevision === attempt.loadRevision &&
+      next.stateRevision > attempt.stateRevision &&
+      next.state === 'previewed' &&
+      !next.sourceChanged &&
+      !next.activeOperationId &&
+      !unconfirmed() &&
+      !saveStatusUnconfirmed() &&
+      !saveChanges() &&
+      !hasUnsavedReviewDraft() &&
+      !preview.saved &&
+      !preview.conflicts?.length &&
+      preview.configurationRevision === next.configurationRevision &&
+      preview.contentRevision === next.contentRevision &&
+      preview.reviewer === attempt.reviewedBy &&
+      reviewerMatchesPreview(next)
+    );
+  }
   function saveFailure(next) {
     return next.sessionSave?.state === 'failed' &&
       next.sessionSave.operationId !== retryingSave &&
@@ -273,14 +308,14 @@ export function createSavePreview({
   ];
   for (const retry of retries)
     retry.addEventListener('click', () => {
-      previewError = '';
+      clearError();
       retryingSave = getSetup().sessionSave?.operationId;
       schedulePreview(true);
       sync();
     });
   function change() {
     previewEdit++;
-    previewError = '';
+    clearError();
   }
   field.addEventListener('input', () => {
     change();
@@ -297,6 +332,7 @@ export function createSavePreview({
     )
       return;
     const edit = previewEdit;
+    const before = getSetup();
     busy = true;
     previewPending = isPreview;
     invalidateReportSelection();
@@ -307,18 +343,39 @@ export function createSavePreview({
       // The operation has settled. Render its status with the local lock released.
       busy = false;
       render(current);
-      if (isPreview) {
-        if (
-          edit === previewEdit &&
-          result.preview &&
-          current.preview?.token !== result.preview.token
-        )
-          previewError =
-            'The preview changed in another tab. Check the current destination and reviewer.';
+      if (
+        isPreview &&
+        edit === previewEdit &&
+        result.preview &&
+        getSetup().preview?.token !== result.preview.token
+      ) {
+        const attempt = {
+          loadRevision: result.loadRevision,
+          stateRevision: result.stateRevision,
+          reviewedBy: body.reviewedBy,
+          expectedPreviewToken: result.preview.token,
+        };
+        if (!replacesStaleAttempt(getSetup(), attempt)) {
+          staleAttempt = attempt;
+          previewError = changedPreviewMessage;
+        }
       }
     } catch (error) {
-      await recover(error.message, isPreview);
-      if (isPreview && edit === previewEdit) previewError = `Preview failed: ${error.message}`;
+      const attempt =
+        isPreview && error.status === 409 && stalePreviewErrors.includes(error.message)
+          ? {
+              loadRevision: before.loadRevision,
+              stateRevision: before.stateRevision,
+              reviewedBy: body.reviewedBy,
+              expectedPreviewToken: body.expectedPreviewToken,
+            }
+          : undefined;
+      const superseded = () => edit === previewEdit && replacesStaleAttempt(getSetup(), attempt);
+      await recover(error.message, isPreview, superseded);
+      if (isPreview && edit === previewEdit && !superseded()) {
+        staleAttempt = attempt;
+        previewError = `Preview failed: ${error.message}`;
+      }
     } finally {
       busy = false;
       previewPending = false;
@@ -337,6 +394,7 @@ export function createSavePreview({
     },
     change,
     invalidate(message) {
+      staleAttempt = undefined;
       previewError = message;
       sync();
     },
@@ -353,11 +411,12 @@ export function createSavePreview({
     },
     rebase(setup, next) {
       if (
+        replacesStaleAttempt(next, staleAttempt) ||
         setup?.loadRevision !== next.loadRevision ||
         setup?.configurationRevision !== next.configurationRevision ||
         setup?.contentRevision !== next.contentRevision
       )
-        previewError = '';
+        clearError();
       if (
         !previewPending &&
         setup?.loadRevision === next.loadRevision &&
@@ -365,9 +424,11 @@ export function createSavePreview({
         lastToken !== next.preview.token &&
         next.analysis?.pendingReviews &&
         field.value.trim() !== next.preview.reviewer
-      )
+      ) {
+        staleAttempt = undefined;
         previewError =
           'The reviewer changed in another tab. Check the name and prepare the preview again.';
+      }
       if (next.preview || setup?.loadRevision !== next.loadRevision)
         lastToken = next.preview?.token;
     },

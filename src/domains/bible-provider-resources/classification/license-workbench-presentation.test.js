@@ -4,6 +4,7 @@ import {
   createAnalysisProgress,
   evidenceActions,
   inspectionSummary,
+  workflowOperationBusy,
   workflowStatus,
 } from './assets/analysis-progress.js';
 import { licenseWorkbenchPreviewLines } from './assets/preview-text.js';
@@ -408,6 +409,23 @@ it.each(['inspect', 'analysis'])(
     } finally {
       vi.unstubAllGlobals();
     }
+  }
+);
+
+it.each([
+  ['analyzing', null, false],
+  ['previewing', null, false],
+  ['analyzing', 'paid-operation', true],
+  ['inspecting', null, true],
+  ['saving', null, true],
+  ['exporting', null, true],
+  ['reconfiguring', null, true],
+])(
+  'preserves operation locks while settings are editable during %s (%s)',
+  (state, activeOperationId, locked) => {
+    const setup = { state, activeOperationId };
+    expect(workflowOperationBusy(setup)).toBe(true);
+    expect(workflowOperationBusy(setup, true)).toBe(locked);
   }
 );
 

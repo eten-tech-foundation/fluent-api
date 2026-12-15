@@ -1,8 +1,61 @@
+import { node } from './review-evidence.js';
+
+export function reviewEditorFields(item) {
+  const editor = node('section', undefined, 'review-editor');
+  const decision = node('select');
+  decision.name = 'status';
+  for (const [status, key] of [
+    ['allowed', 'A'],
+    ['forbidden', 'F'],
+    ['unknown', 'U'],
+  ])
+    decision.append(new Option(`${status[0].toUpperCase() + status.slice(1)} (${key})`, status));
+  decision.value = item.status;
+  const comment = node('textarea');
+  comment.name = 'reviewComment';
+  comment.maxLength = 2000;
+  comment.value = item.reviewComment ?? '';
+  const state = node('p');
+  const count = node('span');
+  const warning = node('p', '', 'notice');
+  const feedback = node('p');
+  feedback.setAttribute('role', 'status');
+  const decisionLabel = node('label', 'Permission');
+  const commentLabel = node('label', 'Optional comment');
+  decisionLabel.append(decision);
+  commentLabel.append(comment);
+  const button = (text, run) => {
+    const el = node('button', text);
+    el.type = 'button';
+    el.addEventListener('click', run);
+    return el;
+  };
+  const guide = node('details');
+  guide.append(
+    node('summary', 'Keyboard shortcuts'),
+    node(
+      'p',
+      'J / K: next / previous. A / F / U: Allowed / Forbidden / Unknown. R: mark reviewed. Shift+Enter: mark reviewed and next. Ctrl+Backspace: revert. Escape: back to results. Shift+Enter also works in Permission and Optional comment. Other editing keys keep their ordinary behavior. Tab leaves the field.'
+    )
+  );
+  editor.append(state, decisionLabel, warning, commentLabel);
+  return { editor, decision, comment, state, count, warning, feedback, button, guide };
+}
+
 const fields = ['status', 'reviewComment'];
 const fieldValue = (values, field) => values[field] ?? null;
 
 // The accepted row can move ahead while a focused control still displays its previous base.
-export function createDraftSync(item, { send, values, write, dirty, feedback, refresh }) {
+export class ReviewDraftSourceChanged extends Error {
+  constructor() {
+    super('The loaded source changed. Discard your local edit to return to the current review.');
+  }
+}
+
+export function createDraftSync(
+  item,
+  { send, values, write, dirty, feedback, refresh, prepare, stillPreparing }
+) {
   let generation = 0;
   let kept = 0;
   const changedAt = new Map();
@@ -13,6 +66,7 @@ export function createDraftSync(item, { send, values, write, dirty, feedback, re
   let receipt;
   let running;
   let failed = false;
+  let finishPreparation;
   let conflict;
   let action;
 
@@ -44,7 +98,7 @@ export function createDraftSync(item, { send, values, write, dirty, feedback, re
       if (before.changedAt.get(field) > kept) edit[field] = before.values[field];
     return edit;
   }
-  function stop(error, rejected) {
+  function stop(error, rejected, discardOnly = false) {
     failed = true;
     conflict = rejected;
     const server = conflict?.values;
@@ -54,8 +108,8 @@ export function createDraftSync(item, { send, values, write, dirty, feedback, re
       server
         ? `Review changed. Current session decision: ${server.status}. Comment: ${server.reviewComment ?? '(none)'}. Retry sync to apply your local edit, or discard it.`
         : error,
-      true,
-      Boolean(conflict),
+      !discardOnly,
+      discardOnly || Boolean(conflict),
       Boolean(receipt)
     );
     return false;
@@ -79,6 +133,18 @@ export function createDraftSync(item, { send, values, write, dirty, feedback, re
     pending = undefined;
     receipt = { ack, kind: body.kind };
   }
+  function waitForPreparation() {
+    return new Promise((resolve) => {
+      const timeout = setTimeout(finish, 15_000, false);
+      function finish(ready) {
+        clearTimeout(timeout);
+        finishPreparation = undefined;
+        resolve(ready);
+      }
+      finishPreparation = finish;
+      feedback('Waiting for preparation before syncing…');
+    });
+  }
   async function drain() {
     while (receipt || pending || kept < generation || action) {
       if (receipt) {
@@ -91,6 +157,22 @@ export function createDraftSync(item, { send, values, write, dirty, feedback, re
           return stop('Edit kept in session. Refresh the review to check the latest version.');
         }
         continue;
+      }
+      try {
+        const preparation = prepare?.(!pending);
+        const fresh = preparation && (await preparation);
+        if (fresh === false) {
+          if (!(await waitForPreparation()))
+            return stop('Could not confirm preparation finished. Retry sync to check the session.');
+          continue;
+        }
+        if (fresh) observe(fresh);
+      } catch (error) {
+        return stop(
+          `Could not sync. ${error.message}`,
+          undefined,
+          error instanceof ReviewDraftSourceChanged
+        );
       }
       if (!pending) {
         // The action separates earlier inputs from typing that followed its click.
@@ -186,6 +268,12 @@ export function createDraftSync(item, { send, values, write, dirty, feedback, re
     reconcile,
     schedule,
     flush,
+    resume() {
+      if (finishPreparation && !stillPreparing()) finishPreparation(true);
+    },
+    cancelPreparation() {
+      finishPreparation?.(false);
+    },
     get generation() {
       return generation;
     },

@@ -1,6 +1,10 @@
 import { expect, it, vi } from 'vitest';
 
-import { createDraftSync, createReviewDiscard } from './assets/review-edit-feedback.js';
+import {
+  createDraftSync,
+  createReviewDiscard,
+  ReviewDraftSourceChanged,
+} from './assets/review-edit-feedback.js';
 
 function gate() {
   let release;
@@ -10,7 +14,12 @@ function gate() {
   return { promise, release };
 }
 
-function draftEditor({ send, refresh = async (ack) => ({ ...ack.values, ...ack }) } = {}) {
+function draftEditor({
+  send,
+  prepare,
+  stillPreparing,
+  refresh = async (ack) => ({ ...ack.values, ...ack }),
+} = {}) {
   const item = {
     id: 'row',
     epoch: 'session',
@@ -27,6 +36,8 @@ function draftEditor({ send, refresh = async (ack) => ({ ...ack.values, ...ack }
   const sync = createDraftSync(item, {
     dirty,
     feedback,
+    prepare,
+    stillPreparing,
     values: () => ({ ...controls }),
     write(field, value, force) {
       if (!force && focus === field) return false;
@@ -304,3 +315,89 @@ it.each(['failed detail', 'intervening edit', 'current detail'])(
     }
   }
 );
+
+it('checks the current row before sending an edit queued during estimate preparation', async () => {
+  const ready = gate();
+  const { sync, edit, commands, controls, focus, stored } = draftEditor({
+    prepare: () => ready.promise,
+  });
+  focus('reviewComment');
+  edit('reviewComment', 'During estimate');
+  const departure = sync.flush();
+  expect(commands).toEqual([]);
+  edit('reviewComment', 'Latest local text');
+  stored.status = 'allowed';
+  ready.release({ contentRevision: 2, status: 'allowed' });
+  expect(await departure).toBe(true);
+  expect(commands).toEqual([
+    expect.objectContaining({ contentRevision: 2, reviewComment: 'Latest local text' }),
+  ]);
+  expect(commands[0]).not.toHaveProperty('status');
+  expect(controls).toEqual({ status: 'allowed', reviewComment: 'Latest local text' });
+});
+
+it('keeps guarded departure waiting for the latest draft through peer preparation', async () => {
+  let preparing = true;
+  const { sync, edit, commands } = draftEditor({
+    prepare: () => (preparing ? false : { contentRevision: 2 }),
+    stillPreparing: () => preparing,
+  });
+  edit('reviewComment', 'Before settlement');
+  const departure = sync.flush();
+  expect(commands).toEqual([]);
+  edit('reviewComment', 'After more typing');
+  preparing = false;
+  sync.resume();
+  expect(await departure).toBe(true);
+  expect(commands).toEqual([
+    expect.objectContaining({ contentRevision: 2, reviewComment: 'After more typing' }),
+  ]);
+});
+
+it.each(['read failure', 'missing observation'])(
+  'releases guarded departure after %s and retains the edit for retry',
+  async (failure) => {
+    vi.useFakeTimers();
+    try {
+      const { sync, edit, commands, feedback, controls } = draftEditor({ prepare: () => false });
+      edit('reviewComment', 'Local note');
+      const departure = sync.flush();
+      if (failure === 'read failure') sync.cancelPreparation();
+      else await vi.advanceTimersByTimeAsync(15_000);
+      expect(await departure).toBe(false);
+      expect(commands).toEqual([]);
+      expect(controls.reviewComment).toBe('Local note');
+      expect(feedback).toHaveBeenLastCalledWith(
+        expect.stringContaining('Retry sync'),
+        true,
+        false,
+        false
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+);
+
+it('offers discard for a replaced source and sends no stale draft', async () => {
+  let preparing = true;
+  const { sync, edit, commands, feedback } = draftEditor({
+    prepare: () => {
+      if (preparing) return false;
+      throw new ReviewDraftSourceChanged();
+    },
+    stillPreparing: () => preparing,
+  });
+  edit('reviewComment', 'Old source edit');
+  const departure = sync.flush();
+  preparing = false;
+  sync.resume();
+  expect(await departure).toBe(false);
+  expect(commands).toEqual([]);
+  expect(feedback).toHaveBeenLastCalledWith(
+    expect.stringContaining('Discard your local edit'),
+    false,
+    true,
+    false
+  );
+});

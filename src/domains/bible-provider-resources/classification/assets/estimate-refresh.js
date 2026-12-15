@@ -75,7 +75,7 @@ export function createEstimateRefresh({
       if (scopeNotice.textContent !== message) scopeNotice.textContent = message;
     }
   }
-  let running = false;
+  let preparation;
   let selecting = false;
   let timer;
   const retry = document.getElementById('retry-estimate');
@@ -89,9 +89,13 @@ export function createEstimateRefresh({
       (dirty() || !next.paidEstimate)
     );
   }
-  function schedule() {
+  function cancelTimer() {
     window.clearTimeout(timer);
-    if (!running && !error && readyToRefresh(getSetup())) timer = window.setTimeout(refresh, 220);
+    timer = undefined;
+  }
+  function schedule() {
+    if (preparation || error || !readyToRefresh(getSetup())) cancelTimer();
+    else timer ??= window.setTimeout(refresh, 220);
   }
   function readyToRefresh(current) {
     return (
@@ -113,12 +117,14 @@ export function createEstimateRefresh({
     scopeNotice.hidden = true;
     generation++;
     error = '';
+    cancelTimer();
     sync();
     schedule();
   }
   async function refresh() {
+    timer = undefined;
     const current = getSetup();
-    if (running || !readyToRefresh(current)) return;
+    if (preparation || error || !readyToRefresh(current)) return;
     const { edits, values } = fields.submission('ai');
     if (edits.size && editScope?.key !== scopeOf(current)) return;
     const { model, sampleCount, cacheDir, noCache } = { ...current, ...values };
@@ -133,7 +139,8 @@ export function createEstimateRefresh({
       return;
     }
     const started = generation;
-    running = true;
+    const attempt = Promise.withResolvers();
+    preparation = attempt.promise;
     sync();
     try {
       const next = await request('ai/estimate', 'POST', {
@@ -166,7 +173,8 @@ export function createEstimateRefresh({
         if (started === generation) error = 'The session could not be reached.';
       }
     } finally {
-      running = false;
+      preparation = undefined;
+      attempt.resolve();
       settle();
       sync();
       schedule();
@@ -182,7 +190,7 @@ export function createEstimateRefresh({
   });
   return {
     async select(body) {
-      if (!available() || running || selecting || error || dirty())
+      if (!available() || preparation || selecting || error || dirty())
         throw new Error('Wait for the current model request estimate.');
       selecting = true;
       sync();
@@ -220,10 +228,16 @@ export function createEstimateRefresh({
       return Boolean(dirty());
     },
     get running() {
-      return running || selecting;
+      return Boolean(preparation) || selecting;
+    },
+    get selecting() {
+      return selecting;
+    },
+    get preparation() {
+      return preparation;
     },
     get blocked() {
-      return Boolean(dirty()) || running || Boolean(error);
+      return Boolean(dirty() || preparation || error);
     },
     message() {
       const current = getSetup();
@@ -240,7 +254,7 @@ export function createEstimateRefresh({
         return `AI settings changed in another tab. ${values.join(' ')} Enter the session value to keep it, or choose Use my conflicting settings.`;
       }
       if (error) return `Model request estimate unavailable. ${error}`;
-      if (needed(getSetup()) || running) return 'Preparing the current model request estimate…';
+      if (needed(getSetup()) || preparation) return 'Preparing the current model request estimate…';
       return '';
     },
   };

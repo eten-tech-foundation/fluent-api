@@ -87,6 +87,17 @@ export function createAnalysisProgress(getSetup, render, isUnconfirmed) {
   };
 }
 
+export const workflowFreePreparation = (next) =>
+  !next.activeOperationId && ['analyzing', 'previewing'].includes(next.state);
+
+export function workflowOperationBusy(next, allowFreePreparation = false) {
+  return (
+    Boolean(next.activeOperationId) ||
+    (!allowFreePreparation && workflowFreePreparation(next)) ||
+    ['inspecting', 'saving', 'exporting', 'reconfiguring'].includes(next.state)
+  );
+}
+
 export function workflowStatus(next, { busy, dirty, starting }) {
   if (next.state === 'uncertain')
     return 'Save outcome uncertain. Check the actual Save targets before continuing.';
@@ -191,7 +202,7 @@ export function inspectionSummary(next, dirtySettings) {
 }
 
 // Observe other tabs without allowing an older GET to overwrite a local mutation or render.
-export function watchSession(fetchApi, token, apply, canRead) {
+export function watchSession(fetchApi, token, apply, canRead, unavailable) {
   let snapshot;
   let generation = 0;
   let writes = 0;
@@ -226,6 +237,7 @@ export function watchSession(fetchApi, token, apply, canRead) {
       observingOperation = Boolean(next.activeOperationId || next.testingDatabase);
       if (snapshot !== JSON.stringify(next)) apply(next);
     } catch {
+      unavailable?.();
       // Keep the acknowledged snapshot until a later read succeeds.
     } finally {
       reading = false;

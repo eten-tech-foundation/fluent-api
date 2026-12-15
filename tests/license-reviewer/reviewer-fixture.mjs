@@ -65,7 +65,9 @@ export const test = base.extend({
     );
     const exited = once(child, 'exit').catch(() => [1]);
     const ready = Promise.withResolvers();
-    child.on('message', ({ url, effect }) => {
+    const previewRead = Promise.withResolvers();
+    child.on('message', ({ url, effect, previewReadHeld }) => {
+      if (previewReadHeld) previewRead.resolve();
       if (url) ready.resolve(url);
       if (effect) unexpected.push(effect);
     });
@@ -121,6 +123,15 @@ export const test = base.extend({
       await use({
         page,
         record,
+        previewReadHeld: previewRead.promise,
+        releasePreviewRead: () => child.send('release preview read'),
+        holdRequest(method, path, matches) {
+          if (!allowed(method, new URL(path, origin), origin))
+            throw new Error('Cannot hold a blocked reviewer request');
+          const gate = responseGate(method, path, matches, record, true);
+          gates.push(gate);
+          return gate;
+        },
         async open() {
           await page.goto(url).catch(() => {
             throw new Error('Reviewer page did not load');
