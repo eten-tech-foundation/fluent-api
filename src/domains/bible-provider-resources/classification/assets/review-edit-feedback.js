@@ -1,21 +1,33 @@
-// Keep each immutable command until its acknowledgement. Retrying a lost reply uses
-// the same mutation ID even when newer keystrokes are already waiting.
-export function createDraftSync(
-  item,
-  { send, values, dirty, feedback, acknowledged, rebaseFields }
-) {
+const fields = ['status', 'reviewComment'];
+const fieldValue = (values, field) => values[field] ?? null;
+
+// The accepted row can move ahead while a focused control still displays its previous base.
+export function createDraftSync(item, { send, values, write, dirty, feedback, refresh }) {
   let generation = 0;
   let kept = 0;
   const changedAt = new Map();
+  const displayed = new Map(fields.map((field) => [field, fieldValue(item, field)]));
+  const bases = new Map();
   let timer;
   let pending;
+  let receipt;
   let running;
   let failed = false;
   let conflict;
   let action;
+
+  function reconcile(field, force = false) {
+    const value = fieldValue(item, field);
+    if ((changedAt.get(field) ?? 0) <= kept && write(field, value, force))
+      displayed.set(field, value);
+  }
+  function observe(fresh) {
+    Object.assign(item, fresh);
+    for (const field of fields) reconcile(field);
+  }
   function schedule(field) {
-    generation++;
-    changedAt.set(field, generation);
+    if ((changedAt.get(field) ?? 0) <= kept) bases.set(field, displayed.get(field));
+    changedAt.set(field, ++generation);
     dirty(true);
     clearTimeout(timer);
     if (!failed) {
@@ -26,22 +38,66 @@ export function createDraftSync(
   function snapshot() {
     return { generation, values: values(), changedAt: new Map(changedAt) };
   }
-  function patch(snapshot) {
+  function patch(before) {
     const edit = { kind: 'patch', touched: true };
-    for (const [field, value] of Object.entries(snapshot.values)) {
-      if (snapshot.changedAt.get(field) > kept && value !== (item[field] ?? null))
-        edit[field] = value;
-    }
+    for (const field of fields)
+      if (before.changedAt.get(field) > kept) edit[field] = before.values[field];
     return edit;
   }
+  function stop(error, rejected) {
+    failed = true;
+    conflict = rejected;
+    const server = conflict?.values;
+    if (server && conflict.epoch === item.epoch && conflict.contentRevision >= item.contentRevision)
+      observe({ ...server, contentRevision: conflict.contentRevision });
+    feedback(
+      server
+        ? `Review changed. Current session decision: ${server.status}. Comment: ${server.reviewComment ?? '(none)'}. Retry sync to apply your local edit, or discard it.`
+        : error,
+      true,
+      Boolean(conflict),
+      Boolean(receipt)
+    );
+    return false;
+  }
+  function accept(ack, { body, before }) {
+    for (const field of fields) {
+      const previous = fieldValue(item, field);
+      const value = fieldValue(ack.values, field);
+      const submitted = body.kind === 'patch' && before.changedAt.get(field) > kept;
+      if (submitted || (body.kind === 'revert' && displayed.get(field) === previous))
+        displayed.set(field, value);
+      if (submitted || (body.kind === 'revert' && bases.get(field) === previous))
+        bases.set(field, value);
+    }
+    if (body.kind === 'patch') {
+      kept = before.generation;
+      if (action?.revision === body.contentRevision) action.revision = ack.contentRevision;
+    } else action = undefined;
+    Object.assign(item, ack.values, { contentRevision: ack.contentRevision });
+    for (const field of fields) reconcile(field, body.kind === 'revert');
+    pending = undefined;
+    receipt = { ack, kind: body.kind };
+  }
   async function drain() {
-    while (pending || kept < generation || action) {
+    while (receipt || pending || kept < generation || action) {
+      if (receipt) {
+        try {
+          const fresh = await refresh(receipt.ack, receipt.kind);
+          if (!fresh) return false;
+          observe(fresh);
+          receipt = undefined;
+        } catch {
+          return stop('Edit kept in session. Refresh the review to check the latest version.');
+        }
+        continue;
+      }
       if (!pending) {
         // The action separates earlier inputs from typing that followed its click.
         const before = action?.before ?? snapshot();
         const edit = kept < before.generation ? patch(before) : action.command;
         pending = {
-          generation: before.generation,
+          before,
           body: {
             ...edit,
             epoch: item.epoch,
@@ -50,50 +106,59 @@ export function createDraftSync(
             mutationId: crypto.randomUUID(),
           },
         };
+        const changed =
+          edit.kind === 'patch'
+            ? fields.some(
+                (field) =>
+                  Object.hasOwn(edit, field) &&
+                  edit[field] !== fieldValue(item, field) &&
+                  bases.get(field) !== fieldValue(item, field)
+              )
+            : action.revision !== item.contentRevision;
+        if (changed)
+          return stop('', {
+            epoch: item.epoch,
+            contentRevision: item.contentRevision,
+            values: { ...item },
+          });
       }
       const { body } = pending;
+      let ack;
       try {
-        const ack = await send(body);
-        Object.assign(item, ack.values, { contentRevision: ack.contentRevision });
-        await acknowledged(
-          ack,
-          body.kind,
-          (field) => (changedAt.get(field) ?? 0) <= pending.generation
-        );
-        if (body.kind === 'patch') kept = pending.generation;
-        else action = undefined;
-        pending = undefined;
+        ack = await send(body);
+        if (
+          ack.conflict !== false ||
+          ack.id !== body.id ||
+          ack.epoch !== body.epoch ||
+          ack.mutationId !== body.mutationId ||
+          !ack.values ||
+          (ack.contentRevision !== body.contentRevision &&
+            ack.contentRevision !== body.contentRevision + 1)
+        )
+          throw new Error('The draft receipt could not be verified.');
       } catch (error) {
-        failed = true;
+        let rejected;
         if (error.status === 409) {
           try {
-            conflict = JSON.parse(error.message);
+            rejected = JSON.parse(error.message);
           } catch {
-            conflict = {};
+            rejected = {};
           }
         }
-        const server = conflict?.values;
-        if (server && conflict.epoch === item.epoch)
-          rebaseFields(
-            server,
-            (field) =>
-              !Object.hasOwn(body, field) && (changedAt.get(field) ?? 0) <= pending.generation
-          );
-
-        feedback(
-          server
-            ? `Review changed. Current session decision: ${server.status}. Comment: ${server.reviewComment ?? '(none)'}. Retry to apply your edit.`
-            : `Could not sync. ${conflict ? 'This row is unavailable.' : error.message}`,
-          true,
-          Boolean(conflict)
+        return stop(
+          `Could not sync. ${rejected ? 'This row is unavailable.' : error.message}`,
+          rejected
         );
-        return false;
       }
+      accept(ack, pending);
     }
+    settled();
+    return true;
+  }
+  function settled() {
     clearTimeout(timer);
     dirty(false);
     feedback(item.pending ? 'Kept in session · awaiting Save' : 'No pending edit');
-    return true;
   }
   function flush() {
     clearTimeout(timer);
@@ -104,6 +169,21 @@ export function createDraftSync(
     return running;
   }
   return {
+    observe,
+    discard(fresh) {
+      kept = generation;
+      changedAt.clear();
+      bases.clear();
+      pending = undefined;
+      receipt = undefined;
+      action = undefined;
+      conflict = undefined;
+      failed = false;
+      Object.assign(item, fresh);
+      for (const field of fields) reconcile(field, true);
+      settled();
+    },
+    reconcile,
     schedule,
     flush,
     get generation() {
@@ -116,7 +196,7 @@ export function createDraftSync(
     },
     async command(command) {
       if (action || failed) return false;
-      action = { command, before: snapshot() };
+      action = { command, before: snapshot(), revision: item.contentRevision };
       dirty(true);
       feedback('Syncing…');
       return flush();
@@ -124,6 +204,9 @@ export function createDraftSync(
     retry() {
       if (conflict) {
         if (conflict.epoch !== item.epoch || !conflict.values || !pending) return;
+        for (const field of fields)
+          if ((changedAt.get(field) ?? 0) > kept)
+            bases.set(field, fieldValue(conflict.values, field));
         pending.body = {
           ...pending.body,
           contentRevision: conflict.contentRevision,
@@ -134,6 +217,50 @@ export function createDraftSync(
       failed = false;
       feedback('Syncing…');
       return flush();
+    },
+  };
+}
+
+export function createReviewDiscard({
+  generation,
+  current,
+  readSetup,
+  readRow,
+  replace,
+  report,
+  waiting,
+}) {
+  let revision = 0;
+  return {
+    invalidate() {
+      revision++;
+      waiting(false);
+    },
+    async load() {
+      const attempt = ++revision;
+      const before = generation();
+      const ownsDiscard = () => attempt === revision && current();
+      function stillApplies(setup) {
+        if (!ownsDiscard()) return false;
+        if (before !== generation()) {
+          report('You edited this row again. Retry sync or discard the current edit.');
+          return false;
+        }
+        if (setup && !current(setup)) throw new Error('Review changed during refresh.');
+        return true;
+      }
+      try {
+        const setup = await readSetup();
+        if (!stillApplies(setup)) return;
+        waiting(true);
+        const row = await readRow(setup);
+        if (stillApplies(setup)) replace(row, setup);
+      } catch (error) {
+        if (stillApplies())
+          report(`Could not load the session version. Your draft is still here. ${error.message}`);
+      } finally {
+        if (ownsDiscard()) waiting(false);
+      }
     },
   };
 }
