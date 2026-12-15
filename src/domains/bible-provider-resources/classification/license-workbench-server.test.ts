@@ -135,6 +135,9 @@ describe('local license workbench server', () => {
         client.end();
       });
     expect((await call('/', 'localhost:8454')).body).toContain('href="./app.css"');
+    expect((await call('/app.css', 'localhost:8454')).body).toMatch(
+      /#ai-state\s*\{[^}]*min-block-size:\s*1lh;/
+    );
     expect((await call('/', 'localhost:8454')).body).toContain('src="./app.js"');
     expect((await call('/app.js', 'localhost:8454')).body).toMatch(/fetch\(`\.\/api\/\$\{path\}`/);
     expect((await call('/guide.js', 'localhost:8454')).status).toBe(200);

@@ -70,8 +70,9 @@ nav a[aria-disabled='true'] {
   color: #52616a;
   text-decoration: none;
 }
-nav small {
+#ai-state {
   padding-inline: 0.8rem;
+  min-block-size: 1lh;
 }
 .stage-hidden {
   display: none !important;
