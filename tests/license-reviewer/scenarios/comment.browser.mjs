@@ -48,11 +48,15 @@ async function expectKeptAfterReturning(page, { comment, permission, feedback, r
   await expect(feedback).toHaveText(kept);
 }
 
-for (const held of [false, true]) {
-  test(`Permission and comment keep focus and selection ${held ? 'across' : 'after'} a draft acknowledgement`, async ({
+for (const scenario of ['after', 'across', 'narrow']) {
+  const held = scenario !== 'after';
+  const narrow = scenario === 'narrow';
+  const timing = held ? 'across' : 'after';
+  test(`Permission and comment keep focus and selection ${timing} a draft acknowledgement${narrow ? ' in a narrow viewport' : ''}`, async ({
     reviewer,
   }) => {
     const { page, record } = reviewer;
+    if (narrow) await page.setViewportSize({ width: 390, height: 720 });
     const editor = await openComment(reviewer);
     const { permission, comment, feedback, back, row } = editor;
     await page.clock.install();
@@ -84,11 +88,32 @@ for (const held of [false, true]) {
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('Shift+ArrowLeft');
     await page.keyboard.press('Shift+ArrowLeft');
+    const aiStatus = page.locator('#ai-state');
+    if (held) {
+      await expect(aiStatus).toHaveText('No model requests are needed.');
+      // Keep the navigation's lower edge visible on desktop and the textarea near the bottom.
+      const anchor = narrow ? comment : page.locator('nav');
+      const gap = await anchor.evaluate((node, narrow) => {
+        const edge = narrow ? window.innerHeight : 0;
+        window.scrollBy(0, node.getBoundingClientRect().bottom - edge - 1);
+        return node.getBoundingClientRect().bottom - edge;
+      }, narrow);
+      expect(gap).toBeGreaterThan(0);
+      expect(gap).toBeLessThan(2);
+      if (!narrow) {
+        const textareaPosition = await comment.evaluate(
+          (node) => node.getBoundingClientRect().top / window.innerHeight
+        );
+        expect(textareaPosition).toBeGreaterThan(0.75);
+        expect(textareaPosition).toBeLessThan(1);
+      }
+    }
     const selected = await readComment();
     const selectedTop = (await comment.boundingBox())?.y;
     if (held) {
       gate.release();
       await expect(feedback).toHaveText(kept);
+      await expect(aiStatus).toBeEmpty();
     }
     const acknowledged = await readComment();
     const acknowledgedTop = (await comment.boundingBox())?.y;
