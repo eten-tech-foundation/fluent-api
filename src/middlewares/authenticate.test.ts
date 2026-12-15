@@ -126,6 +126,22 @@ describe('authenticate middleware', () => {
     expect(auth.api.getSession).not.toHaveBeenCalled();
   });
 
+  it('should skip session authentication for /integrations/* routes, even with a Bearer key', async () => {
+    mockContext.req.path = '/integrations/v1/whoami';
+    mockContext.req.header.mockReturnValue('Bearer flk_not-a-session-token');
+    await authenticate(mockContext, next);
+    expect(next).toHaveBeenCalled();
+    expect(auth.api.getSession).not.toHaveBeenCalled();
+    expect(mockDbSelect).not.toHaveBeenCalled();
+  });
+
+  it('should not skip session authentication for paths that only share the /integrations prefix', async () => {
+    vi.mocked(auth.api.getSession).mockResolvedValue(null as never);
+    mockContext.req.path = '/integrations-admin/clients';
+    await authenticate(mockContext, next);
+    expect(auth.api.getSession).toHaveBeenCalled();
+  });
+
   it('should call next() silently if no session and no Bearer token', async () => {
     (auth.api.getSession as any).mockResolvedValue(null);
     mockContext.req.header.mockReturnValue(undefined);

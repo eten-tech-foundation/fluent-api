@@ -1189,6 +1189,66 @@ export const ai_pericope_suggestion_usage = pgTable(
   (table) => [uniqueIndex('uq_ai_pericope_usage_user').on(table.suggestionId, table.userId)]
 );
 
+// ─── Integration clients (outside systems calling the API with API keys) ─────
+
+export const integration_clients = pgTable('integration_clients', {
+  id: serial('id').primaryKey(),
+  slug: varchar('slug', { length: 50 }).notNull().unique(),
+  name: varchar('name', { length: 255 }).notNull(),
+  // Validated against INTEGRATION_SCOPE_VALUES in integration-clients.types.ts.
+  scopes: text('scopes')
+    .array()
+    .notNull()
+    .default(sql`'{}'::text[]`),
+  disabledAt: timestamp('disabled_at'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at')
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
+
+export const integration_client_keys = pgTable(
+  'integration_client_keys',
+  {
+    id: serial('id').primaryKey(),
+    clientId: integer('client_id')
+      .notNull()
+      .references(() => integration_clients.id, { onDelete: 'cascade' }),
+    // SHA-256 hex of the raw key. The raw key is never stored.
+    keyHash: char('key_hash', { length: 64 }).notNull().unique(),
+    keyPrefix: varchar('key_prefix', { length: 16 }).notNull(),
+    createdBy: integer('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    lastUsedAt: timestamp('last_used_at'),
+    expiresAt: timestamp('expires_at'),
+    revokedAt: timestamp('revoked_at'),
+  },
+  (table) => [
+    index('idx_integration_client_keys_client').on(table.clientId),
+    index('idx_integration_client_keys_prefix').on(table.keyPrefix),
+  ]
+);
+
+export const integration_client_orgs = pgTable(
+  'integration_client_orgs',
+  {
+    clientId: integer('client_id')
+      .notNull()
+      .references(() => integration_clients.id, { onDelete: 'cascade' }),
+    orgId: integer('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    externalOrgId: varchar('external_org_id', { length: 100 }),
+    grantedBy: integer('granted_by').references(() => users.id, { onDelete: 'set null' }),
+    grantedAt: timestamp('granted_at').notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.clientId, table.orgId] }),
+    index('idx_integration_client_orgs_org').on(table.orgId),
+  ]
+);
+
 const { createInsertSchema, createSelectSchema } = createSchemaFactory({
   zodInstance: z,
 });

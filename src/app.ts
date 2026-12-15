@@ -47,6 +47,7 @@ import '@/domains/self/chapter-assignments/self-chapter-assignments.route';
 import '@/domains/aquifer-resources/aquifer-resources.route';
 import '@/domains/youversion/youversion.route';
 import '@/domains/assistant/assistant.route';
+import '@/domains/integration-clients/integration-clients.route';
 configureOpenAPI(server);
 
 export default server;
