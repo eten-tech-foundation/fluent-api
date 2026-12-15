@@ -1,4 +1,5 @@
 import { captureInteraction } from './interaction-intent.js';
+import { createSourceReconciliation } from './source-ui.js';
 
 const panel = document.getElementById('normal-save');
 const button = document.getElementById('normal-save-button');
@@ -13,7 +14,7 @@ let hasDraft;
 let readiness;
 let sync;
 let isBlocked;
-let canReconcileSource;
+let sourceReconciliation;
 let pending = null;
 let previewIdentity = '';
 let submitting = false;
@@ -139,20 +140,15 @@ export function saveStatusUnconfirmed() {
 }
 
 export function initSave(dependencies) {
-  ({
+  ({ request, getSetup, refresh, recover, hasDraft, isBlocked, setPracticeBusy, readiness, sync } =
+    dependencies);
+  document.getElementById('practice-save').addEventListener('click', () => void practiceSave());
+  sourceReconciliation = createSourceReconciliation({
     request,
     getSetup,
     refresh,
-    recover,
-    hasDraft,
-    isBlocked,
-    canReconcileSource,
-    setPracticeBusy,
-    readiness,
-    sync,
-  } = dependencies);
-  document.getElementById('practice-save').addEventListener('click', () => void practiceSave());
-  document.getElementById('source-inspect')?.addEventListener('click', inspectSourceChanges);
+    available: dependencies.canReconcileSource,
+  });
   agreement.addEventListener('change', () => renderSave(getSetup()));
   button.addEventListener('click', () => void startSave());
   document.getElementById('reconcile-save')?.addEventListener('click', async (event) => {
@@ -161,6 +157,7 @@ export function initSave(dependencies) {
     if (!operationId) return;
     const control = event.currentTarget;
     control.disabled = true;
+    control.setAttribute('aria-busy', 'true');
     try {
       const operation = await request('save/reconcile', 'POST', { operationId });
       if (storedPending(setup, receiptKey)?.operation.operationId === operationId)
@@ -170,11 +167,16 @@ export function initSave(dependencies) {
         );
       await refresh();
     } catch {
-      const status =
-        setup.saveOutcome?.operationId === operationId ? 'save-result' : 'session-save-status';
-      document.getElementById(status).textContent =
-        `Could not verify Save ${operationId}. Check its targets again.`;
+      const current = getSetup();
+      if (current.state === 'uncertain' && current.sessionSave?.operationId === operationId) {
+        const feedback = document.getElementById(
+          current.saveOutcome?.operationId === operationId ? 'save-result' : 'session-save-status'
+        );
+        feedback.dataset.state = 'error';
+        feedback.textContent = `Could not verify Save ${operationId}. Check its targets again.`;
+      }
     } finally {
+      control.removeAttribute('aria-busy');
       control.disabled = false;
     }
   });
@@ -186,95 +188,29 @@ function describeRecovery(recovery) {
     : '';
 }
 
-async function inspectSourceChanges() {
-  if (!canReconcileSource()) return;
-  const form = document.getElementById('source-resolution');
-  const status = document.getElementById('source-resolution-status');
-  try {
-    const proposal = await request('source/reconcile', 'POST', {});
-    form.replaceChildren();
-    for (const change of proposal.changes) {
-      const details = document.createElement('details');
-      const title = document.createElement('summary');
-      title.textContent = change.label + (change.conflict ? ' (conflict)' : '');
-      const records = document.createElement('pre');
-      records.textContent = JSON.stringify(
-        {
-          original: change.original,
-          working: change.working,
-          pending: change.pending,
-          source: change.source,
-        },
-        null,
-        2
-      );
-      details.append(title, records);
-      const control = document.createElement('select');
-      control.name = change.id;
-      control.setAttribute('aria-label', change.label);
-      control.required = change.conflict;
-      const proposed =
-        change.proposed === 'working' ? 'Keep session version' : 'Use refreshed source';
-      control.add(new Option(change.conflict ? 'Choose a version' : `Proposed: ${proposed}`, ''));
-      control.add(new Option('Keep session version', 'working'));
-      control.add(
-        new Option(
-          change.source === null ? 'Accept deletion from source' : 'Use refreshed source',
-          'source'
-        )
-      );
-      if (change.pending && change.source)
-        control.add(new Option('Use refreshed source and keep pending mark', 'source-with-mark'));
-      form.append(details, control);
-    }
-    const accept = document.createElement('button');
-    accept.textContent = 'Accept reconciliation';
-    form.append(accept);
-    form.hidden = false;
-    status.textContent = '';
-    form.onsubmit = async (event) => {
-      event.preventDefault();
-      if (!canReconcileSource()) return;
-      try {
-        const choices = Object.fromEntries([...new FormData(form)].filter(([, value]) => value));
-        await request('source/reconcile', 'POST', { token: proposal.token, choices });
-        form.hidden = true;
-        await refresh();
-      } catch (error) {
-        status.textContent = error.message;
-      }
-    };
-  } catch (error) {
-    status.textContent = error.message;
-  }
-}
-
 export function renderSave(setup) {
-  const drift = document.getElementById('source-drift');
-  if (drift) {
-    drift.hidden = !setup.sourceChanged || setup.state !== 'reviewing';
-    if (!drift.hidden) {
-      const blocked = !canReconcileSource();
-      document.getElementById('source-inspect').disabled = blocked;
-      const accept = document.querySelector('#source-resolution button');
-      if (accept) accept.disabled = blocked;
-    }
-  }
+  sourceReconciliation.sync(setup);
   if (!setup) return;
   panel.hidden = setup.practice;
   document.getElementById('save-reviewer').disabled =
     saveSubmitting() || Boolean(setup.activeOperationId);
   const reconcile = document.getElementById('reconcile-save');
   const shared = setup.sessionSave;
-  if (reconcile) reconcile.hidden = setup.state !== 'uncertain' || !shared;
+  const localReceipt = shared?.operationId === setup.saveOutcome?.operationId;
+  if (reconcile) {
+    reconcile.hidden = setup.state !== 'uncertain' || !shared;
+    reconcile.setAttribute(
+      'aria-describedby',
+      localReceipt ? 'save-result' : 'session-save-status'
+    );
+  }
   const sharedStatus = document.getElementById('session-save-status');
   if (sharedStatus) {
     sharedStatus.hidden =
-      !shared ||
-      shared.operationId === setup.saveOutcome?.operationId ||
-      (setup.state !== 'uncertain' && !shared.reconciliation);
+      !shared || localReceipt || (setup.state !== 'uncertain' && !shared.reconciliation);
     if (!sharedStatus.hidden) {
       const checked = shared.reconciliation;
+      sharedStatus.dataset.state = setup.state === 'uncertain' ? 'error' : 'ready';
       const progress =
         checked?.outcome === 'planned'
           ? 'confirmed successful'
@@ -321,8 +257,13 @@ export function renderSave(setup) {
           : button.disabled
             ? 'Wait for the current session operation.'
             : 'Ready to save these changes.');
-  progress.setAttribute?.('data-busy', String(writing || reason === 'Preparing preview…'));
+  const busy = writing || reason === 'Preparing preview…';
+  progress.setAttribute?.('data-busy', String(busy));
+  if (progress.dataset) progress.dataset.state = busy ? 'busy' : button.disabled ? '' : 'ready';
   const outcome = setup.saveOutcome;
+  if (result.dataset)
+    result.dataset.state =
+      outcome?.state === 'succeeded' ? 'ready' : outcome?.state === 'running' ? 'busy' : 'error';
   document.getElementById('receipt-technical').hidden = outcome?.state !== 'succeeded';
   if (outcome?.state === 'succeeded') {
     const saved = outcome.result;

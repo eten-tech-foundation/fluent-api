@@ -1,4 +1,6 @@
 import {
+  bindStopAction,
+  chooseSourceMessage,
   createAnalysisProgress,
   createEvidencePolling,
   evidenceActions,
@@ -8,6 +10,7 @@ import {
   workflowFreePreparation,
   workflowOperationBusy,
   workflowStatus,
+  workflowStatusState,
 } from './analysis-progress.js';
 import { confirmDatabaseTest, createDraftDatabaseTest } from './database-test.js';
 import { createEstimateRefresh, olderSetup } from './estimate-refresh.js';
@@ -137,6 +140,7 @@ const syncRoleActions = stageSettingsActions(
     (!waitForPreparation && (saveSettings.running || refreshingChanges())),
   draftDatabase.syncAction,
   () => saveChanges() && !saveSettings.message() && !hasUnsavedReviewDraft(),
+  () => saveSettings.message(),
   () => {
     draftDatabase.syncFields(appliedConnection());
     checkPendingSettings();
@@ -205,6 +209,17 @@ function syncSettingsActions(next) {
   inspection.textContent = inspectionSummary(next, evidenceChanges());
 }
 
+function renderWorkflowStatus(next, busy) {
+  const stage = stages.current;
+  const source = stage === 'load' ? form.elements.source.value : undefined;
+  status.textContent = workflowStatus(next, {
+    busy,
+    dirty: pending(stage),
+    source,
+    starting: analysisProgress.starting,
+  });
+  status.dataset.state = workflowStatusState(next, busy, source);
+}
 function syncSessionControls() {
   syncSettingsActions(setup);
   syncReviewAvailability(setup);
@@ -212,6 +227,9 @@ function syncSessionControls() {
 }
 const captureFocus = trackActionFocus();
 const operationFocus = trackOperationFocus(captureFocus, status);
+const syncStopAction = bindStopAction(stop, status, request, captureFocus, () =>
+  sessionUnconfirmed ? undefined : setup
+);
 
 const previewFlags = () => ({
   dirty: saveChanges(),
@@ -242,6 +260,8 @@ savePreview = createSavePreview({
 });
 initSaveChanges(request, savePreview, syncSessionControls, observer.refresh);
 function visitStage(stage, intent) {
+  if (setup && (status.dataset.state !== 'error' || status.textContent === chooseSourceMessage))
+    renderWorkflowStatus(setup, workbenchBusy(setup));
   saveSettings.schedule();
   savePreview.schedule(true);
   estimateRefresh.schedule();
@@ -304,20 +324,10 @@ function render(raw, populate = false, accepted, passive = false) {
     form.elements.input.required = false;
     form.elements.input.placeholder = 'Bundled example or an absolute saved JSON path';
   }
-  stop.hidden = next.state !== 'analyzing';
-  stop.disabled =
-    next.state !== 'analyzing' || Boolean(next.latestOperation?.progress?.stopRequested);
+  syncStopAction(next);
   analysisProgress.update(next);
-  status.dataset.state = busy
-    ? 'busy'
-    : next.latestOperation?.state === 'failed' || next.state === 'uncertain'
-      ? 'error'
-      : 'ready';
-  status.textContent = workflowStatus(next, {
-    busy,
-    dirty: drafts.rememberPending(),
-    starting: analysisProgress.starting,
-  });
+  drafts.rememberPending();
+  renderWorkflowStatus(next, busy);
   const practiceReview = document.getElementById('practice-review');
   practiceReview.hidden = !next.practice || !next.analysis;
   syncReviewAvailability(next);
@@ -353,8 +363,11 @@ form.addEventListener('input', (event) => {
     draftDatabase.invalidate();
     stages.update(setup);
   }
-  if (stages.current === 'load' && event.target !== form.elements.discardReviewedState)
+  if (stages.current === 'load' && event.target !== form.elements.discardReviewedState) {
     form.elements.discardReviewedState.checked = false;
+    if (event.target === form.elements.source && !sessionUnconfirmed)
+      renderWorkflowStatus(setup, workbenchBusy(setup));
+  }
   checkPendingSettings();
   if (stages.current === 'save') syncSessionControls();
   renderSetupContext(form, setup, drafts.readDraft());
@@ -425,19 +438,7 @@ async function start(kind, paidBody) {
     if (kind === 'paid' && error.requestRejected) paidControls.resetReceipt();
   }
 }
-stop.addEventListener('click', async () => {
-  if (stop.disabled || sessionUnconfirmed) return;
-  const focusError = captureFocus();
-  try {
-    await request('stop', 'POST');
-    stop.disabled = true;
-    status.textContent = 'Stop requested after the current key.';
-  } catch (error) {
-    status.dataset.state = 'error';
-    status.textContent = error.message;
-    focusError(status);
-  }
-});
+
 async function recoverActionFailure(message, { intent, previewFailure, resolved } = {}) {
   try {
     render(await request('setup'), false, undefined, true);

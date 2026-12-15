@@ -40,6 +40,8 @@ export function reviewRerunActions(
   actions.className = 'actions';
   const outcome = document.createElement('p');
   outcome.dataset.rerunStatus = '';
+  outcome.id = 'review-rerun-status';
+  outcome.className = 'action-feedback';
   outcome.setAttribute('role', 'status');
   const open = reviewLink('Go to AI classification', goToAi);
   open.href = '?stage=ai';
@@ -51,6 +53,7 @@ export function reviewRerunActions(
     const button = document.createElement('button');
     button.type = 'button';
     button.dataset.rerun = kind;
+    button.setAttribute('aria-describedby', outcome.id);
     button.textContent = label;
     button.disabled = isBusy();
     let request;
@@ -63,6 +66,7 @@ export function reviewRerunActions(
         kind === 'model'
           ? 'Estimating model requests for this notice…'
           : 'Checking this notice against the rules…';
+      outcome.dataset.state = 'busy';
       outcome.textContent = pendingMessage;
       try {
         request ??= {
@@ -87,7 +91,10 @@ export function reviewRerunActions(
           result = await selectRerun(request);
         }
         const latest = getSetup();
-        if (outcome.textContent === pendingMessage) outcome.textContent = '';
+        if (outcome.textContent === pendingMessage) {
+          outcome.textContent = '';
+          outcome.dataset.state = 'ready';
+        }
         if (
           !syncRerunOutcome(actions, item.id, latest, hasAiSettingsDraft()) &&
           latest.estimateRevision === result.estimateRevision
@@ -96,6 +103,7 @@ export function reviewRerunActions(
         request = undefined;
       } catch (error) {
         if (error.requestRejected) request = undefined;
+        outcome.dataset.state = 'error';
         outcome.textContent = error.message;
       } finally {
         button.textContent = label;
@@ -173,6 +181,12 @@ export function syncRerunOutcome(detail, id, setup, aiSettingsPending) {
   if (parts.length) {
     const message = parts.join(' ');
     if (label.textContent !== message) label.textContent = message;
+    label.dataset.state =
+      operation?.state === 'failed'
+        ? 'error'
+        : operation?.state === 'running' || aiSettingsPending
+          ? 'busy'
+          : 'ready';
     label.dataset.scoped = 'true';
   } else if (label.dataset.scoped) {
     label.textContent = '';

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { createEvidencePolling } from './assets/analysis-progress.js';
+import { createEvidencePolling, workflowStatus } from './assets/analysis-progress.js';
 import { createDraftDatabaseTest } from './assets/database-test.js';
 
 vi.mock('./assets/review.js', () => ({ hasUnsavedReviewDraft: () => false }));
@@ -477,4 +477,16 @@ it('keeps Save polling passive through a delayed content revision change', async
     vi.unstubAllGlobals();
     vi.useRealTimers();
   }
+});
+
+it('uses the live source choice for Load guidance after clearing and restoring it', () => {
+  const setup = { state: 'setup', readyForInspect: true };
+  const options = { busy: false, dirty: 'source' };
+  expect(workflowStatus(setup, { ...options, source: '' })).toBe(
+    'Choose a source, then load it to prepare its evidence.'
+  );
+  expect(workflowStatus(setup, { source: 'database' })).toBe('Settings ready. Load the source.');
+  expect(workflowStatus({ ...setup, state: 'uncertain' }, { ...options, source: '' })).toContain(
+    'Save outcome uncertain'
+  );
 });

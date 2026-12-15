@@ -171,18 +171,16 @@
             ><input type="checkbox" name="discardReviewedState" /> Discard all unsaved edits</label
           >
           <div class="actions" role="group" aria-label="Review settings actions">
-            <button id="database-test" type="button" disabled>Test connection</button>
-            <button data-stage="load" id="reload-source-connection" type="button" hidden>
-              Use current source connection
-            </button>
-            <button data-stage="save" id="retry-save-settings" type="button" hidden>
-              <span>Retry destination settings</span>
-            </button>
-            <button data-stage="save" id="current-save-settings" type="button" hidden>
-              Use current destination settings
-            </button>
+            <!-- prettier-ignore -->
+            <button id="database-test" aria-describedby="database-test-result" type="button" disabled>Test connection</button>
+            <!-- prettier-ignore -->
+            <button data-stage="load" id="reload-source-connection" aria-describedby="settings-change-status" type="button" hidden>Use current source connection</button>
+            <!-- prettier-ignore -->
+            <button data-stage="save" id="retry-save-settings" aria-describedby="settings-change-status" type="button" hidden>Retry destination settings</button>
+            <!-- prettier-ignore -->
+            <button data-stage="save" id="current-save-settings" aria-describedby="settings-change-status" type="button" hidden>Use current destination settings</button>
           </div>
-          <p id="settings-change-status" role="status"></p>
+          <p id="settings-change-status" class="action-feedback" role="status"></p>
           <p id="database-test-result" role="status" tabindex="-1"></p>
         </form>
         <details data-stage="load" id="cli-details">
@@ -195,7 +193,7 @@
           <p>It may write JSON too, while leaving policy untouched.</p>
           <pre id="cli-command"></pre>
         </details>
-        <p id="status" tabindex="-1" aria-label="Workflow status" role="status">Connecting…</p>
+        <p id="status" tabindex="-1" role="status">Connecting…</p>
         <p id="ai-scope-change" class="notice" role="status" hidden></p>
         <p id="reassessment-source-change" class="notice" role="status" hidden></p>
         <p class="stage-links" aria-label="Session activity">
@@ -212,16 +210,18 @@
           <span>Revert confirmed</span>
         </label>
         <div id="analysis-actions" class="actions">
-          <button data-stage="load" id="inspect" type="button" disabled>Load source</button>
-          <button data-stage="ai" id="retry-estimate" type="button" hidden></button>
+          <!-- prettier-ignore -->
+          <button data-stage="load" id="inspect" aria-describedby="settings-change-status status" type="button" disabled>Load source</button>
+          <!-- prettier-ignore -->
+          <button data-stage="ai" id="retry-estimate" aria-describedby="paid-reason" type="button" hidden></button>
           <button data-stage="ai" id="paid" type="button" aria-describedby="paid-reason" disabled>
             <span>Run paid classification</span>
           </button>
-          <span data-stage="ai" id="paid-reason" role="status"></span>
-          <button data-stage="ai" id="cancel-selected" type="button" hidden>
-            <span>Cancel selected reassessment</span>
-          </button>
-          <button data-stage="ai" id="stop" type="button" hidden>Stop after current key</button>
+          <span data-stage="ai" id="paid-reason" class="action-feedback" role="status"></span>
+          <!-- prettier-ignore -->
+          <button data-stage="ai" id="cancel-selected" aria-describedby="paid-reason status" type="button" hidden><span>Cancel selected reassessment</span></button>
+          <!-- prettier-ignore -->
+          <button data-stage="ai" id="stop" aria-describedby="status" type="button" hidden>Stop after current key</button>
         </div>
         <div data-stage="load ai" id="analysis-progress" role="status">
           <span class="analysis-spinner" aria-hidden="true" hidden></span>
@@ -345,19 +345,19 @@
           >
           <div class="actions save-actions">
             <!-- prettier-ignore -->
-            <button id="normal-save-button" type="button"
-              aria-describedby="save-readiness" disabled>
-              Save previewed decisions
-            </button>
-            <span id="save-readiness" role="status"></span>
-            <button id="retry-preview" type="button" hidden>Prepare preview again</button>
-            <button id="view-changes" type="button" disabled>View changes</button>
+            <button id="normal-save-button" type="button" aria-describedby="save-readiness" disabled>Save previewed decisions</button>
+            <span id="save-readiness" class="action-feedback" role="status"></span>
             <!-- prettier-ignore -->
-            <button id="refresh-changes" type="button" title="Refresh changes" aria-label="Refresh changes" disabled>↻</button>
-            <span id="refresh-changes-status" role="status"></span>
+            <button id="retry-preview" aria-describedby="save-readiness" type="button" hidden>Prepare preview again</button>
+            <!-- prettier-ignore -->
+            <button id="view-changes" aria-describedby="changes-availability" type="button" disabled>View changes</button>
+            <!-- prettier-ignore -->
+            <button id="refresh-changes" aria-describedby="changes-availability" type="button" title="Refresh changes" aria-label="Refresh changes" disabled>↻</button>
+            <span id="changes-availability" class="action-feedback"></span>
+            <span id="refresh-changes-status" class="action-feedback" role="status"></span>
           </div>
         </section>
-        <p data-stage="save" id="save-result" role="status" hidden></p>
+        <p data-stage="save" id="save-result" class="action-feedback" role="status" hidden></p>
         <details data-stage="save" id="receipt-technical" hidden>
           <summary>Save receipt fingerprints</summary>
           <p>These fingerprints identify the data and bytes written by this Save.</p>
@@ -368,15 +368,9 @@
           <p id="practice-preview-result" role="status"></p>
           <div class="actions">
             <!-- prettier-ignore -->
-            <button
-              id="practice-save"
-              type="button"
-              aria-describedby="practice-preview-result"
-              disabled
-            >
-              Save incomplete scratch JSON
-            </button>
-            <button id="retry-practice-preview" type="button" hidden>Prepare preview again</button>
+            <button id="practice-save" type="button" aria-describedby="practice-preview-result" disabled>Save incomplete scratch JSON</button>
+            <!-- prettier-ignore -->
+            <button id="retry-practice-preview" aria-describedby="practice-preview-result" type="button" hidden>Prepare preview again</button>
           </div>
         </div>
         <details data-stage="save" id="preview-technical" hidden>
@@ -415,7 +409,9 @@
               <label>Reviewer name <input name="reviewedBy" required maxlength="200" /></label>
               <label>Reason <textarea name="reviewReason" required></textarea></label>
               <label><input name="responsibility" type="checkbox" required /> I reviewed.</label>
-              <button type="submit">Attest exact review hash</button>
+              <!-- prettier-ignore -->
+              <button type="submit" aria-describedby="attestation-status">Attest exact review hash</button>
+              <p id="attestation-status" class="action-feedback" role="status"></p>
             </form>
           </details>
           <details id="report-export">
@@ -432,9 +428,10 @@
             <label>Report path <input id="report-path" required /></label>
             <!-- prettier-ignore -->
             <button id="report-write" type="button" aria-describedby="report-target" disabled>Export report</button>
-            <p id="report-target" role="status"></p>
+            <p id="report-target" class="action-feedback" role="status"></p>
             <div id="report-actions" hidden>
               <p id="report-exported-file"></p>
+              <!-- prettier-ignore -->
               <button id="report-open" type="button">Open report</button>
               <!-- prettier-ignore -->
               <button id="report-download" class="download-trigger" type="button" aria-describedby="report-download-status">Download report</button>
@@ -444,14 +441,15 @@
         </section>
         <section data-stage="save" id="source-drift" hidden>
           <h3>The loaded source changed</h3>
-          <button type="button" id="source-inspect">Compare source and session</button>
+          <!-- prettier-ignore -->
+          <button type="button" id="source-inspect" aria-describedby="source-resolution-status">Compare source and session</button>
           <form id="source-resolution" hidden></form>
-          <p id="source-resolution-status" role="status"></p>
+          <p id="source-resolution-status" class="action-feedback" role="status"></p>
         </section>
-        <p data-stage="save" id="session-save-status" role="status" hidden></p>
-        <button data-stage="save" id="reconcile-save" aria-describedby="session-save-status" hidden>
-          Check actual Save targets
-        </button>
+        <!-- prettier-ignore -->
+        <p data-stage="save" id="session-save-status" class="action-feedback" role="status" hidden></p>
+        <!-- prettier-ignore -->
+        <button data-stage="save" id="reconcile-save" aria-describedby="session-save-status" hidden>Check actual Save targets</button>
       </section>
       <section data-stage="save" aria-labelledby="operations-heading">
         <details>
@@ -489,7 +487,7 @@
         <h2 id="changes-heading">Preview changes</h2>
         <button id="changes-close" type="button" autofocus>Close</button>
       </header>
-      <p id="changes-status" role="status"></p>
+      <p id="changes-status" class="action-feedback" role="status"></p>
       <!-- prettier-ignore -->
       <button id="changes-download" class="download-trigger" type="button" aria-describedby="changes-download-status" disabled>Download changes as JSON</button>
       <p id="changes-download-status" class="action-feedback" role="status"></p>

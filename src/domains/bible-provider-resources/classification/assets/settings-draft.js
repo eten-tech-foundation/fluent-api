@@ -313,6 +313,7 @@ export function stageSettingsActions(
   isBlocked,
   syncDatabaseTest,
   pendingDestination,
+  destinationMessage,
   onRestore
 ) {
   const settingsChangeStatus = document.getElementById('settings-change-status');
@@ -359,20 +360,33 @@ export function stageSettingsActions(
       ? 'Use current source settings'
       : 'Use current source connection';
     const changes = drafts.pending(stage);
-    settingsChangeStatus.textContent =
-      stage === 'load' && settingsConflicted
-        ? 'Source settings changed in another tab. Use the current source settings before loading.'
-        : conflicted
-          ? stage === 'load'
-            ? 'The source connection changed in another tab. Review its current settings before re-entering credentials.'
-            : drafts.conflict
-          : stage === 'load' && changes
-            ? `${loadLabel} to use these settings. Your current review stays available until the selected source loads.`
-            : stage === 'ai' && changes
-              ? 'AI settings update the model request estimate automatically.'
-              : changes
-                ? `Updating destination settings: ${changes}.`
-                : '';
+    const reason =
+      stage === 'save'
+        ? (conflicted && drafts.conflict) || destinationMessage()
+        : stage === 'load'
+          ? settingsConflicted
+            ? 'Source settings changed in another tab. Use the current source settings before loading.'
+            : conflicted
+              ? 'The source connection changed in another tab. Review its current settings before re-entering credentials.'
+              : !form.elements.source.value
+                ? 'Choose a source before loading.'
+                : ''
+          : '';
+    const message =
+      reason ||
+      (changes &&
+        {
+          load: `${loadLabel} to use these settings. Your current review stays available until the selected source loads.`,
+          ai: 'AI settings update the model request estimate automatically.',
+          save: `Updating destination settings: ${changes}.`,
+        }[stage]) ||
+      '';
+    if (settingsChangeStatus.textContent !== message) settingsChangeStatus.textContent = message;
+    settingsChangeStatus.dataset.state = reason
+      ? 'error'
+      : stage === 'save' && message
+        ? 'busy'
+        : '';
   };
 }
 
