@@ -1,0 +1,41 @@
+export function responseGate(method, path, matches, record) {
+  const arrived = Promise.withResolvers();
+  const fetched = Promise.withResolvers();
+  const released = Promise.withResolvers();
+  let claimed = false;
+
+  return {
+    method,
+    path,
+    arrived: arrived.promise,
+    fetched: fetched.promise,
+    release: released.resolve,
+    claim(request, url) {
+      if (claimed || request.method() !== method || url.pathname !== path || !matches(request, url))
+        return false;
+      claimed = true;
+      return true;
+    },
+    async hold(route) {
+      record('gate: request arrived');
+      arrived.resolve();
+      let response;
+      try {
+        response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: 5_000 });
+        // Read the complete response while it is still withheld from the page.
+        await response.body();
+        record('gate: response held');
+        fetched.resolve(response.status());
+        await released.promise;
+        record('gate: response released');
+        await route.fulfill({ response });
+      } catch {
+        record('gate: response handling failed');
+        fetched.resolve(null);
+        throw new Error('The reviewer response gate could not deliver its response');
+      } finally {
+        await response?.dispose();
+      }
+    },
+  };
+}

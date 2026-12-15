@@ -1,0 +1,12 @@
+{
+  "name": "fluent-license-reviewer-browser-tests",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "browser:install": "node ./node_modules/@playwright/test/cli.js install chromium --only-shell",
+    "test": "node ./node_modules/@playwright/test/cli.js test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
+}

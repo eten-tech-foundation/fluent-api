@@ -1,0 +1,64 @@
+name: License reviewer browser tests
+
+on:
+  pull_request:
+    paths:
+      - 'src/domains/bible-provider-resources/classification/**'
+      - 'src/domains/bible-provider-resources/license-*.ts'
+      - src/db/scripts/classify-licenses.ts
+      - 'src/lib/llm/**'
+      - src/db/schema.ts
+      - src/domains/bibles/bibles.types.ts
+      - .nvmrc
+      - tsconfig.json
+      - 'Dockerfile.license-reviewer*'
+      - compose.license-reviewer.yaml
+      - license-reviewer.sh
+      - scripts/license-reviewer-entrypoint.sh
+      - scripts/copy-license-workbench-assets.mjs
+      - 'tests/license-reviewer/**'
+      - .github/workflows/license-reviewer.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            tests/license-reviewer/package-lock.json
+
+      - name: Install API dependencies
+        run: npm ci --legacy-peer-deps
+        env:
+          CXXFLAGS: '-std=c++20'
+          HUSKY: '0'
+
+      - name: Install the browser test package
+        run: npm ci --prefix tests/license-reviewer
+
+      - name: Install Chromium and Linux dependencies
+        run: npm run --prefix tests/license-reviewer browser:install -- --with-deps
+
+      - name: Run reviewer browser tests
+        run: npm run test:license-reviewer
+
+      - name: Verify built reviewer assets
+        run: |
+          npm run build
+          assets=src/domains/bible-provider-resources/classification/assets
+          diff -r "$assets" "dist/$assets"

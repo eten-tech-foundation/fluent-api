@@ -15,6 +15,7 @@
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix --max-warnings 0",
     "test": "cross-env NODE_ENV=test vitest",
+    "test:license-reviewer": "npm run --prefix tests/license-reviewer test --",
     "test:live": "cross-env NODE_ENV=test vitest run --config vitest.live.config.ts",
     "test:db": "cross-env NODE_ENV=test vitest run --config vitest.db.config.ts",
     "build": "tsc && tsc-alias && node scripts/copy-license-workbench-assets.mjs",
