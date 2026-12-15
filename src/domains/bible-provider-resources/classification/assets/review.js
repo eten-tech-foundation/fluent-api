@@ -2,6 +2,7 @@ import { workflowFreePreparation } from './analysis-progress.js';
 import { olderSetup } from './estimate-refresh.js';
 import { reviewAddress } from './review-address.js';
 import {
+  bindReviewEdits,
   createDraftSync,
   createReviewDiscard,
   ReviewDraftSourceChanged,
@@ -263,7 +264,8 @@ function reviewEditor(item, refreshEvidence) {
   retry.hidden = true;
   const discard = createReviewDiscard({
     generation: () => sync.generation,
-    current: (setup) => currentEditor() && (!setup || !olderSetup(getSetup(), setup)),
+    current: (setup) =>
+      currentEditor() && !sync.composing && (!setup || !olderSetup(getSetup(), setup)),
     readSetup: () => request('setup'),
     readRow: (setup) =>
       setup.analysis && sameSource(setup) ? request(detailPath(item.id)) : undefined,
@@ -305,7 +307,8 @@ function reviewEditor(item, refreshEvidence) {
       if (row) link.href = reviewAddress({ ...renderedView, row });
     const locked = editingLocked(currentSetup);
     decision.disabled = comment.disabled = locked;
-    mark.disabled = next.disabled = revert.disabled = locked || preparingReview;
+    mark.disabled = next.disabled = revert.disabled = locked || preparingReview || sync.composing;
+    useSession.disabled = sync.composing;
   }
   refreshEditor = (fresh) => {
     refreshEvidence(fresh);
@@ -315,23 +318,18 @@ function reviewEditor(item, refreshEvidence) {
     update();
   };
   updateEditorControls = update;
-  const change = (field) => {
-    sync.schedule(field);
-    update();
-  };
-  decision.addEventListener('change', () => change('status'));
-  comment.addEventListener('input', () => change('reviewComment'));
-  for (const [field, el] of Object.entries(controls))
-    el.addEventListener('blur', () => {
-      sync.reconcile(field);
-      update();
-      if (editDirty) void sync.flush();
-    });
+  const changeDecision = bindReviewEdits(
+    controls,
+    sync,
+    update,
+    hasUnsavedReviewDraft,
+    invalidateDiscard
+  );
   shortcut = reviewShortcuts({
     back: navigation.backToResults,
     decision,
     comment,
-    change: () => change('status'),
+    change: changeDecision,
     mark,
     next,
     revert,
