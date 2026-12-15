@@ -181,6 +181,7 @@ it('renders a confirmed preview after releasing the local busy flag', async () =
   const request = vi.fn().mockReturnValueOnce(response.promise).mockResolvedValueOnce(current);
   const seen = [];
   const preview = createSavePreview({
+    getSetup: () => current,
     saveSettings: { editingPassword: false },
     field: element('save-reviewer'),
     saveChanges: () => false,
@@ -252,4 +253,131 @@ it('clears the entered password when switching the role connection to the enviro
   expect(action.read()).toEqual({ mode: 'environment' });
   fields.databaseMode.value = 'session';
   expect(Boolean(action.read().password)).toBe(false);
+});
+
+it.each([
+  ['matching newer preview', 'Stale configuration revision', 'Reviewer', 5, false],
+  [
+    'matching preview returned during recovery',
+    'Stale configuration revision',
+    'Reviewer',
+    5,
+    false,
+    'recovery',
+  ],
+  ['different reviewer', 'Stale configuration revision', 'Someone else', 5, true],
+  ['previous revision', 'Stale configuration revision', 'Reviewer', 4, true],
+  ['unchanged token', 'Stale configuration revision', 'Reviewer', 5, true, 'unchanged token'],
+  ['read error', 'Unable to read destination', 'Reviewer', 5, true],
+])(
+  'rechecks a preview failure against %s',
+  async (_case, message, reviewer, revision, blocked, scenario) => {
+    const element = controls();
+    const { createSavePreview } = await import('./assets/preview-ui.js');
+    const field = element('save-reviewer');
+    field.value = 'Reviewer';
+    let setup = {
+      state: 'reviewing',
+      loadRevision: 1,
+      configurationRevision: 3,
+      contentRevision: 4,
+      stateRevision: 4,
+      analysis: { pendingReviews: 1 },
+    };
+    const next = {
+      ...setup,
+      state: 'previewed',
+      stateRevision: revision,
+      preview: {
+        token: scenario === 'unchanged token' ? 'previous' : 'new',
+        reviewer,
+        configurationRevision: setup.configurationRevision,
+        contentRevision: setup.contentRevision,
+      },
+    };
+    const request = vi.fn().mockRejectedValue(Object.assign(new Error(message), { status: 409 }));
+    const recover = vi.fn();
+    const preview = createSavePreview({
+      getSetup: () => setup,
+      saveSettings: { editingPassword: false },
+      field,
+      saveChanges: () => false,
+      available: () => true,
+      request,
+      sync: vi.fn(),
+      unconfirmed: () => false,
+      recover,
+    });
+    const observe = () => {
+      preview.rebase(setup, next);
+      setup = next;
+    };
+    if (scenario === 'recovery')
+      recover.mockImplementation(async (_message, _isPreview, superseded) => {
+        observe();
+        expect(superseded()).toBeTruthy();
+      });
+    await preview.action('preview', {
+      reviewedBy: 'Reviewer',
+      configurationRevision: setup.configurationRevision - 1,
+      contentRevision: setup.contentRevision,
+      expectedPreviewToken: 'previous',
+    });
+    if (scenario !== 'recovery') {
+      expect(preview.blocked).toBe(true);
+      observe();
+    }
+    expect(preview.blocked).toBe(blocked);
+  }
+);
+
+it.each([
+  ['Reviewer', 4, false],
+  ['Someone else', 4, true],
+  ['Reviewer', 3, true],
+])('checks a superseding preview for %s at revision %s', async (reviewer, revision, blocked) => {
+  const element = controls();
+  const { createSavePreview } = await import('./assets/preview-ui.js');
+  const field = element('save-reviewer');
+  field.value = 'Reviewer';
+  let setup = {
+    state: 'reviewing',
+    loadRevision: 1,
+    configurationRevision: 2,
+    contentRevision: 3,
+    stateRevision: 2,
+    analysis: { pendingReviews: 1 },
+  };
+  const published = {
+    ...setup,
+    state: 'previewed',
+    stateRevision: 3,
+    preview: {
+      token: 'published',
+      reviewer: field.value,
+      configurationRevision: setup.configurationRevision,
+      contentRevision: setup.contentRevision,
+    },
+  };
+  const current = {
+    ...published,
+    stateRevision: revision,
+    preview: { ...published.preview, token: 'current', reviewer },
+  };
+  const request = vi.fn().mockResolvedValueOnce(published).mockResolvedValueOnce(current);
+  const preview = createSavePreview({
+    getSetup: () => setup,
+    saveSettings: { editingPassword: false },
+    field,
+    saveChanges: () => false,
+    available: () => true,
+    request,
+    render: (next) => {
+      setup = next;
+    },
+    sync: vi.fn(),
+    unconfirmed: () => false,
+  });
+  await preview.action('preview', { reviewedBy: field.value });
+  expect(preview.blocked).toBe(blocked);
 });

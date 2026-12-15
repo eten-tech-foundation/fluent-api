@@ -1,6 +1,13 @@
+import { workflowFreePreparation } from './analysis-progress.js';
 import { olderSetup } from './estimate-refresh.js';
 import { reviewAddress } from './review-address.js';
-import { createDraftSync, createReviewDiscard, reviewShortcuts } from './review-edit-feedback.js';
+import {
+  createDraftSync,
+  createReviewDiscard,
+  ReviewDraftSourceChanged,
+  reviewEditorFields,
+  reviewShortcuts,
+} from './review-edit-feedback.js';
 import { appendEvidence, node, reviewChip } from './review-evidence.js';
 import {
   bindClearFilters,
@@ -40,6 +47,7 @@ let listRequest = 0;
 let detailRequest = 0;
 let editBusy = false;
 let externalBusy = false;
+let preparingReview = false;
 let aiSettingsPending = false;
 let editDirty = false;
 let activeSync;
@@ -47,6 +55,7 @@ let refreshEditor;
 let shortcut;
 let refreshSetup;
 let getSetup;
+let estimatePreparation;
 const filtered = (view) =>
   view.search || [view.status, view.source, view.reviewState].some((v) => v !== 'all');
 const detailPath = (id) =>
@@ -83,6 +92,7 @@ function setDraftDirty(value) {
 }
 
 export const hasUnsavedReviewDraft = () => editDirty;
+export const reviewObservationFailed = () => activeSync?.cancelPreparation();
 
 const revisionOf = (row) => `${row.configurationRevision}:${row.contentRevision}`;
 async function loadRows(view, { intent, focusRow }) {
@@ -125,40 +135,12 @@ async function loadRows(view, { intent, focusRow }) {
   }
 }
 function reviewEditor(item, refreshEvidence) {
-  const editor = node('section', undefined, 'review-editor');
-  const decision = node('select');
-  decision.name = 'status';
-  for (const [status, key] of [
-    ['allowed', 'A'],
-    ['forbidden', 'F'],
-    ['unknown', 'U'],
-  ])
-    decision.append(new Option(`${status[0].toUpperCase() + status.slice(1)} (${key})`, status));
-  decision.value = item.status;
-  const comment = node('textarea');
-  comment.name = 'reviewComment';
-  comment.maxLength = 2000;
-  comment.value = item.reviewComment ?? '';
-  const state = node('p');
-  const count = node('span');
-  const warning = node('p', '', 'notice');
-  const feedback = node('p');
-  feedback.setAttribute('role', 'status');
-  const decisionLabel = node('label', 'Permission');
-  const commentLabel = node('label', 'Optional comment');
-  decisionLabel.append(decision);
-  commentLabel.append(comment);
-  const button = (text, run) => {
-    const el = node('button', text);
-    el.type = 'button';
-    el.addEventListener('click', run);
-    return el;
-  };
+  const { editor, decision, comment, state, count, warning, feedback, button, guide } =
+    reviewEditorFields(item);
   let nextNavigation;
   let retry;
   let useSession;
   let invalidateDiscard = () => {};
-  let update;
   const controls = { status: decision, reviewComment: comment };
   const { launchId, loadRevision } = currentSetup;
   const currentEditor = () => editor.isConnected && detail.contains(editor);
@@ -170,7 +152,50 @@ function reviewEditor(item, refreshEvidence) {
     currentSetup = setup;
     viewStatus.hidden = true;
   }
+  function editingLocked(setup) {
+    return (
+      externalBusy ||
+      Boolean(setup.activeOperationId) ||
+      (!workflowFreePreparation(setup) &&
+        !['inspected', 'reviewing', 'previewed', 'saved'].includes(setup.state))
+    );
+  }
+  async function readCurrentRow() {
+    const [fresh, setup] = await Promise.all([request(detailPath(item.id)), request('setup')]);
+    if (!currentEditor()) return;
+    if (!sameSource(setup)) throw new ReviewDraftSourceChanged();
+    if (!matches(fresh, setup) || fresh.epoch !== item.epoch || olderSetup(getSetup(), setup))
+      throw new Error('Review changed during refresh.');
+    return { fresh, setup };
+  }
+  async function prepareDraft(preparation, freshMutation) {
+    await preparation;
+    const setup = getSetup();
+    if (!sameSource(setup)) throw new ReviewDraftSourceChanged();
+    if (!currentEditor() || editingLocked(setup)) throw new Error('This row is unavailable.');
+    // Refresh the row before forming the mutation. A free estimate can advance content.
+    if (workflowFreePreparation(setup)) return false;
+    if (!freshMutation || revisionOf(setup) === revisionOf(item)) return;
+    const latest = await readCurrentRow();
+    if (!latest || editingLocked(latest.setup)) throw new Error('This row is unavailable.');
+    if (workflowFreePreparation(latest.setup)) {
+      refreshSetup(latest.setup);
+      return false;
+    }
+    adoptRow(latest.fresh, latest.setup);
+    refreshSetup(latest.setup);
+    return latest.fresh;
+  }
   const sync = createDraftSync(item, {
+    stillPreparing: () => sameSource(getSetup()) && workflowFreePreparation(getSetup()),
+    prepare(freshMutation) {
+      const preparation = estimatePreparation();
+      const setup = getSetup();
+      if (!sameSource(setup)) throw new ReviewDraftSourceChanged();
+      if (preparation || editingLocked(setup) || revisionOf(setup) !== revisionOf(item))
+        return prepareDraft(preparation, freshMutation);
+      return workflowFreePreparation(setup) ? false : undefined;
+    },
     send: submitEdit,
     values: () => ({ status: decision.value, reviewComment: comment.value || null }),
     write(field, value, force) {
@@ -193,15 +218,10 @@ function reviewEditor(item, refreshEvidence) {
     },
     async refresh(ack, kind) {
       if (!currentEditor()) return;
-      const [fresh, setup] = await Promise.all([request(detailPath(item.id)), request('setup')]);
-      if (!currentEditor()) return;
-      if (
-        !matches(fresh, setup) ||
-        fresh.epoch !== item.epoch ||
-        !sameSource(setup) ||
-        fresh.contentRevision < ack.contentRevision ||
-        olderSetup(getSetup(), setup)
-      )
+      const latest = await readCurrentRow();
+      if (!latest) return;
+      const { fresh, setup } = latest;
+      if (fresh.contentRevision < ack.contentRevision)
         throw new Error('Review changed during refresh.');
       adoptRow(fresh, setup);
       refreshSetup(setup);
@@ -217,7 +237,7 @@ function reviewEditor(item, refreshEvidence) {
   });
   activeSync = sync;
   const run = async (kind) => {
-    if (editBusy || externalBusy) return;
+    if (editBusy || editingLocked(currentSetup) || preparingReview) return;
     editBusy = true;
     try {
       if (kind === 'mark-next') {
@@ -267,31 +287,8 @@ function reviewEditor(item, refreshEvidence) {
   };
   const prev = reviewLink('Previous (K)', () => move('previousId'));
   const following = reviewLink('Next (J)', () => move('nextId'));
-  const guide = node('details');
-  guide.append(
-    node('summary', 'Keyboard shortcuts'),
-    node(
-      'p',
-      'J / K: next / previous. A / F / U: Allowed / Forbidden / Unknown. R: mark reviewed. Shift+Enter: mark reviewed and next. Ctrl+Backspace: revert. Escape: back to results. Shift+Enter also works in Permission and Optional comment. Other editing keys keep their ordinary behavior. Tab leaves the field.'
-    )
-  );
-  editor.append(
-    state,
-    decisionLabel,
-    warning,
-    commentLabel,
-    mark,
-    next,
-    count,
-    revert,
-    feedback,
-    retry,
-    useSession,
-    prev,
-    following,
-    guide
-  );
-  update = () => {
+  editor.append(mark, next, count, revert, feedback, retry, useSession, prev, following, guide);
+  function update() {
     state.replaceChildren(
       reviewChip(sync.hasLocalIntent ? { reviewState: 'human_reviewed', pending: true } : item)
     );
@@ -306,12 +303,10 @@ function reviewEditor(item, refreshEvidence) {
       [following, item.navigation.nextId],
     ])
       if (row) link.href = reviewAddress({ ...renderedView, row });
-    const locked =
-      externalBusy ||
-      Boolean(currentSetup.activeOperationId) ||
-      !['inspected', 'reviewing', 'previewed', 'saved'].includes(currentSetup.state);
-    for (const control of [decision, comment, mark, next, revert]) control.disabled = locked;
-  };
+    const locked = editingLocked(currentSetup);
+    decision.disabled = comment.disabled = locked;
+    mark.disabled = next.disabled = revert.disabled = locked || preparingReview;
+  }
   refreshEditor = (fresh) => {
     refreshEvidence(fresh);
     sync.observe(fresh);
@@ -412,12 +407,13 @@ export function initReview(
   sendEdit,
   draftChanged,
   onRerun,
-  { refresh, getSetup: readSetup },
+  { refresh, getSetup: readSetup, estimatePreparation: readEstimatePreparation },
   navigateToAi
 ) {
   goToAi = navigateToAi;
   refreshSetup = refresh;
   getSetup = readSetup;
+  estimatePreparation = readEstimatePreparation;
   request = fetchReview;
   submitEdit = sendEdit;
   selectRerun = onRerun;
@@ -425,16 +421,22 @@ export function initReview(
 }
 
 function rerunUnavailable() {
-  const busy = aiSettingsPending || editDirty || editBusy || externalBusy;
+  const busy = aiSettingsPending || editDirty || editBusy || externalBusy || preparingReview;
   return reassessmentUnavailable(currentSetup, busy);
 }
-export function setReviewBusy(busy, pendingAiSettings = aiSettingsPending) {
+export function setReviewBusy(
+  busy,
+  pendingAiSettings = aiSettingsPending,
+  preparationPending = false
+) {
   const changed = pendingAiSettings !== aiSettingsPending;
   aiSettingsPending = pendingAiSettings;
   externalBusy = busy;
+  preparingReview = preparationPending;
   updateEditorControls();
   syncRerunButtons(detail, rerunUnavailable());
   if (changed) syncRerunOutcome(detail, detail.dataset.rowId, currentSetup, aiSettingsPending);
+  activeSync?.resume();
 }
 
 export function updateReview(setup, intent) {

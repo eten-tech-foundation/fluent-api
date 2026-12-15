@@ -1,4 +1,4 @@
-export function responseGate(method, path, matches, record) {
+export function responseGate(method, path, matches, record, beforeFetch = false) {
   const arrived = Promise.withResolvers();
   const fetched = Promise.withResolvers();
   const released = Promise.withResolvers();
@@ -22,6 +22,7 @@ export function responseGate(method, path, matches, record) {
       arrived.resolve();
       let response;
       try {
+        if (beforeFetch) await released.promise;
         response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: 5_000 });
         // Read the complete response while it is still withheld from the page.
         await response.body();
