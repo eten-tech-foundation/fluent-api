@@ -20,6 +20,7 @@ const getRoutes = new Set([
   '/api/review',
   ...(await readdir(assets)).filter((name) => /\.(?:css|js)$/.test(name)).map((name) => `/${name}`),
 ]);
+const postRoutes = new Set(['/api/inspect', '/api/setup', '/api/preview']);
 const itemRoute =
   /^\/api\/(?:review\/[a-f0-9]{64}|operations\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/;
 
@@ -27,7 +28,7 @@ function allowed(method, target, origin) {
   if (target.origin !== origin) return false;
   if (method === 'GET') return getRoutes.has(target.pathname) || itemRoute.test(target.pathname);
   // The real database test route bypasses injected adapters. Never forward it.
-  return method === 'POST' && target.pathname === '/api/inspect';
+  return method === 'POST' && postRoutes.has(target.pathname);
 }
 
 export const test = base.extend({
