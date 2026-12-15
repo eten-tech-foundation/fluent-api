@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
-async function reportControls() {
+async function reportControls(request = vi.fn()) {
   const controls = new Map();
   const element = (id) => {
     if (!controls.has(id)) {
@@ -14,7 +14,7 @@ async function reportControls() {
     }
     return controls.get(id);
   };
-  vi.stubGlobal('document', { getElementById: element });
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { getElementById: element }));
   const { initReportControls, renderReportControls } = await import('./assets/report-controls.js');
   const setup = {
     state: 'previewed',
@@ -25,12 +25,23 @@ async function reportControls() {
   const format = element('report-format');
   const button = element('report-write');
   format.value = 'html';
-  initReportControls(vi.fn(), () => setup);
+  initReportControls(
+    request,
+    () => setup,
+    vi.fn(),
+    'fixture',
+    () => false
+  );
   renderReportControls(setup, false);
   return {
     path,
     format,
     button,
+    status: element('report-target'),
+    changedFocus(target) {
+      document.activeElement = target;
+      document.dispatchEvent(new Event('focusin'));
+    },
     changeDirectory() {
       setup.reportDir = '/new-reports';
       renderReportControls(setup, false);
@@ -85,3 +96,24 @@ it('keeps the displayed suggestion while moving to Export and refreshes it on de
   button.dispatchEvent(Object.assign(new Event('blur'), { relatedTarget: format }));
   expect(path.value).toBe('/new-reports/license-impact.html');
 });
+
+it.each(['path', 'format'])(
+  'keeps the %s editable when a new export inspection settles after re-entry',
+  async (target) => {
+    const inspection = Promise.withResolvers();
+    const write = vi.fn();
+    const request = vi.fn((endpoint) =>
+      endpoint === 'report/inspect' ? inspection.promise : write()
+    );
+    const controls = await reportControls(request);
+    controls.changedFocus(controls.button);
+    controls.button.dispatchEvent(new Event('click'));
+    expect(controls.status.textContent).toBe('Checking report target…');
+    controls.changedFocus(controls[target]);
+    inspection.resolve({ id: 'fixture-plan', existed: false });
+    await vi.waitFor(() => expect(controls.status.textContent).toContain('No report was written.'));
+    expect(write).not.toHaveBeenCalled();
+    expect(controls[target].disabled).toBe(false);
+    expect(document.activeElement).toBe(controls[target]);
+  }
+);

@@ -42,6 +42,7 @@ const assets = new Map<string, readonly [string, string]>([
   ['/paid-controls.js', ['paid-controls.js', 'text/javascript; charset=utf-8']],
   ['/analysis-progress.js', ['analysis-progress.js', 'text/javascript; charset=utf-8']],
   ['/database-test.js', ['database-test.js', 'text/javascript; charset=utf-8']],
+  ['/download-action.js', ['download-action.js', 'text/javascript; charset=utf-8']],
   ['/preview-ui.js', ['preview-ui.js', 'text/javascript; charset=utf-8']],
   ['/guide.js', ['guide.js', 'text/javascript; charset=utf-8']],
   ['/interaction-intent.js', ['interaction-intent.js', 'text/javascript; charset=utf-8']],

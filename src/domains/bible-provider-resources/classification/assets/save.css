@@ -68,3 +68,63 @@
   margin-block-start: 0.35rem;
   font-weight: bold;
 }
+
+.action-feedback:not(:empty) {
+  border-inline-start: 3px solid #245773;
+  padding: 0.3rem 0.55rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.action-feedback[data-state='busy'] {
+  border-color: #af7713;
+  background: #fff9e8;
+}
+
+.action-feedback[data-state='ready'] {
+  border-color: #357753;
+}
+
+.action-feedback[data-state='error'] {
+  border-color: #a63730;
+  background: #fff3ef;
+}
+
+.download-trigger + .action-feedback {
+  display: inline-block;
+  max-inline-size: 100%;
+  margin: 0.25rem 0;
+  vertical-align: top;
+}
+
+.download-trigger {
+  vertical-align: top;
+}
+
+.download-trigger::after {
+  content: '';
+  display: inline-block;
+  width: 0.75em;
+  height: 0.75em;
+  margin-inline-start: 0.45em;
+  border: 2px solid transparent;
+  border-radius: 50%;
+}
+
+.download-trigger[aria-disabled='true'] {
+  background: #d8e0e4;
+  color: #4e606b;
+  cursor: wait;
+}
+
+.download-trigger[aria-disabled='true']::after {
+  border-color: #acc2ce;
+  border-top-color: #164f6e;
+  animation: save-spin 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .download-trigger[aria-disabled='true']::after {
+    animation: none;
+  }
+}

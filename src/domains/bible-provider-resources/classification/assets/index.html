@@ -394,13 +394,8 @@
           <div id="preview-result" role="status"></div>
           <details id="current-report">
             <summary>View report, results and impact</summary>
-            <p id="current-report-status" role="status"></p>
             <!-- prettier-ignore -->
-            <iframe
-              name="current-report-frame"
-              title="Current license report"
-              sandbox="allow-scripts"
-            ></iframe>
+            <iframe name="current-report-frame" title="Current license report" sandbox="allow-scripts"></iframe>
             <label
               >Download format
               <select id="current-format">
@@ -408,7 +403,9 @@
                 <option value="markdown">Markdown</option>
               </select></label
             >
-            <button id="current-download" type="button">Download report</button>
+            <!-- prettier-ignore -->
+            <button id="current-download" class="download-trigger" type="button" aria-describedby="current-download-status">Download report</button>
+            <p id="current-download-status" class="action-feedback" role="status"></p>
           </details>
           <details id="assertion-section" hidden>
             <summary>Optional whole-file assertion</summary>
@@ -439,7 +436,9 @@
             <div id="report-actions" hidden>
               <p id="report-exported-file"></p>
               <button id="report-open" type="button">Open report</button>
-              <button id="report-download" type="button">Download report</button>
+              <!-- prettier-ignore -->
+              <button id="report-download" class="download-trigger" type="button" aria-describedby="report-download-status">Download report</button>
+              <p id="report-download-status" class="action-feedback" role="status"></p>
             </div>
           </details>
         </section>
@@ -491,7 +490,9 @@
         <button id="changes-close" type="button" autofocus>Close</button>
       </header>
       <p id="changes-status" role="status"></p>
-      <button id="changes-download" type="button" disabled>Download changes as JSON</button>
+      <!-- prettier-ignore -->
+      <button id="changes-download" class="download-trigger" type="button" aria-describedby="changes-download-status" disabled>Download changes as JSON</button>
+      <p id="changes-download-status" class="action-feedback" role="status"></p>
       <div id="changes-records"></div>
     </dialog>
     <dialog id="report-dialog" aria-label="Exported report">
