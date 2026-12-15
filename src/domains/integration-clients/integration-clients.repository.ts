@@ -19,6 +19,7 @@ const clientColumns = {
   slug: integration_clients.slug,
   name: integration_clients.name,
   scopes: integration_clients.scopes,
+  externalOrgIdSource: integration_clients.externalOrgIdSource,
   disabledAt: integration_clients.disabledAt,
 };
 
@@ -68,6 +69,7 @@ export async function findKeyByHash(
         slug: row.slug,
         name: row.name,
         scopes: row.scopes,
+        externalOrgIdSource: row.externalOrgIdSource,
         disabledAt: row.disabledAt,
       },
       allowedOrgIds: row.allowedOrgIds,
@@ -134,7 +136,7 @@ export async function findClientBySlug(
 }
 
 export async function insertClient(
-  values: { slug: string; name: string; scopes: string[] },
+  values: { slug: string; name: string; scopes: string[]; externalOrgIdSource: string | null },
   tx?: DbTransaction
 ): Promise<Result<IntegrationClientRecord>> {
   try {
@@ -151,7 +153,7 @@ export async function insertClient(
 
 export async function updateClient(
   id: number,
-  values: { name?: string; scopes?: string[] },
+  values: { name?: string; scopes?: string[]; externalOrgIdSource?: string | null },
   tx?: DbTransaction
 ): Promise<Result<IntegrationClientRecord>> {
   try {

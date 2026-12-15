@@ -2,7 +2,7 @@ import type {
   ProgressBibleOrganization,
   ProgressBibleOrganizationList,
 } from '@/lib/services/progressbible/progressbible.types';
-import type { Result } from '@/lib/types';
+import type { DbTransaction, Result } from '@/lib/types';
 
 import { runInTransaction } from '@/db/transaction';
 import { logger } from '@/lib/logger';
@@ -121,4 +121,15 @@ export async function syncProgressBibleOrgs(
 
   if (result.ok) logger.info(result.data, 'ProgressBible organization sync completed');
   return result;
+}
+
+/**
+ * The stored ProgressBible organizations with these IDs, removed ones included (check
+ * `removedAt`). IDs not in the list are simply absent from the result.
+ */
+export async function findProgressBibleOrgs(
+  pbOrgIds: number[],
+  tx?: DbTransaction
+): Promise<Result<StoredProgressBibleOrg[]>> {
+  return repo.findOrgsByIds(pbOrgIds, tx);
 }

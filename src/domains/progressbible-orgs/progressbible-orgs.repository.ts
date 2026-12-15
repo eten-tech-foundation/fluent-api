@@ -39,6 +39,32 @@ export async function listOrgs(tx?: DbTransaction): Promise<Result<StoredProgres
   }
 }
 
+/** The stored organizations with these ProgressBible IDs, removed ones included. */
+export async function findOrgsByIds(
+  pbOrgIds: number[],
+  tx?: DbTransaction
+): Promise<Result<StoredProgressBibleOrg[]>> {
+  if (pbOrgIds.length === 0) return ok([]);
+  try {
+    const rows = await (tx ?? db)
+      .select({
+        pbOrgId: progressbible_orgs.pbOrgId,
+        name: progressbible_orgs.name,
+        removedAt: progressbible_orgs.removedAt,
+      })
+      .from(progressbible_orgs)
+      .where(inArray(progressbible_orgs.pbOrgId, pbOrgIds))
+      .orderBy(asc(progressbible_orgs.pbOrgId));
+    return ok(rows);
+  } catch (error) {
+    logger.error('Failed to look up ProgressBible organizations', {
+      error,
+      count: pbOrgIds.length,
+    });
+    return err(ErrorCode.INTERNAL_ERROR);
+  }
+}
+
 /**
  * Inserts or refreshes each organization as seen at `seenAt`: sets its name and
  * `last_seen_at`, and clears `removed_at`. `first_seen_at` is set only on insert.
