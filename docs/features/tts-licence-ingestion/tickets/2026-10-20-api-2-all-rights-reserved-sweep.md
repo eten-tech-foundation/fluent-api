@@ -1,5 +1,7 @@
 # All-rights-reserved sweep
 
+> Historical task/design specification. The [current delivery and operations](../release-delivery.md) describes implemented release-1 behavior, approved clarifications and the separate expand/switch and contract releases. Original phase/branch instructions below are retained for traceability; use the current delivery sequence for implementation.
+
 > **Status: FILED** — GitHub: [fluent-api#428](https://github.com/eten-tech-foundation/fluent-api/issues/428). Board: Fluent (#4) → `In Progress (Product)`.
 > Suggested labels: `enhancement`, `ready-for-agent` · QA path: `DevQA` · Priority: P0
 

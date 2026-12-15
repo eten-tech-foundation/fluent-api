@@ -1,5 +1,7 @@
 # TTS licence status is derived from licence text, and unknown text means deny
 
+> Historical task/design specification. The [current delivery and operations](../features/tts-licence-ingestion/release-delivery.md) describes implemented release-1 behavior, approved clarifications and the separate expand/switch and contract releases. Original phase/branch instructions below are retained for traceability; use the current delivery sequence for implementation.
+
 A Bible's TTS licence status is never set on the Bible directly. It is derived
 on every DBL sync from a classification of that Bible's **licence notice**
 (DBL's free-text `copyright`), held in one row per normalized notice. Text with

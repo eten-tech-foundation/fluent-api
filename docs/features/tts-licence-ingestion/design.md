@@ -1,5 +1,7 @@
 # TTS licence ingestion — design
 
+> Historical task/design specification. The [current delivery and operations](release-delivery.md) describes implemented release-1 behavior, approved clarifications and the separate expand/switch and contract releases. Original phase/branch instructions below are retained for traceability; use the current delivery sequence for implementation.
+
 > Status: agreed 2026-10-20 (Kasey Wright, Chad White, Joel Mathew). Target: Phase 1 before the E10 Summit.
 > Glossary terms: **TTS licence status**, **Unknown**, **Licence notice**, **All rights reserved**, **Licence fence** — see [`CONTEXT.md`](../../../CONTEXT.md).
 > Decision record: [ADR 0003](../../adr/0003-tts-licence-status-derived-from-licence-text.md).
