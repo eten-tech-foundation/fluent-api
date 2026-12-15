@@ -69,6 +69,7 @@ describe('database role presentation', () => {
       const database = {
         invalidate: vi.fn(),
         syncFields: vi.fn(),
+        resetPasswordAcceptance: vi.fn(),
         read: () => ({
           mode: elements.databaseMode.value,
           host: elements.databaseHost.value,
@@ -214,7 +215,11 @@ it('merges another tab’s pristine settings without clearing the active source 
     sourceDatabaseConnection: environment,
     destinationDatabaseConnection: environment,
   };
-  const database = { read: () => environment, invalidate: vi.fn() };
+  const database = {
+    read: () => environment,
+    invalidate: vi.fn(),
+    resetPasswordAcceptance: vi.fn(),
+  };
   const drafts = roleConnectionDrafts(form, database, () => prior, vi.fn());
   drafts.refresh(undefined, prior, true);
   form.elements.samples.value = '4';
@@ -246,39 +251,33 @@ it.each([false, true])(
       destinationDatabaseConnection: env,
     };
     const db = {
-      read: () => ({
-        mode: form.elements.databaseMode.value,
-        host: form.elements.databaseHost.value,
-        password: form.elements.databasePassword.value,
-      }),
+      read: () => ({ mode: 'session', password: form.elements.databasePassword.value }),
       invalidate: vi.fn(),
+      passwordRevision: () => 1,
+      acceptPassword: vi.fn(),
+      resetPasswordAcceptance: vi.fn(),
     };
     let current = initial;
     const drafts = roleConnectionDrafts(form, db, () => current, vi.fn());
     drafts.refresh(undefined, current, true);
     form.elements.databaseMode.value = 'session';
-    form.elements.databaseHost.value = 'first';
     form.elements.databasePassword.value = 'entered-secret';
     drafts.submitLoad('mine');
-    const connection = {
-      mode: 'session',
-      host: superseded ? 'other' : 'first',
-      passwordRetained: true,
-    };
     const publishing = {
       ...initial,
       configurationRevision: 2,
       sourceRevision: superseded ? 3 : 2,
       sourceConnectionRevision: 2,
       loadRevision: 2,
-      sourceDatabaseConnection: connection,
+      sourceDatabaseConnection: { mode: 'session', passwordRetained: true },
       lastSourceLoad: { operationId: 'mine', sourceRevision: 2 },
       latestOperation: { operationId: 'mine', state: superseded ? 'succeeded' : 'running' },
     };
     drafts.refresh(current, publishing, false);
     current = publishing;
     expect(drafts.conflicted('source')).toBe(superseded);
-    expect(form.elements.databasePassword.value).toBe(superseded ? 'entered-secret' : '');
+    expect(form.elements.databasePassword.value).toBe('entered-secret');
+    expect(db.acceptPassword).toHaveBeenCalledTimes(superseded ? 0 : 1);
     form.elements.databaseHost.value = 'newer-local-draft';
     drafts.refresh(
       current,

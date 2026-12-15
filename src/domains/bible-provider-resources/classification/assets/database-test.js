@@ -20,7 +20,8 @@ export function createDraftDatabaseTest(form, request, confirm, updateControls, 
   const messages = { source: null, destination: null };
   const draftResults = { source: '', destination: '' };
   const activeRole = () => form.elements.databaseRole.value;
-  let acceptedPassword;
+  let acceptedPassword = false;
+  const passwordRevisions = { source: 0, destination: 0 };
   let queued;
   let availability = 'blocked';
   const showResult = () => {
@@ -74,38 +75,37 @@ export function createDraftDatabaseTest(form, request, confirm, updateControls, 
           : '';
   }
 
-  // Acknowledgement can arrive after the user returns to the password field.
-  // Keep that text editable without submitting it again unless it changes.
-  function keepAcceptedPassword() {
-    if (document.activeElement !== passwordField || !passwordField.value) return false;
-    acceptedPassword = passwordField.value;
-    return true;
+  function passwordChanged() {
+    passwordRevisions[activeRole()]++;
+    acceptedPassword = false;
   }
-  function clearAcceptedPassword() {
-    if (acceptedPassword === passwordField.value) passwordField.value = '';
-    acceptedPassword = undefined;
+
+  function clearPassword() {
+    passwordChanged();
+    passwordField.value = '';
   }
+
   function clearEnteredPassword() {
     const account = accountKey();
     if (account === currentAccount) return;
     currentAccount = account;
-    acceptedPassword = undefined;
-    passwordField.value = '';
+    clearPassword();
   }
   for (const name of accountFields) {
     form.elements[name].addEventListener('input', clearEnteredPassword);
     form.elements[name].addEventListener('change', clearEnteredPassword);
   }
   form.elements.databaseMode.addEventListener('input', () => {
-    if (form.elements.databaseMode.value !== 'environment') return;
-    acceptedPassword = undefined;
-    passwordField.value = '';
+    if (form.elements.databaseMode.value === 'environment') clearPassword();
   });
+  for (const event of ['input', 'change'])
+    form.elements.databaseClearPassword.addEventListener(event, () => {
+      if (form.elements.databaseClearPassword.checked) clearPassword();
+    });
   passwordField.addEventListener('input', () => {
-    acceptedPassword = undefined;
+    passwordChanged();
+    if (passwordField.value) form.elements.databaseClearPassword.checked = false;
   });
-  passwordField.addEventListener('blur', clearAcceptedPassword);
-  form.elements.databaseRole.addEventListener('change', clearAcceptedPassword);
 
   function read() {
     const fields = form.elements;
@@ -116,10 +116,7 @@ export function createDraftDatabaseTest(form, request, confirm, updateControls, 
       port: Number(fields.databasePort.value),
       database: fields.databaseName.value,
       username: fields.databaseUsername.value,
-      password:
-        fields.databaseClearPassword.checked || passwordField.value === acceptedPassword
-          ? ''
-          : passwordField.value,
+      password: fields.databaseClearPassword.checked || acceptedPassword ? '' : passwordField.value,
       clearPassword: fields.databaseClearPassword.checked,
       tls: fields.databaseTls.value,
     };
@@ -227,7 +224,13 @@ export function createDraftDatabaseTest(form, request, confirm, updateControls, 
   }
 
   return {
-    keepAcceptedPassword,
+    passwordRevision: (role) => passwordRevisions[role],
+    acceptPassword() {
+      acceptedPassword = Boolean(passwordField.value);
+    },
+    resetPasswordAcceptance() {
+      acceptedPassword = false;
+    },
     syncAction,
     start,
     syncFields,

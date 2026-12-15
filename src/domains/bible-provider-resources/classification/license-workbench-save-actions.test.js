@@ -68,23 +68,43 @@ function connectionTest() {
   };
 }
 
-it('keeps an acknowledged password editable without treating it as an unsaved draft', () => {
-  const { action, fields } = connectionTest();
+it('tests the applied connection without resending the visible password', async () => {
+  const { action, fields, request } = connectionTest();
   const password = fields.databasePassword;
   password.value = 'applied-fixture-password';
-  document.activeElement = password;
-  expect(action.keepAcceptedPassword()).toBe(true);
+  action.acceptPassword();
+  password.dispatchEvent(new Event('blur'));
   expect(password.value).toBe('applied-fixture-password');
   expect(action.read().password).toBe('');
 
-  password.dispatchEvent(new Event('blur'));
-  expect(password.value).toBe('');
-  password.value = 'new-fixture-password';
-  expect(action.keepAcceptedPassword()).toBe(true);
+  action.syncAction('ready');
+  await action.start();
+  expect(request.mock.calls).toEqual([
+    ['database/test', 'POST', { configurationRevision: 3, role: 'destination' }],
+  ]);
+  expect(password.value).toBe('applied-fixture-password');
+
   password.value += '!';
   password.dispatchEvent(new Event('input'));
-  password.dispatchEvent(new Event('blur'));
-  expect(action.read().password).toBe('new-fixture-password!');
+  expect(action.read().password).toBe('applied-fixture-password!');
+});
+
+it('erases the typed password when requesting an explicit clear or changing to environment mode', () => {
+  const { action, fields } = connectionTest();
+  const password = fields.databasePassword;
+  password.value = 'applied-fixture-password';
+  action.acceptPassword();
+  fields.databaseClearPassword.checked = true;
+  fields.databaseClearPassword.dispatchEvent(new Event('change'));
+  expect(password.value).toBe('');
+  expect(action.read()).toMatchObject({ password: '', clearPassword: true });
+  password.value = 'new-fixture-password';
+  password.dispatchEvent(new Event('input'));
+  expect(action.read()).toMatchObject({ password: 'new-fixture-password', clearPassword: false });
+  fields.databaseMode.value = 'environment';
+  fields.databaseMode.dispatchEvent(new Event('input'));
+  expect(password.value).toBe('');
+  expect(action.read()).toEqual({ mode: 'environment' });
 });
 
 it.each(['Host', 'Port', 'Name', 'Username'])(
