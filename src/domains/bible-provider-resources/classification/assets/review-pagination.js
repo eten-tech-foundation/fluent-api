@@ -44,6 +44,7 @@ export function renderReviewRows(rows, items, view, openRow) {
 
 export function initReviewPagination(section, goTo, pageAddress) {
   let currentPage = 0;
+  let currentPageCount = 0;
   const pagers = [...section.querySelectorAll('.review-pager')].map((group) => {
     const previous = group.querySelector('[name="previous"]');
     const next = group.querySelector('[name="next"]');
@@ -61,6 +62,12 @@ export function initReviewPagination(section, goTo, pageAddress) {
       event.preventDefault();
       if (next.hasAttribute('href')) goTo(currentPage + 1);
     });
+    jump.addEventListener('focusout', (event) => {
+      if (!currentPageCount && !jump.contains(event.relatedTarget)) {
+        input.value = '';
+        input.disabled = submit.disabled = true;
+      }
+    });
     jump.addEventListener('submit', (event) => {
       event.preventDefault();
       if (!input.disabled && input.reportValidity()) {
@@ -69,13 +76,14 @@ export function initReviewPagination(section, goTo, pageAddress) {
     });
     const size = group.querySelector('[name=pageSize]');
     size.addEventListener('change', () => goTo(1, Number(size.value)));
-    return { size, group, previous, next, status, input, submit };
+    return { size, group, previous, next, status, jump, input, submit };
   });
   let focused = null;
 
-  function show(text, page = 0, pageCount = 0) {
+  function show(text, page = 0, pageCount = 0, keepEdit = false) {
     currentPage = page;
-    for (const { previous, next, status, input, submit } of pagers) {
+    currentPageCount = pageCount;
+    for (const { previous, next, status, jump, input, submit } of pagers) {
       status.textContent = text;
       for (const [link, enabled] of [
         [previous, page > 1],
@@ -86,38 +94,47 @@ export function initReviewPagination(section, goTo, pageAddress) {
         else link.removeAttribute('href');
       }
       input.max = String(pageCount);
+      if (keepEdit && jump.contains(document.activeElement)) continue;
       input.value = page ? String(page) : '';
       input.disabled = submit.disabled = !pageCount;
     }
   }
   return {
-    loading() {
-      const active = document.activeElement;
-      if (active !== document.body) focused = active?.closest('.review-pager') ? active : null;
+    loading(intent) {
+      if (!intent) {
+        focused = null;
+        for (const { status } of pagers) status.textContent = 'Loading results…';
+        return;
+      }
+      if (focused?.intent !== intent) {
+        const target = document.activeElement;
+        const pager = pagers.find(({ group }) => group.contains(target));
+        focused = pager ? { target, pager, intent } : null;
+      }
       show('Loading results…');
     },
-    render({ page, pageCount, pageSize, total, rows }) {
+    render({ page, pageCount, pageSize, total, rows }, intent) {
       for (const pager of pagers) pager.size.value = String(pageSize);
       const offset = (page - 1) * pageSize;
       const message = total
         ? `Page ${page} of ${pageCount} · Showing ${offset + 1}–${offset + rows.length} of ${total} results · ${pageSize} per page`
         : `No matching results · ${pageSize} per page`;
-      show(message, total ? page : 0, total ? pageCount : 0);
-      if (
-        focused &&
-        (document.activeElement === document.body || document.activeElement === focused)
-      ) {
-        const pager = pagers.find(({ group }) => group.contains(focused));
-        (focused.disabled || focused.getAttribute('aria-disabled') === 'true'
-          ? pager.status
-          : focused
-        ).focus();
+      show(message, total ? page : 0, total ? pageCount : 0, !intent);
+      if (focused) {
+        const { target, pager } = focused;
+        if (document.activeElement === document.body || document.activeElement === target) {
+          intent?.restore(
+            target.disabled || target.getAttribute('aria-disabled') === 'true'
+              ? pager.status
+              : target
+          );
+        }
       }
       focused = null;
     },
-    clear() {
+    clear(intent) {
       focused = null;
-      show('');
+      show('', 0, 0, !intent);
     },
   };
 }

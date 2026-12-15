@@ -39,7 +39,8 @@ function allowed(method, target, origin) {
 
 export const test = base.extend({
   settingsSources: [false, { option: true }],
-  reviewer: async ({ browser, settingsSources }, use, testInfo) => {
+  navigationRows: [false, { option: true }],
+  reviewer: async ({ browser, settingsSources, navigationRows }, use, testInfo) => {
     const directory = await mkdtemp(join(tmpdir(), 'fluent-license-reviewer-'));
     const events = [];
     const unexpected = [];
@@ -50,7 +51,11 @@ export const test = base.extend({
     };
     const child = fork(
       new URL('./server.mjs', import.meta.url),
-      [directory, ...(settingsSources ? ['settings'] : [])],
+      [
+        directory,
+        ...(settingsSources ? ['settings'] : []),
+        ...(navigationRows ? ['navigation'] : []),
+      ],
       {
         cwd: root,
         env: { NODE_ENV: 'test' },
