@@ -1,5 +1,7 @@
 # Bibles reference provider resources by FK; provider facts live only on the resource
 
+> Historical task/design specification. The [current delivery and operations](../features/tts-licence-ingestion/release-delivery.md) describes implemented release-1 behavior, approved clarifications and the separate expand/switch and contract releases. Original phase/branch instructions below are retained for traceability; use the current delivery sequence for implementation.
+
 `bibles` used to carry its DBL text identity (`provider`, `external_id`) and a
 provider fact (`has_audio`) directly, and was matched to its licence row in
 `bible_provider_resources` by value — a cast join across two provider enums,
