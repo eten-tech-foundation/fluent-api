@@ -217,6 +217,7 @@ it('merges another tab’s pristine settings without clearing the active source 
   const drafts = roleConnectionDrafts(form, database, () => prior, vi.fn());
   drafts.refresh(undefined, prior, true);
   form.elements.samples.value = '4';
+  drafts.change('samples');
   const next = { ...prior, configurationRevision: 2, destinationRevision: 2, output: 'two.json' };
   drafts.refresh(prior, next, false);
   expect(database.invalidate.mock.calls).toEqual([['destination', false]]);
