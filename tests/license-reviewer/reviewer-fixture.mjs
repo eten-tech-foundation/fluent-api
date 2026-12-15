@@ -20,7 +20,13 @@ const getRoutes = new Set([
   '/api/review',
   ...(await readdir(assets)).filter((name) => /\.(?:css|js)$/.test(name)).map((name) => `/${name}`),
 ]);
-const postRoutes = new Set(['/api/inspect', '/api/setup', '/api/preview']);
+const postRoutes = new Set([
+  '/api/inspect',
+  '/api/setup',
+  '/api/preview',
+  '/api/review/draft',
+  '/api/ai/estimate',
+]);
 const itemRoute =
   /^\/api\/(?:review\/[a-f0-9]{64}|operations\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/;
 

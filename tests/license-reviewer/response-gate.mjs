@@ -9,7 +9,8 @@ export function responseGate(method, path, matches, record) {
     path,
     arrived: arrived.promise,
     fetched: fetched.promise,
-    release: released.resolve,
+    release: () => released.resolve(false),
+    drop: () => released.resolve(true),
     claim(request, url) {
       if (claimed || request.method() !== method || url.pathname !== path || !matches(request, url))
         return false;
@@ -26,9 +27,13 @@ export function responseGate(method, path, matches, record) {
         await response.body();
         record('gate: response held');
         fetched.resolve(response.status());
-        await released.promise;
-        record('gate: response released');
-        await route.fulfill({ response });
+        if (await released.promise) {
+          record('gate: response dropped after fetch');
+          await route.abort('connectionreset');
+        } else {
+          record('gate: response released');
+          await route.fulfill({ response });
+        }
       } catch {
         record('gate: response handling failed');
         fetched.resolve(null);
