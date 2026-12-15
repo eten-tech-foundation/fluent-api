@@ -200,6 +200,13 @@ export function initReportControls(request, getSetup, recover, token, settingsPe
           renderControls();
         });
         if (!opened) finish('The report already exists. Choose Export report again to confirm.');
+      } else if (
+        !pending.intent.current() &&
+        (document.activeElement === path || document.activeElement === format)
+      ) {
+        finish(
+          'No report was written. Review the path and format, then choose Export report again.'
+        );
       } else await write(pending, false);
     } catch (error) {
       if (!isCurrent(pending)) {
