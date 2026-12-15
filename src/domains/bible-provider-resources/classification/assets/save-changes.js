@@ -1,3 +1,5 @@
+import { createDownloadAction } from './download-action.js';
+import { dismissReportDownloads } from './report-controls.js';
 import { closeOnBackdropClick, node } from './review-evidence.js';
 import { recordView } from './save-change-diff.js';
 
@@ -7,6 +9,11 @@ const refreshButton = document.getElementById('refresh-changes');
 const refreshStatus = document.getElementById('refresh-changes-status');
 const heading = document.getElementById('changes-heading');
 const download = document.getElementById('changes-download');
+const downloadAction = createDownloadAction(
+  download,
+  document.getElementById('changes-download-status'),
+  'Close and reopen View changes before trying again.'
+);
 const status = document.getElementById('changes-status');
 const records = document.getElementById('changes-records');
 let token;
@@ -59,9 +66,15 @@ function destinationView(destination) {
 export function dismissSaveChanges() {
   if (dialog.open) dialog.close();
   snapshot = undefined;
+  downloadAction.clear();
   status.textContent = '';
   download.disabled = true;
   records.replaceChildren();
+}
+
+export function dismissSaveViews() {
+  dismissSaveChanges();
+  dismissReportDownloads();
 }
 
 const currentView = (started) => dialog.open && started === generation;
@@ -88,6 +101,9 @@ export function initSaveChanges(request, preview, sync, refreshSession) {
   }
   document.getElementById('changes-close').addEventListener('click', () => dialog.close());
   closeOnBackdropClick(dialog);
+  dialog.addEventListener('close', () => {
+    if (!dialog.open) downloadAction.clear();
+  });
   async function confirmReceipt(expected, operationId) {
     const current = await request('setup');
     const outcome = current.saveOutcome;
@@ -147,6 +163,7 @@ export function initSaveChanges(request, preview, sync, refreshSession) {
     const started = ++generation;
     const expected = token;
     snapshot = undefined;
+    downloadAction.clear();
     download.disabled = true;
     status.textContent = 'Loading destination changes…';
     records.replaceChildren();
@@ -168,30 +185,23 @@ export function initSaveChanges(request, preview, sync, refreshSession) {
     }
   });
   download.addEventListener('click', async () => {
-    if (!snapshot || token !== snapshot.previewToken || download.disabled) return;
+    if (!snapshot || token !== snapshot.previewToken) return;
     const started = generation;
     const expected = token;
-    download.disabled = true;
-    try {
-      const current = await currentChanges(expected, started);
-      if (!currentView(started) || current.previewToken !== token) return;
-      const url = URL.createObjectURL(
-        new Blob([`${JSON.stringify(current, null, 2)}\n`], { type: 'application/json' })
-      );
-      const link = node('a', '');
-      link.href = url;
-      link.download = 'license-destination-changes.json';
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
-    } catch (error) {
-      if (currentView(started)) {
+    await downloadAction.run({
+      async load() {
+        const current = await currentChanges(expected, started);
+        if (current.previewToken !== expected) throw new Error('The preview changed.');
+        return new Blob([`${JSON.stringify(current, null, 2)}\n`], { type: 'application/json' });
+      },
+      filename: 'license-destination-changes.json',
+      current: () => currentView(started),
+      onError(error) {
         snapshot = undefined;
+        download.disabled = true;
         records.replaceChildren();
-        status.textContent = error.message;
         if (error.status === 409) stale(error.message);
-      }
-    } finally {
-      if (currentView(started)) download.disabled = !snapshot;
-    }
+      },
+    });
   });
 }

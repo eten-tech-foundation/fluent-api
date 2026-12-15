@@ -1,3 +1,4 @@
+import { createDownloadAction } from './download-action.js';
 import { captureInteraction } from './interaction-intent.js';
 
 const path = document.getElementById('report-path');
@@ -11,6 +12,17 @@ const confirmationPath = document.getElementById('report-confirm-path');
 const view = document.getElementById('report-dialog');
 const download = document.getElementById('report-download');
 const current = document.getElementById('current-report');
+const exportDisclosure = document.getElementById('report-export');
+const currentFormat = document.getElementById('current-format');
+const currentDownload = document.getElementById('current-download');
+const currentDownloadAction = createDownloadAction(
+  currentDownload,
+  document.getElementById('current-download-status')
+);
+const exportDownloadAction = createDownloadAction(
+  download,
+  document.getElementById('report-download-status')
+);
 let previewKey = '';
 let currentViewToken;
 let blocked = false;
@@ -20,6 +32,24 @@ let message = '';
 let suggestedPath = '';
 let pathEdited = false;
 let exportedReport;
+
+function reportViewOpen(disclosure) {
+  return disclosure.open && !disclosure.closest('[hidden], .stage-hidden');
+}
+
+function clearDownloadOnCollapse(disclosure, action) {
+  disclosure.addEventListener('toggle', () => {
+    if (!disclosure.open) action.clear();
+  });
+  disclosure.querySelector('summary').addEventListener('click', () => {
+    if (disclosure.open) action.clear();
+  });
+}
+
+export function dismissReportDownloads() {
+  currentDownloadAction.clear();
+  exportDownloadAction.clear();
+}
 
 function suggestPath(directory) {
   if (
@@ -86,7 +116,10 @@ export function renderReportControls(next, workflowBlocked, viewToken) {
   previewKey = nextKey;
   blocked = nextBlocked;
   if (changed) invalidateReportSelection();
-  if (currentViewToken !== viewToken) current.open = false;
+  if (currentViewToken !== viewToken) {
+    current.open = false;
+    currentDownloadAction.clear();
+  }
   currentViewToken = viewToken;
   current.hidden = !viewToken;
   current.querySelector('summary').textContent = next.preview?.saved
@@ -151,6 +184,7 @@ export function initReportControls(request, getSetup, recover, token, settingsPe
         operationId: crypto.randomUUID(),
         agreeToOverwrite: overwrite,
       });
+      exportDownloadAction.clear();
       exportedReport = result;
       exportedFile.textContent = `Last export: ${result.format} report · ${result.displayPath}`;
       actions.hidden = false;
@@ -241,45 +275,31 @@ export function initReportControls(request, getSetup, recover, token, settingsPe
       openReport({ id: currentViewToken, current: 'true' }, 'current-report-frame');
   };
   current.addEventListener('toggle', openCurrent);
+  clearDownloadOnCollapse(current, currentDownloadAction);
+  clearDownloadOnCollapse(exportDisclosure, exportDownloadAction);
   document.getElementById('report-open').addEventListener('click', () => {
     if (!exportedReport) return;
     view.showModal();
     openReport({ id: exportedReport.operationId }, 'license-report-frame');
   });
-  async function downloadReport(control, endpoint, filename, feedback) {
-    control.disabled = true;
-    try {
-      const blob = await request(endpoint, 'GET', undefined, 'blob');
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = filename;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 30_000);
-    } catch (error) {
-      feedback.textContent = `Download failed: ${error.message}`;
-    } finally {
-      control.disabled = false;
-    }
-  }
   download.addEventListener('click', () => {
-    if (exportedReport)
-      void downloadReport(
-        download,
-        `report/${exportedReport.operationId}`,
-        exportedReport.filename,
-        status
-      );
+    const report = exportedReport;
+    if (!report) return;
+    void exportDownloadAction.run({
+      load: () => request(`report/${report.operationId}`, 'GET', undefined, 'blob'),
+      filename: report.filename,
+      current: () => exportedReport === report && reportViewOpen(exportDisclosure),
+    });
   });
-  const currentDownload = document.getElementById('current-download');
+  currentFormat.addEventListener('change', currentDownloadAction.clear);
   currentDownload.addEventListener('click', () => {
-    const type = document.getElementById('current-format').value;
-    if (!current.hidden)
-      void downloadReport(
-        currentDownload,
-        `current-report/${currentViewToken}/${type}`,
-        `license-impact.${type === 'html' ? 'html' : 'md'}`,
-        document.getElementById('current-report-status')
-      );
+    const viewToken = currentViewToken;
+    const type = currentFormat.value;
+    void currentDownloadAction.run({
+      load: () => request(`current-report/${viewToken}/${type}`, 'GET', undefined, 'blob'),
+      filename: `license-impact.${type === 'html' ? 'html' : 'md'}`,
+      current: () =>
+        viewToken === currentViewToken && type === currentFormat.value && reportViewOpen(current),
+    });
   });
 }
