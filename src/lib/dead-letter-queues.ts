@@ -94,9 +94,8 @@ export async function reportDeadLetterQueues(boss: PgBoss): Promise<void> {
     await Promise.allSettled(
       [...targets].map(async (queueName) => {
         try {
-          // Read an aggregate without GROUP BY for the exact live count; persisted
-          // queue stats are monitor snapshots and may lag a drain. The parent job
-          // table includes partitions.
+          // 12.38.2 fixes empty-queue counters, but persisted snapshots can lag.
+          // Count the parent table to include all partitions and report drains immediately.
           const { rows } = await database.executeSql(
             `SELECT count(*)::int AS depth,
                   count(*) FILTER (WHERE state < 'active')::int AS "queuedCount",

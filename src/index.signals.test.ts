@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   serve: vi.fn(() => ({})),
   drain: vi.fn<() => Promise<string>>(),
+  closeQueueDashboard: vi.fn(async () => {}),
   stopQueue: vi.fn(async () => {}),
   stopMonitor: vi.fn(async () => {}),
 }));
@@ -25,7 +26,7 @@ vi.mock('@/lib/queue', () => ({
   initializeQueueWithRetry: async () => ({}),
   stopQueue: mocks.stopQueue,
 }));
-vi.mock('@/routes/admin-queues.route', () => ({ closeQueueDashboard: vi.fn(async () => {}) }));
+vi.mock('@/lib/queue-dashboard', () => ({ closeQueueDashboard: mocks.closeQueueDashboard }));
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -54,6 +55,7 @@ it('drains and exits only once when both shutdown signals arrive repeatedly', as
   finish('drained');
   await vi.waitFor(() => expect(exit).toHaveBeenCalledExactlyOnceWith(0));
   expect(mocks.stopQueue).toHaveBeenCalledOnce();
+  expect(mocks.closeQueueDashboard).toHaveBeenCalledOnce();
   signals.get('SIGINT')!();
   expect(mocks.drain).toHaveBeenCalledOnce();
 });

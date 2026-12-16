@@ -88,8 +88,9 @@ export async function initializeQueue(): Promise<PgBoss> {
       // schema as a superuser before the API starts, so the runtime role
       // (api_user) never needs CREATE ON DATABASE.
       createSchema: false,
-      // Schema upgrades are applied by queue:migrate-schema with the privileged
-      // one-off URL; API and WebJob processes only consume an existing schema.
+      // Schema install runs in db:setup and upgrades run via queue:migrate-schema,
+      // both as the pgboss owner, so upgrade timing is operator-controlled.
+      // API/WebJob startup never changes the schema.
       migrate: false,
       max: 10,
       application_name: 'fluent-server-queue',

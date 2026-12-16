@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { ensurePgBossSchemaInstalled, fromPostgresSql } from '@/lib/pg-boss-lifecycle';
+
 const connectionString = process.env.ASSISTANT_CACHE_TEST_DATABASE_URL;
 
 /** Opt-in proof against a freshly created, disposable local PostgreSQL database. */
@@ -22,7 +24,8 @@ describe.skipIf(!connectionString)(
           'Assistant cache integration proof requires a disposable local phase04 database'
         );
       }
-      sql = postgres(connectionString!, { max: 2 });
+      // The pg-boss construction plan manages its own transaction on one connection.
+      sql = postgres(connectionString!, { max: 1 });
       const existing = await sql<{ count: number }[]>`
       SELECT COUNT(*)::integer AS count FROM information_schema.tables
       WHERE table_schema = 'public'
@@ -43,9 +46,9 @@ describe.skipIf(!connectionString)(
     `;
       expect(artifactTable).toEqual({ tableName: 'assistant_artifacts' });
 
-      // Production provisioning creates this before the unchanged API boot; migrations intentionally
-      // do not own pg-boss's schema.
+      // Mirror provisioning and db:setup. Runtime startup requires an installed schema.
       await sql`CREATE SCHEMA pgboss`;
+      await ensurePgBossSchemaInstalled(fromPostgresSql(sql));
       process.env.DATABASE_URL = connectionString!;
       const { findCompletedArtifact, publishCompletedArtifact } =
         await import('@/domains/assistant/cache/assistant-cache.repository');

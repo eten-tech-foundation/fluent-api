@@ -5,9 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppBindings, Grant } from '@/lib/types';
 
 import { PERMISSIONS } from '@/lib/permissions';
+import { closeQueueDashboard } from '@/lib/queue-dashboard';
 import { server } from '@/server/server';
 
-import { closeQueueDashboard } from './admin-queues.route';
+import './admin-queues.route';
 
 const mocks = vi.hoisted(() => ({
   dashboard: vi.fn(),

@@ -11,28 +11,29 @@
 To keep our database secure and maintainable across environments, database tasks are split into two distinct steps:
 
 ```text
-1. Infrastructure Setup (provision-db.ts)
+1. Infrastructure Setup (provision-db.ts for Dev/QA, bootstrap.ts for Local)
    └── Run ONCE per fresh Database Host
        ├── Create DB Roles & Accounts: api_user, ai_user, api_migrator, ai_migrator
-       └── Create Schemas & Set Default Permissions
+       └── Create Schemas (including pgboss owned by api_user) & Set Default Permissions
             │
             ▼
 2. Data Seeding & Migrations (setup.ts)
-   └── Run whenever resetting data or deploying
-       ├── Run Drizzle Table Migrations
+   └── Run whenever resetting data or deploying a fresh DB
+       ├── Run Drizzle Table Migrations (api_migrator)
+       ├── Install pg-boss Tables if empty (api_user)
        ├── Seed System Data: Org, Roles, RBAC
        └── Seed Demo Spec: Users, Projects & Bible Texts
 ```
 
-- **Database Provisioning (`provision-db.ts`)** = **Setting up DB Server Rules & Security.**
+- **Database Provisioning (`provision-db.ts` / `bootstrap.ts`)** = **Setting up DB Server Rules & Security.**
   - Think of this like setting up the doors, locks, and permissions on a new database server host.
-  - Creates database logins (`api_user`, `ai_user`, `api_migrator`, `ai_migrator`), schemas (`public`, `ai`, `drizzle`, `pgboss`), and security privileges.
-  - Executed **once** when initializing a fresh cloud database instance (e.g. Azure PostgreSQL Flexible Server).
+  - Creates database logins (`api_user`, `ai_user`, `api_migrator`, `ai_migrator` in Dev/QA; `api_migrator` and `api_user` locally), schemas (`public`, `ai`, `drizzle`, `pgboss`), and security privileges.
+  - Executed **once** when initializing a fresh database instance (`npm run db:provision:<env>` for Azure Dev/QA; `npm run db:bootstrap` locally or via `docker-entrypoint.sh`).
 
 - **Data Seeding & Setup (`setup.ts`)** = **Populating Tables & Initial Data.**
-  - Think of this like populating data into the database.
-  - Runs schema migrations (creating/updating tables) and seeds reference data: organization, roles, system users, languages, books, Bibles, and pericopes.
-  - Executed when initializing application data or resetting development environments.
+  - Think of this like populating tables and reference data into the database.
+  - Runs Drizzle migrations (`api_migrator`), installs empty pg-boss tables (`api_user`), and seeds reference data: organization, roles, system users, languages, books, Bibles, and pericopes.
+  - Executed when initializing application data or resetting development/QA environments.
 
 ---
 
@@ -50,27 +51,31 @@ You can configure database URLs and credentials in three places — listed in **
 
 ### Environment Variable Catalog
 
-| Variable Name             | Required By         | Description / Format                                                                                                                                                                                                                                 | Example Value                                              |
-| ------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `DATABASE_URL`            | `setup.ts` (local)  | Runtime role URL injected by docker-compose for local. Last-resort fallback for dev/qa.                                                                                                                                                              | `postgres://api_user:pass@localhost:5432/fluentdb`         |
-| `MIGRATIONS_DATABASE_URL` | `drizzle.config.ts` | Direct DDL migration connection URL, read directly by drizzle-kit — same variable for every environment (local, dev, qa). No `DEV_`/`QA_` prefixed variant; set this one directly wherever it's needed, the same way `BOOTSTRAP_DATABASE_URL` works. | `postgres://api_migrator:pass@dev-host:5432/fluentdb`      |
-| `DEV_DATABASE_URL`        | `setup.ts` (dev)    | Runtime role URL for dev — **wins over** `DATABASE_URL` when `SETUP_ENV=dev`.                                                                                                                                                                        | `postgres://api_user:pass@dev-host:5432/fluentdb`          |
-| `QA_DATABASE_URL`         | `setup.ts` (qa)     | Runtime role URL for QA — **wins over** `DATABASE_URL` when `SETUP_ENV=qa`.                                                                                                                                                                          | `postgres://api_user:pass@qa-host:5432/fluentdb`           |
-| `BOOTSTRAP_DATABASE_URL`  | `provision-db.ts`   | Superuser / Admin URL to create roles & schemas                                                                                                                                                                                                      | `postgres://admin:pass@host:5432/fluentdb?sslmode=require` |
-| `API_MIGRATOR_PASSWORD`   | `provision-db.ts`   | Password for the schema-owner `api_migrator` role                                                                                                                                                                                                    | `SecretApiMigratorPass123`                                 |
-| `API_USER_PASSWORD`       | `provision-db.ts`   | Password for the API runtime `api_user` account                                                                                                                                                                                                      | `SecretApiUserPass123`                                     |
-| `AI_MIGRATOR_PASSWORD`    | `provision-db.ts`   | Password for the AI schema-owner `ai_migrator` role                                                                                                                                                                                                  | `SecretAiMigratorPass123`                                  |
-| `AI_USER_PASSWORD`        | `provision-db.ts`   | Password for the AI service `ai_user` account                                                                                                                                                                                                        | `SecretAiUserPass123`                                      |
-| `DEV_PM_EMAIL`            | `setup.ts` (dev)    | Required at seed time — validated lazily so `provision-db.ts` can import `dev.ts` without it.                                                                                                                                                        | `pm@yourorg.com`                                           |
-| `DEV_PM_PASSWORD`         | `setup.ts` (dev)    | Required at seed time — validated lazily so `provision-db.ts` can import `dev.ts` without it.                                                                                                                                                        | `StrongPassword!1`                                         |
-| `DEV_SEED_PASSWORD`       | `setup.ts` (dev)    | Shared password for the 3 translator accounts (`alice.smith`, `bob.johnson`, `carol.davis`).                                                                                                                                                         | `StrongPassword!2`                                         |
+| Variable Name                         | Required By                 | Description / Format                                                                                                                                                                                                                                 | Example Value                                              |
+| ------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `DATABASE_URL`                        | `setup.ts` / `bootstrap.ts` | Runtime role URL injected by docker-compose for local. Last-resort fallback for dev/qa.                                                                                                                                                              | `postgres://api_user:pass@localhost:5432/fluentdb`         |
+| `MIGRATIONS_DATABASE_URL`             | `drizzle.config.ts`         | Direct DDL migration connection URL, read directly by drizzle-kit — same variable for every environment (local, dev, qa). No `DEV_`/`QA_` prefixed variant; set this one directly wherever it's needed, the same way `BOOTSTRAP_DATABASE_URL` works. | `postgres://api_migrator:pass@dev-host:5432/fluentdb`      |
+| `WORKER_QUEUE_MIGRATION_DATABASE_URL` | `migrate-pgboss-schema.ts`  | Explicit URL connecting as the `pgboss` schema owner (`api_user`) to upgrade an existing schema-26 database to the runtime pg-boss schema. Never auto-loaded; pass explicitly when running `queue:migrate-schema`.                                   | `postgres://api_user:pass@dev-host:5432/fluentdb`          |
+| `DEV_DATABASE_URL`                    | `setup.ts` (dev)            | Runtime role URL for dev — **wins over** `DATABASE_URL` when `SETUP_ENV=dev`.                                                                                                                                                                        | `postgres://api_user:pass@dev-host:5432/fluentdb`          |
+| `QA_DATABASE_URL`                     | `setup.ts` (qa)             | Runtime role URL for QA — **wins over** `DATABASE_URL` when `SETUP_ENV=qa`.                                                                                                                                                                          | `postgres://api_user:pass@qa-host:5432/fluentdb`           |
+| `BOOTSTRAP_DATABASE_URL`              | `provision-db.ts`           | Superuser / Admin URL to create roles & schemas                                                                                                                                                                                                      | `postgres://admin:pass@host:5432/fluentdb?sslmode=require` |
+| `API_MIGRATOR_PASSWORD`               | `provision-db.ts`           | Password for the schema-owner `api_migrator` role                                                                                                                                                                                                    | `SecretApiMigratorPass123`                                 |
+| `API_USER_PASSWORD`                   | `provision-db.ts`           | Password for the API runtime `api_user` account                                                                                                                                                                                                      | `SecretApiUserPass123`                                     |
+| `AI_MIGRATOR_PASSWORD`                | `provision-db.ts`           | Password for the AI schema-owner `ai_migrator` role                                                                                                                                                                                                  | `SecretAiMigratorPass123`                                  |
+| `AI_USER_PASSWORD`                    | `provision-db.ts`           | Password for the AI service `ai_user` account                                                                                                                                                                                                        | `SecretAiUserPass123`                                      |
+| `DEV_PM_EMAIL`                        | `setup.ts` (dev)            | Required at seed time — validated lazily so `provision-db.ts` can import `dev.ts` without it.                                                                                                                                                        | `pm@yourorg.com`                                           |
+| `DEV_PM_PASSWORD`                     | `setup.ts` (dev)            | Required at seed time — validated lazily so `provision-db.ts` can import `dev.ts` without it.                                                                                                                                                        | `StrongPassword!1`                                         |
+| `DEV_SEED_PASSWORD`                   | `setup.ts` (dev)            | Shared password for the 3 translator accounts (`alice.smith`, `bob.johnson`, `carol.davis`).                                                                                                                                                         | `StrongPassword!2`                                         |
 
 > **URL resolution order for `db:setup:dev`:**
 > `DEV_DATABASE_URL` → `DATABASE_URL` (last resort) for the runtime connection.
 > `MIGRATIONS_DATABASE_URL`, if set, is passed straight through to
 > `drizzle-kit migrate` so it runs as the DDL-capable `api_migrator` role
 > rather than `api_user` — this is the same variable in every environment,
-> per `drizzle.config.ts`'s `MIGRATIONS_DATABASE_URL ?? DATABASE_URL`.
+> per `drizzle.config.ts`'s `MIGRATIONS_DATABASE_URL ?? DATABASE_URL`. `setup.ts`
+> also uses the resolved runtime `api_user` connection to install the pg-boss
+> schema when `pgboss` is still empty (existing schema-26 databases upgrade via
+> `queue:migrate-schema` and `WORKER_QUEUE_MIGRATION_DATABASE_URL` instead).
 
 ---
 
@@ -92,7 +97,7 @@ The database provisioning and environment-aware seeding system consists of 13 ke
 | -------------------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/db/env-configs/types.ts`    | `[NEW]`      | TypeScript interfaces defining `EnvConfig` (including its `demoSpec` slot) and `DbProvisionConfig`.                                                                                          |
 | `src/db/scripts/provision-db.ts` | `[NEW]`      | One-time superuser DDL script for database role creation, user upserts, schema creation, and default privileges.                                                                             |
-| `src/db/scripts/setup.ts`        | `[MODIFIED]` | Environment-aware setup orchestrator (`SETUP_ENV=local/dev/qa`), dynamic `DATABASE_URL` resolution, and Drizzle migration runner.                                                            |
+| `src/db/scripts/setup.ts`        | `[MODIFIED]` | Environment-aware setup orchestrator (`SETUP_ENV=local/dev/qa`), dynamic `DATABASE_URL` resolution, Drizzle migration runner, and fresh `pgboss` schema initializer.                         |
 | `src/db/seeds/demo/`             | `[NEW]`      | Declarative demo-seed engine (`seedDemoSpec`) plus per-env specs (`qa-spec.ts`, `dev-spec.ts`) — reconciles orgs, users, grants, projects, milestones, and chapter assignments idempotently. |
 | `src/db/seeds/dev-users.ts`      | `[MODIFIED]` | Shared `reconcileSeedUser` writer used by the demo seed engine (plaintext or committed-hash credentials).                                                                                    |
 | `src/db/seeds/organizations.ts`  | `[MODIFIED]` | Parameterized organization seeding accepting custom org names per environment.                                                                                                               |
@@ -108,8 +113,8 @@ The database provisioning and environment-aware seeding system consists of 13 ke
 
 | File Path              | Status       | Purpose & Usage                                                                                                                                             |
 | ---------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `package.json`         | `[MODIFIED]` | Added CLI scripts (`db:setup:dev`, `db:setup:qa`, `db:provision:dev`, `db:provision:qa`).                                                                   |
-| `docker-entrypoint.sh` | `[MODIFIED]` | Configured local Docker container startup to set `SETUP_ENV=local`.                                                                                         |
+| `package.json`         | `[MODIFIED]` | Added CLI scripts (`db:bootstrap`, `db:setup:dev`, `db:setup:qa`, `db:provision:dev`, `db:provision:qa`, `queue:migrate-schema`).                           |
+| `docker-entrypoint.sh` | `[MODIFIED]` | Configured local Docker container startup to run `bootstrap.ts` and `setup.ts` with `SETUP_ENV=local`.                                                      |
 | `src/lib/queue.ts`     | `[MODIFIED]` | `createSchema: false`, `migrate: false` — the schema is provisioned/initialized out of band; API and worker startup never create or upgrade pg-boss tables. |
 
 ---
@@ -129,43 +134,56 @@ The database provisioning and environment-aware seeding system consists of 13 ke
 
 > **pgboss schema:** Owned by `api_user` (not `api_migrator`). The runtime role
 > must own pg-boss objects because pg-boss maintains runtime queue-stat
-> partitions. The API and worker use `createSchema: false` and `migrate: false`;
-> schema installation and upgrades are explicit operations, never runtime
-> migrations. `bootstrap.ts` creates the schema for local Compose, and the
-> Compose entrypoint initializes pg-boss tables only when that schema is empty.
+> partitions and functions. The API and worker set `createSchema: false` and
+> `migrate: false` so schema timing (`CREATE INDEX CONCURRENTLY` and pre-deploy
+> upgrades) stays operator-controlled rather than running during startup. Because
+> `api_user` lacks `CREATE ON DATABASE`, the superuser step (`provision-db.ts`
+> in Dev/QA, `bootstrap.ts` / `npm run db:bootstrap` locally) creates the empty
+> `pgboss` namespace and assigns ownership to `api_user`; `setup.ts`
+> (`db:setup`) then installs `pgboss` tables as `api_user` when empty.
 
 ### pg-boss schema lifecycle
 
 The pg-boss schema is separate from Drizzle's `public` schema and migration
-journal. `npm run db:migrate` and `db:setup:<env>` do not install or upgrade
-pg-boss tables. The runtime uses pg-boss 12.38.2 (schema 46), paired with
-`@pg-boss/dashboard` 1.13.1. Keep that pair aligned whenever pg-boss crosses a
-schema version.
+journal. `npm run db:migrate` applies Drizzle tables only. The runtime uses
+pg-boss 12.38.2 (schema 46), paired with `@pg-boss/dashboard` 1.13.1. Keep that
+pair aligned whenever pg-boss crosses a schema version.
 
-For a fresh standalone local database, create `pgboss` as the role that will
-own it, then initialize it with the development-only command:
+**Fresh databases (Local, Compose, Dev, QA):**
+After the superuser namespace/role step (`npm run db:bootstrap` locally or
+`npm run db:provision:<env>` in hosted Dev/QA), `npm run db:setup` (or
+`db:setup:dev` / `db:setup:qa`) automatically installs pg-boss schema `46` after
+Drizzle migrations using the resolved `DATABASE_URL` (`api_user`):
 
-```sh
-export DATABASE_URL='postgres://user:password@localhost:5432/fluent'
-psql "$DATABASE_URL" -c 'CREATE SCHEMA IF NOT EXISTS pgboss'
-NODE_ENV=development LOCAL_QUEUE_SCHEMA_INIT=1 npm run queue:init-local-schema
+- It requires the `pgboss` namespace to already exist and verifies
+  `current_user` matches the schema owner (`api_user`), refusing otherwise.
+- When `pgboss` is empty, it installs schema `46` (`createSchema: false`).
+- When `pgboss` is already at schema `46`, it leaves the schema unchanged.
+- When `pgboss` contains partial unversioned objects or is at legacy schema `26`,
+  it refuses and directs operators to resolve or upgrade explicitly.
+
+For a fresh standalone local database, configure the application settings from
+`.env.example` for the seeds. Set `BOOTSTRAP_DATABASE_URL`,
+`MIGRATIONS_DATABASE_URL`, and `DATABASE_URL` in your shell or `.env`, then run:
+
+```bash
+npm run db:bootstrap && npm run db:setup
 ```
 
-Replace the example URL with the local connection. These commands read shell
-environment variables; they do not load `.env`.
+In local Docker Compose, `docker-entrypoint.sh` already runs both scripts with
+those URLs injected.
 
-The local initializer creates only an empty schema at the installed version.
-It leaves versioned schemas unchanged and refuses partial unversioned schemas.
-Fresh local Compose startup runs the same initialization after bootstrap and
-Drizzle setup.
-
-For an existing hosted environment, the supported rollout is schema 26 to 46.
-The one-off `queue:migrate-schema` command uses only
-`WORKER_QUEUE_MIGRATION_DATABASE_URL`, defaults to inspect mode, and applies
-only with `--apply`. The connection must be the `api_user` role that owns
-`pgboss`; the script checks that the login matches the schema owner. It does
-not check every existing object's owner or enforce that the owner is `api_user`,
-so perform that preflight before applying:
+**Existing hosted databases (Schema `26 → 46` upgrade):**
+For an existing environment on schema `26`, run the out-of-band upgrade via
+`queue:migrate-schema` using `WORKER_QUEUE_MIGRATION_DATABASE_URL`. That URL must
+connect as the **`api_user` owner of `pgboss`** so the runtime can maintain
+the resulting objects. Inspect mode is the default. Pass `-- --apply` to
+execute. `queue:migrate-schema` verifies the connected role matches the schema
+owner on apply, and runs `pg-boss doctor --schema pgboss` both after `--apply`
+and when re-run against schema `46` so an interrupted post-commit
+`CREATE INDEX CONCURRENTLY` build exits non-zero with rebuild SQL rather than
+reporting a false no-op. It does not validate ownership of every pre-existing
+object or enforce the role name itself, so run this preflight before applying:
 
 ```sql
 SELECT 'schema' AS object_type, n.nspname AS object_name,
@@ -203,15 +221,17 @@ API and worker processes, then apply the schema migration. Deploy the matching
 application build only after migration, start API and worker together, and
 verify health, a completed job, and `/admin/queues`. The deploy workflow does
 not apply pg-boss migrations and no new permanent Azure app setting is needed;
-the dedicated migration URL is supplied only to the one-off command. Take a
+the dedicated schema-owner URL is supplied only to the one-off command. Take a
 database backup first because reverting to pg-boss 12.1.1 requires restoring
 the pre-upgrade schema.
 
-`queue:migrate-schema` is upgrade-only. `db:provision:<env>` creates an empty
-`pgboss` namespace but not pg-boss tables, and the guarded local initializer
-cannot be used for hosted installation. A new hosted database therefore needs
-an approved owner-run install procedure before API/worker startup; that path is
-not currently automated.
+If an index build fails after the schema version advances, keep the processes
+stopped. Save the CLI's remaining statements and run each separately as the
+schema owner outside a transaction. For an invalid index, review the doctor
+report and drop the invalid index before rebuilding it. An existing invalid
+index can cause `IF NOT EXISTS` to skip the build. Run `npm run queue:migrate-schema`
+again and require a clean report before deploying. Repeating `--apply` at
+version 46 checks for drift but does not repair it.
 
 ---
 
@@ -296,10 +316,17 @@ invite/password-reset email flows can be demoed.
 ### Available NPM Scripts
 
 ```bash
-# Data Seeding (Migrations + Data Seeding)
+# Local Bootstrap (one-time superuser roles & schemas on a standalone local DB)
+npm run db:bootstrap     # Creates api_migrator/api_user and empty pgboss schema
+
+# Data Seeding (Drizzle Migrations + Fresh pg-boss Schema Install + Data Seeding)
 npm run db:setup         # Local Docker (SETUP_ENV=local)
 npm run db:setup:dev     # Dev Environment (SETUP_ENV=dev)
 npm run db:setup:qa      # QA Environment (SETUP_ENV=qa)
+
+# Existing Schema-26 -> 46 Upgrade (hosted DBs before deploy; requires pgboss owner api_user)
+npm run queue:migrate-schema            # Inspect upgrade plan
+npm run queue:migrate-schema -- --apply # Apply upgrade + verify pg-boss doctor
 
 # Demo Spec only (re-run just the users/projects/grants stage)
 npm run db:seed:demo:local
@@ -352,10 +379,15 @@ Execute in terminal:
 # 1. Provision roles and schemas (One-time superuser step; pgboss starts empty)
 npm run db:provision:dev
 
-# 2. Run Drizzle migrations and seed data
-npm run db:setup:dev
+# 2. Existing schema-26 databases only (skip on a fresh database):
+#    Inspect, then upgrade pg-boss to schema 46 as pgboss owner api_user:
+#    WORKER_QUEUE_MIGRATION_DATABASE_URL="postgres://api_user:<password>@<dev-host>:5432/<dbname>?sslmode=require" \
+#      npm run queue:migrate-schema
+#    WORKER_QUEUE_MIGRATION_DATABASE_URL="postgres://api_user:<password>@<dev-host>:5432/<dbname>?sslmode=require" \
+#      npm run queue:migrate-schema -- --apply
 
-# 3. Ensure the pgboss schema is installed/upgraded (see Section 1: pg-boss schema lifecycle)
+# 3. Run Drizzle migrations, install pg-boss schema on fresh DBs, and seed data
+npm run db:setup:dev
 
 # 4. Start API app server
 npm run dev
@@ -367,7 +399,7 @@ npm run dev
 # 1. Provisioning (Superuser step)
 BOOTSTRAP_DATABASE_URL="..." API_MIGRATOR_PASSWORD="..." API_USER_PASSWORD="..." AI_MIGRATOR_PASSWORD="..." AI_USER_PASSWORD="..." npm run db:provision:dev
 
-# 2. Setup (Migrations & Seeding)
+# 2. Setup (Drizzle Migrations, fresh pg-boss schema install & Seeding; on existing schema-26 DBs run queue:migrate-schema -- --apply with WORKER_QUEUE_MIGRATION_DATABASE_URL first)
 DEV_DATABASE_URL="..." MIGRATIONS_DATABASE_URL="..." DEV_PM_EMAIL="..." DEV_PM_PASSWORD="..." DEV_SEED_PASSWORD="..." npm run db:setup:dev
 ```
 
@@ -400,10 +432,15 @@ Execute in terminal:
 # 1. Provision roles and schemas (One-time superuser step; pgboss starts empty)
 npm run db:provision:qa
 
-# 2. Run Drizzle migrations and seed data
-npm run db:setup:qa
+# 2. Existing schema-26 databases only (skip on a fresh database):
+#    Inspect, then upgrade pg-boss to schema 46 as pgboss owner api_user:
+#    WORKER_QUEUE_MIGRATION_DATABASE_URL="postgres://api_user:<password>@<qa-host>:5432/<dbname>?sslmode=require" \
+#      npm run queue:migrate-schema
+#    WORKER_QUEUE_MIGRATION_DATABASE_URL="postgres://api_user:<password>@<qa-host>:5432/<dbname>?sslmode=require" \
+#      npm run queue:migrate-schema -- --apply
 
-# 3. Ensure the pgboss schema is installed/upgraded (see Section 1: pg-boss schema lifecycle)
+# 3. Run Drizzle migrations, install pg-boss schema on fresh DBs, and seed data
+npm run db:setup:qa
 
 # 4. Start API app server
 npm run start
@@ -415,7 +452,7 @@ npm run start
 # 1. Provisioning (Superuser step)
 BOOTSTRAP_DATABASE_URL="..." API_MIGRATOR_PASSWORD="..." API_USER_PASSWORD="..." AI_MIGRATOR_PASSWORD="..." AI_USER_PASSWORD="..." npm run db:provision:qa
 
-# 2. Setup (Migrations & Seeding)
+# 2. Setup (Drizzle Migrations, fresh pg-boss schema install & Seeding; on existing schema-26 DBs run queue:migrate-schema -- --apply with WORKER_QUEUE_MIGRATION_DATABASE_URL first)
 QA_DATABASE_URL="..." MIGRATIONS_DATABASE_URL="..." npm run db:setup:qa
 ```
 

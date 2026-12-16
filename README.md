@@ -114,29 +114,23 @@ The backend/server for the Fluent ecosystem built with Hono and OpenAPI. This is
    DATABASE_URL=postgresql://user:password@localhost:5432/scribe_dev
    ```
 
-5. **Run database migrations:**
+5. **Bootstrap roles, schemas, migrations, and seeds:**
+
+   With `BOOTSTRAP_DATABASE_URL`, `MIGRATIONS_DATABASE_URL`, and `DATABASE_URL`
+   set for your local Postgres database (Compose sets these automatically), run:
 
    ```bash
-   npm run db:migrate
+   npm run db:bootstrap && npm run db:setup
    ```
 
-   This applies Drizzle migrations. For a fresh standalone local database,
-   create and initialize the separate pg-boss schema once before starting the
-   API (Compose does this automatically):
-
-   ```bash
-   export DATABASE_URL='postgresql://user:password@localhost:5432/scribe_dev'
-   psql "$DATABASE_URL" -c 'CREATE SCHEMA IF NOT EXISTS pgboss'
-   NODE_ENV=development LOCAL_QUEUE_SCHEMA_INIT=1 npm run queue:init-local-schema
-   ```
-
-   Replace the example URL with the local connection from `.env`; these
-   one-off commands read shell environment variables and do not load `.env`.
-   Run them as the local database role that will own/run pg-boss. The
-   initializer only creates an empty schema at the installed version; it leaves
-   existing versioned schemas unchanged. See the
-   [database setup guide](./docs/db-provisioning-and-setup.md) for upgrades and
-   Compose dependency-volume refresh instructions.
+   `db:bootstrap` creates the `api_migrator` and `api_user` roles and the
+   `pgboss` namespace owned by `api_user`; `db:setup` runs Drizzle migrations,
+   installs empty `pgboss` tables as `api_user`, and seeds reference data.
+   (If a local database only runs Drizzle without role separation, `npm run db:migrate`
+   still applies Drizzle migrations alone.) See the
+   [database setup guide](./docs/db-provisioning-and-setup.md) for schema-26
+   upgrades (`queue:migrate-schema`) and Compose dependency-volume refresh
+   instructions.
 
 6. **Start development server:**
 

@@ -7,6 +7,7 @@
 // Identifiers and the password literal are quoted server-side via
 // quote_ident() / quote_literal(), so role names, the database name, and
 // passwords containing special characters cannot break or inject the DDL.
+import 'dotenv/config';
 import postgres from 'postgres';
 
 interface Conn {
@@ -149,6 +150,7 @@ async function main() {
 
     // pgboss is API-internal; runtime role owns it so pg-boss can manage it.
     await sql.unsafe(`CREATE SCHEMA IF NOT EXISTS pgboss AUTHORIZATION ${runtimeIdent}`);
+    await sql.unsafe(`ALTER SCHEMA pgboss OWNER TO ${runtimeIdent}`);
 
     // Runtime role can use public and gets DML on everything the migrator creates there.
     await sql.unsafe(`GRANT USAGE ON SCHEMA public TO ${runtimeIdent}`);

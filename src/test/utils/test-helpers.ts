@@ -4,6 +4,7 @@ import type { Db, Job, QueueResult } from 'pg-boss';
 import { PgBoss } from 'pg-boss';
 import { vi } from 'vitest';
 
+import { PG_BOSS_RUNTIME_SCHEMA_VERSION } from '@/lib/pg-boss-schema';
 import { ErrorCode } from '@/lib/types';
 
 /**
@@ -337,7 +338,8 @@ export function jobResult<T>(data: T, overrides: Partial<Job<T>> = {}): Job<T> {
  */
 export function fakeBoss() {
   const executeSql = vi.fn<Db['executeSql']>().mockImplementation(async (query) => {
-    if (query.includes('pgboss.version')) return { rows: [{ version: 46 }] };
+    if (query.includes('pgboss.version'))
+      return { rows: [{ version: PG_BOSS_RUNTIME_SCHEMA_VERSION }] };
     return {
       rows: [{ depth: 0, queuedCount: 0, activeCount: 0, deferredCount: 0, oldestCreatedOn: null }],
     };

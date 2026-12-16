@@ -10,7 +10,7 @@ import { startDeadLetterMonitor } from '@/lib/dead-letter-queues';
 import { stopHttpAdmissionAndDrain } from '@/lib/http-shutdown';
 import { logger } from '@/lib/logger';
 import { initializeQueueWithRetry, stopQueue } from '@/lib/queue';
-import { closeQueueDashboard } from '@/routes/admin-queues.route';
+import { closeQueueDashboard } from '@/lib/queue-dashboard';
 
 import app from './app';
 
