@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   serve: vi.fn(() => ({})),
@@ -6,11 +6,14 @@ const mocks = vi.hoisted(() => ({
   closeQueueDashboard: vi.fn(async () => {}),
   stopQueue: vi.fn(async () => {}),
   stopMonitor: vi.fn(async () => {}),
+  loggerError: vi.fn(),
 }));
 vi.mock('@hono/node-server', () => ({ serve: mocks.serve }));
 vi.mock('./app', () => ({ default: { fetch: vi.fn() } }));
 vi.mock('@/env', () => ({ default: { PORT: 3000 } }));
-vi.mock('@/lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/logger', () => ({
+  logger: { info: vi.fn(), warn: vi.fn(), error: mocks.loggerError },
+}));
 vi.mock('@/domains/assistant/assistant.cache', () => ({ shutdownInFlightGenerations: vi.fn() }));
 vi.mock('@/domains/verse-audio/verse-audio.service', () => ({
   reclaimOrphanedStorageObjects: vi.fn(),
@@ -28,15 +31,21 @@ vi.mock('@/lib/queue', () => ({
 }));
 vi.mock('@/lib/queue-dashboard', () => ({ closeQueueDashboard: mocks.closeQueueDashboard }));
 
-afterEach(() => vi.restoreAllMocks());
+beforeEach(() => {
+  vi.resetModules();
+  vi.clearAllMocks();
+  mocks.drain.mockReset();
+  mocks.closeQueueDashboard.mockReset().mockResolvedValue(undefined);
+  mocks.stopQueue.mockReset().mockResolvedValue(undefined);
+  mocks.stopMonitor.mockReset().mockResolvedValue(undefined);
+});
 
-it('drains and exits only once when both shutdown signals arrive repeatedly', async () => {
-  let finish!: (value: string) => void;
-  mocks.drain.mockReturnValue(
-    new Promise((resolve) => {
-      finish = resolve;
-    })
-  );
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+async function mountServerWithSignals() {
   const signals = new Map<string, () => void>();
   vi.spyOn(process, 'on').mockImplementation((event, listener) => {
     if (event === 'SIGTERM' || event === 'SIGINT') signals.set(event, listener);
@@ -45,6 +54,17 @@ it('drains and exits only once when both shutdown signals arrive repeatedly', as
   const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
   await import('./index');
   await Promise.resolve();
+  return { signals, exit };
+}
+
+it('drains and exits only once when both shutdown signals arrive repeatedly', async () => {
+  let finish!: (value: string) => void;
+  mocks.drain.mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    })
+  );
+  const { signals, exit } = await mountServerWithSignals();
   signals.get('SIGTERM')!();
   signals.get('SIGINT')!();
   signals.get('SIGTERM')!();
@@ -58,4 +78,31 @@ it('drains and exits only once when both shutdown signals arrive repeatedly', as
   expect(mocks.closeQueueDashboard).toHaveBeenCalledOnce();
   signals.get('SIGINT')!();
   expect(mocks.drain).toHaveBeenCalledOnce();
+});
+
+it('still stops the runtime queue when closing the dashboard rejects', async () => {
+  mocks.drain.mockResolvedValue('drained');
+  mocks.closeQueueDashboard.mockRejectedValue(new Error('dashboard close failed'));
+  const { signals, exit } = await mountServerWithSignals();
+
+  signals.get('SIGTERM')!();
+  await vi.waitFor(() => expect(exit).toHaveBeenCalledExactlyOnceWith(1));
+  expect(mocks.stopQueue).toHaveBeenCalledOnce();
+  expect(mocks.loggerError).toHaveBeenCalledWith(
+    'Failed to close queue dashboard cleanly during shutdown',
+    expect.objectContaining({ error: expect.any(Error) })
+  );
+});
+
+it('bounds a hanging dashboard close and still completes runtime queue shutdown', async () => {
+  vi.useFakeTimers();
+  mocks.drain.mockResolvedValue('drained');
+  mocks.closeQueueDashboard.mockReturnValue(new Promise(() => {}));
+  const { signals, exit } = await mountServerWithSignals();
+
+  signals.get('SIGTERM')!();
+  await vi.advanceTimersByTimeAsync(0);
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(mocks.stopQueue).toHaveBeenCalledOnce();
+  expect(exit).toHaveBeenCalledExactlyOnceWith(1);
 });

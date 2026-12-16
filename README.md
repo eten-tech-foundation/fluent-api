@@ -128,9 +128,10 @@ The backend/server for the Fluent ecosystem built with Hono and OpenAPI. This is
    installs empty `pgboss` tables as `api_user`, and seeds reference data.
    (If a local database only runs Drizzle without role separation, `npm run db:migrate`
    still applies Drizzle migrations alone.) See the
-   [database setup guide](./docs/db-provisioning-and-setup.md) for schema-26
-   upgrades (`queue:migrate-schema`) and Compose dependency-volume refresh
-   instructions.
+   [database setup guide](./docs/db-provisioning-and-setup.md#pg-boss-schema-lifecycle)
+   for schema-26 upgrades (`queue:migrate-schema`) and
+   [CONTRIBUTING.md](./CONTRIBUTING.md#pg-boss-schema-and-dashboard-versions)
+   for Compose dependency-volume refresh instructions.
 
 6. **Start development server:**
 

@@ -226,12 +226,16 @@ database backup first because reverting to pg-boss 12.1.1 requires restoring
 the pre-upgrade schema.
 
 If an index build fails after the schema version advances, keep the processes
-stopped. Save the CLI's remaining statements and run each separately as the
-schema owner outside a transaction. For an invalid index, review the doctor
-report and drop the invalid index before rebuilding it. An existing invalid
-index can cause `IF NOT EXISTS` to skip the build. Run `npm run queue:migrate-schema`
-again and require a clean report before deploying. Repeating `--apply` at
-version 46 checks for drift but does not repair it.
+stopped. Because `migrate` exits before running `doctor` when a post-commit
+index build fails, run inspect mode first with
+`WORKER_QUEUE_MIGRATION_DATABASE_URL="postgres://api_user:<password>@<host>:5432/<dbname>?sslmode=require" npm run queue:migrate-schema`
+to capture the doctor output. Save the CLI's remaining statements and run each
+separately as the schema owner outside a transaction. For an invalid index,
+review that doctor report and drop the invalid index before rebuilding it. An
+existing invalid index can cause `IF NOT EXISTS` to skip the build. Re-run
+`WORKER_QUEUE_MIGRATION_DATABASE_URL="postgres://api_user:<password>@<host>:5432/<dbname>?sslmode=require" npm run queue:migrate-schema`
+and require a clean report before deploying. Repeating `--apply` at version 46
+checks for drift but does not repair it.
 
 ---
 
@@ -380,7 +384,10 @@ Execute in terminal:
 npm run db:provision:dev
 
 # 2. Existing schema-26 databases only (skip on a fresh database):
-#    Inspect, then upgrade pg-boss to schema 46 as pgboss owner api_user:
+#    Before upgrading, complete the lifecycle prerequisites (see #pg-boss-schema-lifecycle):
+#    ownership preflight, npm run queue:migrate-policy (if usfm-export or ai-suggestions
+#    still uses the standard policy), stop all API and worker processes, and take a
+#    database backup. Then inspect and upgrade pg-boss to schema 46 as pgboss owner api_user:
 #    WORKER_QUEUE_MIGRATION_DATABASE_URL="postgres://api_user:<password>@<dev-host>:5432/<dbname>?sslmode=require" \
 #      npm run queue:migrate-schema
 #    WORKER_QUEUE_MIGRATION_DATABASE_URL="postgres://api_user:<password>@<dev-host>:5432/<dbname>?sslmode=require" \
@@ -399,7 +406,7 @@ npm run dev
 # 1. Provisioning (Superuser step)
 BOOTSTRAP_DATABASE_URL="..." API_MIGRATOR_PASSWORD="..." API_USER_PASSWORD="..." AI_MIGRATOR_PASSWORD="..." AI_USER_PASSWORD="..." npm run db:provision:dev
 
-# 2. Setup (Drizzle Migrations, fresh pg-boss schema install & Seeding; on existing schema-26 DBs run queue:migrate-schema -- --apply with WORKER_QUEUE_MIGRATION_DATABASE_URL first)
+# 2. Setup (Drizzle Migrations, fresh pg-boss schema install & Seeding; on existing schema-26 DBs complete ownership preflight, queue:migrate-policy if needed, stop API/worker, back up DB, and run queue:migrate-schema -- --apply with WORKER_QUEUE_MIGRATION_DATABASE_URL first — see #pg-boss-schema-lifecycle)
 DEV_DATABASE_URL="..." MIGRATIONS_DATABASE_URL="..." DEV_PM_EMAIL="..." DEV_PM_PASSWORD="..." DEV_SEED_PASSWORD="..." npm run db:setup:dev
 ```
 
@@ -433,7 +440,10 @@ Execute in terminal:
 npm run db:provision:qa
 
 # 2. Existing schema-26 databases only (skip on a fresh database):
-#    Inspect, then upgrade pg-boss to schema 46 as pgboss owner api_user:
+#    Before upgrading, complete the lifecycle prerequisites (see #pg-boss-schema-lifecycle):
+#    ownership preflight, npm run queue:migrate-policy (if usfm-export or ai-suggestions
+#    still uses the standard policy), stop all API and worker processes, and take a
+#    database backup. Then inspect and upgrade pg-boss to schema 46 as pgboss owner api_user:
 #    WORKER_QUEUE_MIGRATION_DATABASE_URL="postgres://api_user:<password>@<qa-host>:5432/<dbname>?sslmode=require" \
 #      npm run queue:migrate-schema
 #    WORKER_QUEUE_MIGRATION_DATABASE_URL="postgres://api_user:<password>@<qa-host>:5432/<dbname>?sslmode=require" \
@@ -452,7 +462,7 @@ npm run start
 # 1. Provisioning (Superuser step)
 BOOTSTRAP_DATABASE_URL="..." API_MIGRATOR_PASSWORD="..." API_USER_PASSWORD="..." AI_MIGRATOR_PASSWORD="..." AI_USER_PASSWORD="..." npm run db:provision:qa
 
-# 2. Setup (Drizzle Migrations, fresh pg-boss schema install & Seeding; on existing schema-26 DBs run queue:migrate-schema -- --apply with WORKER_QUEUE_MIGRATION_DATABASE_URL first)
+# 2. Setup (Drizzle Migrations, fresh pg-boss schema install & Seeding; on existing schema-26 DBs complete ownership preflight, queue:migrate-policy if needed, stop API/worker, back up DB, and run queue:migrate-schema -- --apply with WORKER_QUEUE_MIGRATION_DATABASE_URL first — see #pg-boss-schema-lifecycle)
 QA_DATABASE_URL="..." MIGRATIONS_DATABASE_URL="..." npm run db:setup:qa
 ```
 

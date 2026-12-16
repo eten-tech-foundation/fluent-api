@@ -14,6 +14,40 @@ import { closeQueueDashboard } from '@/lib/queue-dashboard';
 
 import app from './app';
 
+const SHUTDOWN_DASHBOARD_TIMEOUT_MS = 5_000;
+const SHUTDOWN_QUEUE_TIMEOUT_MS = 45_000;
+
+function runBoundedShutdownStep(
+  task: () => Promise<void>,
+  timeoutMs: number,
+  label: string
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error(`${label} timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+    timer.unref?.();
+
+    task().then(
+      () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      },
+      (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+}
+
 // The listener opens before any external dependency is touched: Azure's
 // startup probe kills the container if the port isn't open in time, and a
 // database/storage flap must degrade those features (callers get 503) rather
@@ -99,8 +133,29 @@ async function startServer() {
         );
 
         await Promise.all([monitorStopped, httpStopped]);
-        await closeQueueDashboard();
-        await stopQueue();
+
+        const [dashboardResult, queueResult] = await Promise.allSettled([
+          runBoundedShutdownStep(
+            closeQueueDashboard,
+            SHUTDOWN_DASHBOARD_TIMEOUT_MS,
+            'Queue dashboard close'
+          ),
+          runBoundedShutdownStep(stopQueue, SHUTDOWN_QUEUE_TIMEOUT_MS, 'PgBoss queue stop'),
+        ]);
+        if (dashboardResult.status === 'rejected') {
+          logger.error('Failed to close queue dashboard cleanly during shutdown', {
+            error: dashboardResult.reason,
+          });
+        }
+        if (queueResult.status === 'rejected') {
+          logger.error('Failed to stop PgBoss queue cleanly during shutdown', {
+            error: queueResult.reason,
+          });
+        }
+        if (dashboardResult.status === 'rejected' || queueResult.status === 'rejected') {
+          process.exit(1);
+          return;
+        }
 
         logger.info('Shutdown completed');
         process.exit(0);

@@ -31,7 +31,7 @@ describe('pending USFM import recovery', () => {
     vi.clearAllMocks();
     executeSql.mockResolvedValue({ rows: [] });
     getQueue.mockResolvedValue({ deadLetter: 'usfm-import-materialize-dlq' });
-    schemaVersion.mockResolvedValue(46);
+    schemaVersion.mockResolvedValue(PG_BOSS_RUNTIME_SCHEMA_VERSION);
     findReady.mockResolvedValue([{ bibleId: 3, bookId: 1 }]);
   });
 
