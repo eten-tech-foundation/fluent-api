@@ -347,7 +347,7 @@ c.var.integrationClient = { clientId, slug, scopes, allowedOrgIds }
 [Route Handler]
 ```
 
-The 401 response is the same for every rejected key, so a caller can't tell an unknown key from a revoked one; the reason is logged with the key prefix. The middleware calls `integration-clients.service` `authenticateKey()`, never the repository.
+The 401 response is the same for every rejected key, so a caller can't tell an unknown key from a revoked one; the reason is logged at warn with the key prefix (a key that isn't in the `flk_` format is logged as `malformed`, with none of it included). The middleware calls `integration-clients.service` `authenticateKey()`, never the repository.
 
 ### Scopes
 

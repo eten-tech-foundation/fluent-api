@@ -69,11 +69,16 @@ describe('integration-clients service', () => {
       expect(repo.findKeyByHash).toHaveBeenCalledWith(sha256(rawKey));
     });
 
-    it('rejects a malformed key without a database lookup', async () => {
-      const result = await authenticateKey('not-a-key');
+    it('rejects a malformed key without a database lookup, logging the reason but none of the key', async () => {
+      const malformed = 'flk_wrongwrongwrong';
+
+      const result = await authenticateKey(malformed);
 
       expect(result).toEqual(err(ErrorCode.UNAUTHORIZED));
       expect(repo.findKeyByHash).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith({ reason: 'malformed' }, 'Integration key rejected');
+      const logged = JSON.stringify(vi.mocked(logger.warn).mock.calls);
+      expect(logged).not.toContain('wrongwrong');
     });
 
     it('rejects an unknown key', async () => {

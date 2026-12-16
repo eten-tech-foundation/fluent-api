@@ -100,14 +100,19 @@ function rejectionReason(key: IntegrationKeyAuthRecord | null, now: Date): strin
 }
 
 /**
- * Resolves a raw API key to its client. Unknown, revoked and expired keys, and keys
- * of a disabled client, all return UNAUTHORIZED; the reason is logged (with the key
- * prefix, never the key) but not returned, so callers can't probe key state.
+ * Resolves a raw API key to its client. Malformed, unknown, revoked and expired keys,
+ * and keys of a disabled client, all return UNAUTHORIZED; the reason is logged (with
+ * the key prefix, never the key) but not returned, so callers can't probe key state.
+ * A malformed key is logged without a prefix: it may be some other secret pasted by
+ * mistake, so none of it is logged.
  */
 export async function authenticateKey(
   rawKey: string
 ): Promise<Result<AuthenticatedIntegrationClient>> {
-  if (!INTEGRATION_KEY_PATTERN.test(rawKey)) return err(ErrorCode.UNAUTHORIZED);
+  if (!INTEGRATION_KEY_PATTERN.test(rawKey)) {
+    logger.warn({ reason: 'malformed' }, 'Integration key rejected');
+    return err(ErrorCode.UNAUTHORIZED);
+  }
 
   const found = await repo.findKeyByHash(hashKey(rawKey));
   if (!found.ok) return found;
