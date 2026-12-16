@@ -493,15 +493,20 @@ describe('verse-audio routes', () => {
       expect(await res.json()).toMatchObject({ conflictStatus: 'resolved' });
     });
 
-    it('returns 404 for an assigned translator with only CONTENT_UPDATE (spec #383)', async () => {
+    it('returns 403 for an assigned translator with only CONTENT_UPDATE (spec #383)', async () => {
       asAuthenticatedUser([PERMISSIONS.CONTENT_UPDATE]);
       const res = await resolve();
-      expect(res.status).toBe(404);
+      expect(res.status).toBe(403);
       expect(verseAudioService.resolveConflict).not.toHaveBeenCalled();
     });
 
-    it('returns 404 for an unauthenticated outsider', async () => {
+    it('returns 404 for a caller who cannot read the project', async () => {
       asAuthenticatedUser([]); // no permissions at all
+      const resolveIsProjectMember = (
+        await import('@/domains/projects/users/project-users.service')
+      ).resolveIsProjectMember;
+      vi.mocked(resolveIsProjectMember).mockResolvedValueOnce(false);
+
       const res = await resolve();
       expect(res.status).toBe(404);
       expect(verseAudioService.resolveConflict).not.toHaveBeenCalled();

@@ -3,7 +3,9 @@ import * as HttpStatusCodes from 'stoker/http-status-codes';
 
 import type { AppEnv } from '@/server/context.types';
 
-import { findOrgIdsForUser } from '@/domains/user-roles/user-roles.repository';
+import * as projectService from '@/domains/projects/projects.service';
+import { getOrgIdsForUser } from '@/domains/user-roles/user-roles.service';
+import { MAX_POSTGRES_INT } from '@/lib/constants';
 import { getHttpStatus } from '@/lib/types';
 
 import type { UserAction } from './users.types';
@@ -41,6 +43,24 @@ export function requireUserAccess(action: UserAction, paramName = 'id') {
         return c.json({ message: 'Missing organization ID' }, HttpStatusCodes.BAD_REQUEST);
       }
 
+      // canAssignRole trusts that projectId belongs to orgId, so check that first.
+      // A missing project and one from another organization get the same 404.
+      if (projectId !== null) {
+        if (!Number.isInteger(projectId) || projectId <= 0 || projectId > MAX_POSTGRES_INT) {
+          return c.json({ message: 'Invalid project ID' }, HttpStatusCodes.BAD_REQUEST);
+        }
+        const projectResult = await projectService.getProjectById(projectId);
+        if (!projectResult.ok) {
+          const status = getHttpStatus(projectResult.error);
+          if (status !== HttpStatusCodes.NOT_FOUND) {
+            return c.json({ message: projectResult.error.message }, status as never);
+          }
+        }
+        if (!projectResult.ok || projectResult.data.organization !== orgId) {
+          return c.json({ message: 'Project not found' }, HttpStatusCodes.NOT_FOUND);
+        }
+      }
+
       if (!canAssignRole(policyUser, targetRoleName, orgId, projectId)) {
         return c.json(
           { message: 'Forbidden: Insufficient privileges to assign this role.' },
@@ -61,7 +81,7 @@ export function requireUserAccess(action: UserAction, paramName = 'id') {
     }
 
     const targetUser = result.data;
-    const targetOrgIds = await findOrgIdsForUser(targetUserId);
+    const targetOrgIds = await getOrgIdsForUser(targetUserId);
     const policyTarget = { id: targetUser.id, orgIds: targetOrgIds };
 
     let allowed = false;
@@ -81,6 +101,11 @@ export function requireUserAccess(action: UserAction, paramName = 'id') {
     }
 
     if (!allowed) {
+      // FA-R4: a denied update or delete is a 403 for a caller who can view the user.
+      // Anyone else gets the same 404 as a missing user.
+      if (action !== USER_ACTIONS.VIEW && UserPolicy.view(policyUser, policyTarget)) {
+        return c.json({ message: 'Forbidden' }, HttpStatusCodes.FORBIDDEN);
+      }
       return c.json({ message: 'User not found' }, HttpStatusCodes.NOT_FOUND);
     }
 

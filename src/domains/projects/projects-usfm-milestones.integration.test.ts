@@ -37,7 +37,10 @@ vi.mock('@/lib/logger', () => ({
 }));
 vi.mock('@/domains/users/users.service', () => ({ getUserByEmail: vi.fn() }));
 vi.mock('@/domains/user-roles/user-roles.repository', () => ({ findGrantsByUserId: vi.fn() }));
-vi.mock('@/domains/user-roles/user-roles.service', () => ({
+// authenticate loads grants through this service; keep that read real so it reaches the
+// mocked repository above.
+vi.mock('@/domains/user-roles/user-roles.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/domains/user-roles/user-roles.service')>()),
   getRoleId: vi.fn(),
   grantRole: vi.fn(),
 }));

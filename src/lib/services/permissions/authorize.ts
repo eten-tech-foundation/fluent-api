@@ -70,8 +70,10 @@ export function canAssignRole(
     return authorize(caller, PERMISSIONS.ROLE_ASSIGN_ORG_MANAGER, scope);
   }
 
-  // 3. Org Member role: any caller with user:create, role:assign:project, or role:assign:org_manager
+  // 3. Org Member role: any caller with user:create, role:assign:project, or role:assign:org_manager.
+  //    It is the org-wide anchor, so it is never pinned to a project.
   if (targetRoleName === ROLES.ORG_MEMBER) {
+    if (projectId !== null) return false;
     return (
       authorize(caller, PERMISSIONS.USER_CREATE, scope) ||
       authorize(caller, PERMISSIONS.ROLE_ASSIGN_PROJECT, scope) ||

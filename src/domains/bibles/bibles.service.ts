@@ -94,6 +94,11 @@ export async function getAllBibles(updatedAfter?: Date) {
   return toBibleResponses(result.data);
 }
 
+/** Stored rows, without the provider-resource lookups getAllBibles makes. */
+export function getAllBibleRecords() {
+  return repo.getAll();
+}
+
 export function getBibleRecordById(id: number) {
   return repo.getById(id);
 }

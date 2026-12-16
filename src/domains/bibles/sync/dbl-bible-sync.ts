@@ -2,7 +2,7 @@ import type { DblClient } from '@/lib/services/dbl/dbl.client';
 import type { Result } from '@/lib/types';
 
 import { normalizeIso6393Code } from '@/domains/languages/import/iso';
-import * as languagesRepository from '@/domains/languages/languages.repository';
+import { getAllLanguages } from '@/domains/languages/languages.service';
 import { dblClient } from '@/lib/services/dbl/dbl.client';
 
 import type { DblBibleUpsertInput } from '../bibles.repository';
@@ -30,7 +30,7 @@ export async function syncBiblesFromDbl(
   if (!biblesResult.ok) return biblesResult;
   const allBibles = biblesResult.data;
 
-  const languagesResult = await languagesRepository.getAll();
+  const languagesResult = await getAllLanguages();
   if (!languagesResult.ok) return languagesResult;
 
   const langCodeToId = new Map<string, number>();

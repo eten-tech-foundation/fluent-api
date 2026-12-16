@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Bible } from '@/domains/bibles/bibles.types';
 
 import * as bibleAudioService from '@/domains/bibles/bible-audio/bible-audio.service';
-import * as biblesRepo from '@/domains/bibles/bibles.repository';
+import { getBibleRecordById } from '@/domains/bibles/bibles.service';
 import { getBookByCode } from '@/domains/books/books.service';
 import { logger } from '@/lib/logger';
 import { getBibles, getBibleText } from '@/lib/services/aquifer/aquifer.client';
@@ -16,8 +16,8 @@ import {
   matchAquiferBible,
 } from './source-audio.service';
 
-vi.mock('@/domains/bibles/bibles.repository', () => ({
-  getById: vi.fn(),
+vi.mock('@/domains/bibles/bibles.service', () => ({
+  getBibleRecordById: vi.fn(),
 }));
 
 vi.mock('@/domains/books/books.service', () => ({
@@ -91,7 +91,7 @@ describe('matchAquiferBible', () => {
 describe('getChapterSourceAudio', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(biblesRepo.getById).mockResolvedValue(ok(fluentBible));
+    vi.mocked(getBibleRecordById).mockResolvedValue(ok(fluentBible));
     vi.mocked(getBookByCode).mockResolvedValue(
       ok({ id: 41, code: 'MRK', eng_display_name: 'Mark', updatedAt: null })
     );
@@ -468,7 +468,7 @@ describe('getChapterSourceAudio', () => {
 describe('legacy source and manifest isolation from explicit playback selections', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(biblesRepo.getById).mockResolvedValue(ok({ ...fluentBible, audioResourceId: 999 }));
+    vi.mocked(getBibleRecordById).mockResolvedValue(ok({ ...fluentBible, audioResourceId: 999 }));
     vi.mocked(getBookByCode).mockResolvedValue(
       ok({ id: 41, code: 'MRK', eng_display_name: 'Mark', updatedAt: null })
     );

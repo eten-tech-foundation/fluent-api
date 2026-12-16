@@ -299,22 +299,29 @@
     {
       "idx": 42,
       "version": "7",
-      "when": 1796422578717,
-      "tag": "0042_integration_clients",
+      "when": 1794344008998,
+      "tag": "0042_assistant_artifacts",
       "breakpoints": true
     },
     {
       "idx": 43,
       "version": "7",
-      "when": 1797356643029,
-      "tag": "0043_progressbible_orgs",
+      "when": 1797387756552,
+      "tag": "0043_integration_clients",
       "breakpoints": true
     },
     {
       "idx": 44,
       "version": "7",
-      "when": 1797358883339,
-      "tag": "0044_integration_client_external_org_id_source",
+      "when": 1797387767597,
+      "tag": "0044_progressbible_orgs",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797387772710,
+      "tag": "0045_integration_client_external_org_id_source",
       "breakpoints": true
     }
   ]

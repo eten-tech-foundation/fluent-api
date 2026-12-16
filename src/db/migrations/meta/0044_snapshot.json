@@ -1,6 +1,6 @@
 {
-  "id": "6a58b5a9-603f-4af5-b040-0f572291a476",
-  "prevId": "b1e8e4af-75ca-472c-8f4e-0de7eca503be",
+  "id": "feb1b38c-ecc2-4b2c-b103-15753ed37713",
+  "prevId": "52abc355-af5a-4cb5-8168-638209e93f96",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -584,8 +584,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.assistant_briefing_artifacts": {
-      "name": "assistant_briefing_artifacts",
+    "public.assistant_artifacts": {
+      "name": "assistant_artifacts",
       "schema": "",
       "columns": {
         "cache_key": {
@@ -597,24 +597,6 @@
         "markdown": {
           "name": "markdown",
           "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "operation_version": {
-          "name": "operation_version",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "profile_version": {
-          "name": "profile_version",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "resource_policy_version": {
-          "name": "resource_policy_version",
-          "type": "varchar(64)",
           "primaryKey": false,
           "notNull": true
         },
@@ -630,31 +612,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "response_language_hint": {
-          "name": "response_language_hint",
-          "type": "varchar(20)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "resource_language": {
-          "name": "resource_language",
-          "type": "varchar(20)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_language_code": {
-          "name": "source_language_code",
-          "type": "varchar(20)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
         "completed_at": {
           "name": "completed_at",
           "type": "timestamp",
@@ -670,68 +627,8 @@
         }
       },
       "indexes": {
-        "idx_assistant_briefing_artifacts_expiry": {
-          "name": "idx_assistant_briefing_artifacts_expiry",
-          "columns": [
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.assistant_turn_artifacts": {
-      "name": "assistant_turn_artifacts",
-      "schema": "",
-      "columns": {
-        "cache_key": {
-          "name": "cache_key",
-          "type": "char(64)",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "markdown": {
-          "name": "markdown",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "output_contract_version": {
-          "name": "output_contract_version",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "completed_at": {
-          "name": "completed_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "idx_assistant_turn_artifacts_expiry": {
-          "name": "idx_assistant_turn_artifacts_expiry",
+        "idx_assistant_artifacts_expiry": {
+          "name": "idx_assistant_artifacts_expiry",
           "columns": [
             {
               "expression": "expires_at",
@@ -2476,12 +2373,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::text[]"
-        },
-        "external_org_id_source": {
-          "name": "external_org_id_source",
-          "type": "varchar(30)",
-          "primaryKey": false,
-          "notNull": false
         },
         "disabled_at": {
           "name": "disabled_at",

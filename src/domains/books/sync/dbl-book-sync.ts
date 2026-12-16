@@ -1,7 +1,7 @@
 import type { DblClient } from '@/lib/services/dbl/dbl.client';
 import type { Result } from '@/lib/types';
 
-import * as biblesRepository from '@/domains/bibles/bibles.repository';
+import { getAllBibleRecords } from '@/domains/bibles/bibles.service';
 import { logger } from '@/lib/logger';
 import { dblClient } from '@/lib/services/dbl/dbl.client';
 import { err, ErrorCode } from '@/lib/types';
@@ -29,7 +29,7 @@ export interface DblBookSyncSummary {
 export async function syncBooksFromDbl(
   client: DblClient = dblClient
 ): Promise<Result<DblBookSyncSummary>> {
-  const biblesResult = await biblesRepository.getAll();
+  const biblesResult = await getAllBibleRecords();
   if (!biblesResult.ok) return biblesResult;
 
   const dbBibles = biblesResult.data.filter((b) => b.externalId && b.provider === 'dbl');
@@ -153,7 +153,7 @@ export async function syncAudioAvailability(
   client: DblClient = dblClient
 ): Promise<Result<AudioAvailabilitySyncSummary>> {
   // 1. Fetch all DBL Bibles that have audio
-  const biblesResult = await biblesRepository.getAll();
+  const biblesResult = await getAllBibleRecords();
   if (!biblesResult.ok) return biblesResult;
 
   const dblBibles = biblesResult.data.filter((b) => b.externalId && b.provider === 'dbl');
