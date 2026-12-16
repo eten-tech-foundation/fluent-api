@@ -6,6 +6,7 @@ import { err, ErrorCode } from '@/lib/types';
 
 import {
   AQUIFER_MAX_SEARCH_PAGES,
+  clearAquiferResourceCache,
   getBibles,
   getBibleText,
   getResource,
@@ -54,10 +55,12 @@ const detailsBody = {
 describe('aquifer.client', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    clearAquiferResourceCache();
   });
 
   afterEach(() => {
     vi.useRealTimers();
+    clearAquiferResourceCache();
   });
 
   describe('searchResources', () => {
