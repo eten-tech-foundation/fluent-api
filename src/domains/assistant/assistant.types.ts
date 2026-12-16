@@ -41,6 +41,7 @@ export const assistantErrorSchema = z.object({
     'invalid_configuration',
     'unsupported_language',
     'context_too_large',
+    'response_safety_limit',
     'rate_limited',
     'generation_busy',
     'timed_out',
@@ -58,9 +59,16 @@ export type BriefingServiceErrorCode = AssistantError['code'];
 
 export function assistantFailure<C extends AssistantServiceError['code']>(
   code: C,
-  retryable = code === 'temporarily_unavailable'
-): Extract<Result<never, { code: C; retryable: boolean }>, { ok: false }> {
-  return { ok: false, error: { code, retryable } };
+  options: { retryable?: boolean; retryAfter?: number } = {}
+): Extract<Result<never, { code: C; retryable: boolean; retryAfter?: number }>, { ok: false }> {
+  return {
+    ok: false,
+    error: {
+      code,
+      retryable: options.retryable ?? code === 'temporarily_unavailable',
+      ...(options.retryAfter === undefined ? {} : { retryAfter: options.retryAfter }),
+    },
+  };
 }
 
 export type PublicBriefingEvent =

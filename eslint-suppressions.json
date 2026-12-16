@@ -41,7 +41,7 @@
   },
   "src/domains/ai-suggestions/ai-suggestions.internal.route.test.ts": {
     "no-restricted-syntax": {
-      "count": 3
+      "count": 1
     },
     "ts/no-explicit-any": {
       "count": 6
@@ -90,7 +90,7 @@
   },
   "src/domains/ai-tools/ai-tools.route.test.ts": {
     "no-restricted-syntax": {
-      "count": 2
+      "count": 1
     },
     "ts/no-explicit-any": {
       "count": 8
@@ -98,12 +98,12 @@
   },
   "src/domains/ai-tools/tts.route.test.ts": {
     "no-restricted-syntax": {
-      "count": 4
+      "count": 1
     }
   },
   "src/domains/aquifer-resources/aquifer-resources.test.ts": {
     "no-restricted-syntax": {
-      "count": 9
+      "count": 1
     },
     "ts/no-explicit-any": {
       "count": 5
@@ -119,11 +119,6 @@
       "count": 16
     }
   },
-  "src/domains/bibles/bible-audio/bible-audio.service.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 1
-    }
-  },
   "src/domains/bibles/bibles.repository.test.ts": {
     "no-restricted-syntax": {
       "count": 1
@@ -137,11 +132,6 @@
       "count": 4
     }
   },
-  "src/domains/bibles/sync/dbl-bible-sync.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 1
-    }
-  },
   "src/domains/book-details/book-details.repository.test.ts": {
     "no-restricted-syntax": {
       "count": 1
@@ -152,7 +142,7 @@
   },
   "src/domains/book-details/book-details.route.test.ts": {
     "no-restricted-syntax": {
-      "count": 2
+      "count": 1
     },
     "ts/no-explicit-any": {
       "count": 4
@@ -176,16 +166,6 @@
       "count": 5
     }
   },
-  "src/domains/books/sync/dbl-book-sync.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 1
-    }
-  },
-  "src/domains/chapter-assignments/chapter-assignment-auth.middleware.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 1
-    }
-  },
   "src/domains/chapter-assignments/chapter-assignments.policy.test.ts": {
     "ts/no-explicit-any": {
       "count": 1
@@ -201,7 +181,7 @@
   },
   "src/domains/chapter-assignments/chapter-assignments.route.test.ts": {
     "no-restricted-syntax": {
-      "count": 3
+      "count": 1
     },
     "ts/no-explicit-any": {
       "count": 7
@@ -216,11 +196,6 @@
     },
     "ts/no-explicit-any": {
       "count": 5
-    }
-  },
-  "src/domains/chapter-assignments/chapter-assignments.service.ts": {
-    "no-restricted-syntax": {
-      "count": 1
     }
   },
   "src/domains/languages/import/enrich-localized-names.test.ts": {
@@ -260,11 +235,8 @@
     }
   },
   "src/domains/milestones/milestones.service.ts": {
-    "no-restricted-syntax": {
-      "count": 8
-    },
     "ts/no-explicit-any": {
-      "count": 3
+      "count": 1
     }
   },
   "src/domains/organizations/users/org-users.route.ts": {
@@ -275,14 +247,9 @@
       "count": 1
     }
   },
-  "src/domains/organizations/users/org-users.service.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 1
-    }
-  },
   "src/domains/pericopes/pericopes.test.ts": {
     "no-restricted-syntax": {
-      "count": 3
+      "count": 1
     }
   },
   "src/domains/playback-audio/playback-audio.dbl-reference.test.ts": {
@@ -297,11 +264,6 @@
   },
   "src/domains/playback-audio/playback-audio.service.ts": {
     "fluent-standards/repository-namespace-import": {
-      "count": 1
-    }
-  },
-  "src/domains/projects/chapter-assignments/project-chapter-assignments.service.ts": {
-    "fluent-standards/no-cross-domain-repository": {
       "count": 1
     }
   },
@@ -329,19 +291,9 @@
       "count": 8
     }
   },
-  "src/domains/projects/projects.service.ts": {
-    "no-restricted-syntax": {
-      "count": 3
-    }
-  },
   "src/domains/projects/projects.service.usfm-import.test.ts": {
     "no-restricted-syntax": {
       "count": 1
-    }
-  },
-  "src/domains/projects/users/project-users.repository.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 2
     }
   },
   "src/domains/projects/users/project-users.service.test.ts": {
@@ -390,16 +342,6 @@
       "count": 6
     }
   },
-  "src/domains/source-audio/source-audio.service.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 1
-    }
-  },
-  "src/domains/translated-verses/translated-verse-auth.middleware.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 1
-    }
-  },
   "src/domains/translated-verses/translated-verses.repository.ts": {
     "ts/no-explicit-any": {
       "count": 1
@@ -417,7 +359,7 @@
   },
   "src/domains/translation-resources/translation-resources.range.test.ts": {
     "no-restricted-syntax": {
-      "count": 4
+      "count": 1
     },
     "ts/no-explicit-any": {
       "count": 1
@@ -430,7 +372,7 @@
   },
   "src/domains/translation-resources/translation-resources.test.ts": {
     "no-restricted-syntax": {
-      "count": 4
+      "count": 1
     },
     "ts/no-explicit-any": {
       "count": 2
@@ -444,11 +386,6 @@
       "count": 4
     }
   },
-  "src/domains/user-roles/user-roles.service.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/domains/users/chapter-assignments/users-chapter-assignments.route.test.ts": {
     "no-restricted-syntax": {
       "count": 1
@@ -460,39 +397,13 @@
     }
   },
   "src/domains/users/user-auth.middleware.test.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    },
     "ts/no-explicit-any": {
       "count": 1
-    }
-  },
-  "src/domains/users/user-auth.middleware.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 1
-    }
-  },
-  "src/domains/users/users.active-org.route.test.ts": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
-  "src/domains/users/users.active-org.route.ts": {
-    "no-restricted-imports": {
-      "count": 2
     }
   },
   "src/domains/users/users.repository.ts": {
     "ts/no-explicit-any": {
       "count": 2
-    }
-  },
-  "src/domains/users/users.route.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 1
-    },
-    "no-restricted-imports": {
-      "count": 1
     }
   },
   "src/domains/users/users.service.test.ts": {
@@ -501,11 +412,6 @@
     },
     "ts/no-explicit-any": {
       "count": 22
-    }
-  },
-  "src/domains/users/users.service.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 2
     }
   },
   "src/domains/verse-audio/storage-objects.repository.test.ts": {
@@ -518,11 +424,6 @@
   },
   "src/domains/verse-audio/storage-objects.repository.ts": {
     "fluent-standards/one-repository-per-directory": {
-      "count": 1
-    }
-  },
-  "src/domains/verse-audio/verse-audio-auth.middleware.ts": {
-    "fluent-standards/no-cross-domain-repository": {
       "count": 1
     }
   },
@@ -633,9 +534,6 @@
     }
   },
   "src/middlewares/authenticate.ts": {
-    "fluent-standards/no-cross-domain-repository": {
-      "count": 1
-    },
     "ts/no-explicit-any": {
       "count": 1
     }
@@ -657,7 +555,7 @@
   },
   "src/routes/config.route.test.ts": {
     "no-restricted-syntax": {
-      "count": 2
+      "count": 1
     },
     "ts/no-explicit-any": {
       "count": 4
@@ -665,7 +563,7 @@
   },
   "src/routes/doc.route.test.ts": {
     "no-restricted-syntax": {
-      "count": 2
+      "count": 1
     },
     "ts/no-explicit-any": {
       "count": 1
@@ -673,7 +571,7 @@
   },
   "src/server/server.test.ts": {
     "no-restricted-syntax": {
-      "count": 4
+      "count": 1
     },
     "ts/no-explicit-any": {
       "count": 7

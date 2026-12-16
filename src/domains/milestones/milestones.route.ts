@@ -42,6 +42,14 @@ const createMilestoneRoute = createRoute({
       createMessageObjectSchema(HttpStatusPhrases.BAD_REQUEST),
       'Constraint violation'
     ),
+    [HttpStatusCodes.FORBIDDEN]: jsonContent(
+      createMessageObjectSchema('Forbidden'),
+      'Inactive account, or not allowed to change this project'
+    ),
+    [HttpStatusCodes.NOT_FOUND]: jsonContent(
+      createMessageObjectSchema('Not Found'),
+      'Project not found'
+    ),
     [HttpStatusCodes.INTERNAL_SERVER_ERROR]: jsonContent(
       createMessageObjectSchema(HttpStatusPhrases.INTERNAL_SERVER_ERROR),
       'Internal server error'
@@ -140,9 +148,13 @@ const updateMilestoneRoute = createRoute({
   },
   responses: {
     [HttpStatusCodes.OK]: jsonContent(milestoneResponseSchema, 'Updated milestone'),
+    [HttpStatusCodes.FORBIDDEN]: jsonContent(
+      createMessageObjectSchema('Forbidden'),
+      'Inactive account, or not allowed to change this project'
+    ),
     [HttpStatusCodes.NOT_FOUND]: jsonContent(
       createMessageObjectSchema('Not Found'),
-      'Milestone not found'
+      'Project or milestone not found'
     ),
     [HttpStatusCodes.UNPROCESSABLE_ENTITY]: jsonContent(
       createMessageObjectSchema(HttpStatusPhrases.UNPROCESSABLE_ENTITY),
@@ -189,9 +201,13 @@ const deleteMilestoneRoute = createRoute({
   request: { params: milestonePathParamsSchema },
   responses: {
     [HttpStatusCodes.NO_CONTENT]: { description: 'Deleted' },
+    [HttpStatusCodes.FORBIDDEN]: jsonContent(
+      createMessageObjectSchema('Forbidden'),
+      'Inactive account, or not allowed to change this project'
+    ),
     [HttpStatusCodes.NOT_FOUND]: jsonContent(
       createMessageObjectSchema('Not Found'),
-      'Milestone not found'
+      'Project or milestone not found'
     ),
     [HttpStatusCodes.INTERNAL_SERVER_ERROR]: jsonContent(
       createMessageObjectSchema(HttpStatusPhrases.INTERNAL_SERVER_ERROR),

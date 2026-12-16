@@ -20,8 +20,8 @@ vi.mock('@/domains/users/users.service', () => ({
   getUserByEmail: vi.fn(),
 }));
 
-vi.mock('@/domains/user-roles/user-roles.repository', () => ({
-  findGrantsByUserId: vi.fn().mockResolvedValue({ ok: true, data: [] }),
+vi.mock('@/domains/user-roles/user-roles.service', () => ({
+  getGrantsByUserId: vi.fn().mockResolvedValue({ ok: true, data: [] }),
 }));
 
 vi.mock('@/lib/logger', () => ({

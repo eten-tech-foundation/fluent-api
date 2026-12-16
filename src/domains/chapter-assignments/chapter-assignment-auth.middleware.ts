@@ -4,7 +4,7 @@ import * as HttpStatusCodes from 'stoker/http-status-codes';
 import type { Result } from '@/lib/types';
 import type { AppEnv } from '@/server/context.types';
 
-import { getWorkflowStagesByProjectId } from '@/domains/projects/workflow-stages/workflow-stages.repository';
+import { getWorkflowStagesByProjectId } from '@/domains/projects/workflow-stages/workflow-stages.service';
 import { getHttpStatus } from '@/lib/types';
 
 import type { ChapterAssignmentWithAuthContext } from './chapter-assignments.repository';
@@ -94,6 +94,14 @@ export function requireChapterAssignmentAccess(
     }
 
     if (!allowed) {
+      // FA-R4: a denied action other than read is a 403 for a caller who can view the
+      // assignment. Anyone else gets the same 404 as a missing assignment.
+      if (
+        action !== CHAPTER_ASSIGNMENT_ACTIONS.READ &&
+        ChapterAssignmentPolicy.view(policyUser, policyAssignment, ctx.isProjectMember)
+      ) {
+        return c.json({ message: 'Forbidden' }, HttpStatusCodes.FORBIDDEN);
+      }
       return c.json({ message: 'Chapter assignment not found' }, HttpStatusCodes.NOT_FOUND);
     }
 

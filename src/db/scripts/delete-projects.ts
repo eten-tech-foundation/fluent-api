@@ -49,7 +49,7 @@ async function deleteProjects() {
 
   const rows = await db.select().from(projects).where(inArray(projects.id, ids));
 
-  const missing = ids.filter((id) => !rows.find((r) => r.id === id));
+  const missing = ids.filter((id) => !rows.some((r) => r.id === id));
   if (missing.length > 0) {
     console.warn(`Project id(s) not found (already deleted?): ${missing.join(', ')}`);
   }

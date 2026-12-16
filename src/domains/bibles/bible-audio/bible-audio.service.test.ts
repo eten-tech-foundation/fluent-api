@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Bible } from '@/domains/bibles/bibles.types';
-import type { Book } from '@/domains/books/books.types';
+import type { BookResponse } from '@/domains/books/books.types';
 import type { DblBible } from '@/lib/services/dbl/dbl.types';
 
+import * as booksService from '@/domains/books/books.service';
 import { dblClient } from '@/lib/services/dbl/dbl.client';
 import { ErrorCode, ok } from '@/lib/types';
 
-import * as booksRepo from '../../books/books.repository';
 import * as biblesRepo from '../bibles.repository';
 import * as bibleAudioService from './bible-audio.service';
 
@@ -18,8 +18,8 @@ vi.mock('@/lib/services/dbl/dbl.client', () => ({
   },
 }));
 
-vi.mock('../../books/books.repository', () => ({
-  getById: vi.fn(),
+vi.mock('@/domains/books/books.service', () => ({
+  getBookById: vi.fn(),
 }));
 
 vi.mock('../bibles.repository', () => ({
@@ -39,11 +39,10 @@ const BIBLE: Bible = {
   updatedAt: null,
 };
 
-const BOOK: Book = {
+const BOOK: BookResponse = {
   id: 1,
   code: 'GEN',
   eng_display_name: 'Genesis',
-  createdAt: null,
   updatedAt: null,
 };
 
@@ -85,7 +84,7 @@ describe('bibleAudioService', () => {
 
     it('returns empty array if DBL Bible has no audioBibles', async () => {
       vi.mocked(biblesRepo.getById).mockResolvedValue(ok({ externalId: 'ext-bible' } as any));
-      vi.mocked(booksRepo.getById).mockResolvedValue(ok({ code: 'GEN' } as any));
+      vi.mocked(booksService.getBookById).mockResolvedValue(ok({ code: 'GEN' } as any));
       vi.mocked(dblClient.getBible).mockResolvedValue(ok({ audioBibles: [] } as any));
 
       const result = await bibleAudioService.getSourceAudio(1, 1, 1);
@@ -97,7 +96,7 @@ describe('bibleAudioService', () => {
 
     it('returns empty array and ignores 404s for missing audio chapters', async () => {
       vi.mocked(biblesRepo.getById).mockResolvedValue(ok({ externalId: 'ext-bible' } as any));
-      vi.mocked(booksRepo.getById).mockResolvedValue(ok({ code: 'GEN' } as any));
+      vi.mocked(booksService.getBookById).mockResolvedValue(ok({ code: 'GEN' } as any));
       vi.mocked(dblClient.getBible).mockResolvedValue(
         ok({
           audioBibles: [{ id: 'audio-1', name: 'Audio Bible' }],
@@ -121,7 +120,7 @@ describe('bibleAudioService', () => {
 
     it('returns DBL_SERVICE_UNAVAILABLE if DBL fails with a 500/timeout', async () => {
       vi.mocked(biblesRepo.getById).mockResolvedValue(ok({ externalId: 'ext-bible' } as any));
-      vi.mocked(booksRepo.getById).mockResolvedValue(ok({ code: 'GEN' } as any));
+      vi.mocked(booksService.getBookById).mockResolvedValue(ok({ code: 'GEN' } as any));
       vi.mocked(dblClient.getBible).mockResolvedValue(
         ok({
           audioBibles: [{ id: 'audio-1', name: 'Audio Bible' }],
@@ -143,7 +142,7 @@ describe('bibleAudioService', () => {
 
     it('does not mistake an upstream failure message mentioning 404 for chapter absence', async () => {
       vi.mocked(biblesRepo.getById).mockResolvedValue(ok(BIBLE));
-      vi.mocked(booksRepo.getById).mockResolvedValue(ok(BOOK));
+      vi.mocked(booksService.getBookById).mockResolvedValue(ok(BOOK));
       vi.mocked(dblClient.getBible).mockResolvedValue(ok(DBL_BIBLE));
       vi.mocked(dblClient.getAudioChapter).mockResolvedValue({
         ok: false,
@@ -166,7 +165,7 @@ describe('bibleAudioService', () => {
 
     it('propagates missing DBL configuration without treating it as absent audio', async () => {
       vi.mocked(biblesRepo.getById).mockResolvedValue(ok(BIBLE));
-      vi.mocked(booksRepo.getById).mockResolvedValue(ok(BOOK));
+      vi.mocked(booksService.getBookById).mockResolvedValue(ok(BOOK));
       vi.mocked(dblClient.getBible).mockResolvedValue(ok(DBL_BIBLE));
       vi.mocked(dblClient.getAudioChapter).mockResolvedValue({
         ok: false,
@@ -184,7 +183,7 @@ describe('bibleAudioService', () => {
 
     it('returns audio tracks on success', async () => {
       vi.mocked(biblesRepo.getById).mockResolvedValue(ok({ externalId: 'ext-bible' } as any));
-      vi.mocked(booksRepo.getById).mockResolvedValue(ok({ code: 'GEN' } as any));
+      vi.mocked(booksService.getBookById).mockResolvedValue(ok({ code: 'GEN' } as any));
       vi.mocked(dblClient.getBible).mockResolvedValue(
         ok({
           name: 'Test Bible',

@@ -7,6 +7,7 @@ import { ROLES } from '@/lib/roles';
 import { ErrorCode } from '@/lib/types';
 
 import * as repo from './project-users.repository';
+import * as projectUsersService from './project-users.service';
 
 // ── PGlite bootstrap ────────────────────────────────────────────────────────
 const { client, database } = await vi.hoisted(async () => {
@@ -22,6 +23,9 @@ vi.mock('@/lib/logger', () => ({
 }));
 
 // ── Shared fixtures ──────────────────────────────────────────────────────────
+// The manager making role changes. The service only checks it isn't the target.
+const MANAGER_ID = 999_999;
+
 let orgId: number;
 let projectId: number;
 let otherProjectId: number;
@@ -33,11 +37,19 @@ let pinnedUserId: number;
 let unpinnedUserId: number;
 // User pinned to otherProjectId (not to projectId)
 let elsewhereUserId: number;
+// User whose only row is the zero-permission Org Member anchor in orgId
+let anchorOnlyUserId: number;
+// User with the Org Member anchor plus an Org Member row pinned to projectId
+let pinnedAnchorUserId: number;
+// User with a row that names projectId but was recorded under another organization
+let otherOrgRowUserId: number;
+let otherOrgId: number;
 
 // Role IDs populated after schema + roles seed
 let pmRoleId: number;
 let ptRoleId: number;
 let poRoleId: number;
+let memberRoleId: number;
 
 let bibleId: number;
 let bookId: number;
@@ -93,6 +105,7 @@ describe('project-users repository (PGlite integration)', () => {
     pmRoleId = pmRole.id;
     ptRoleId = ptRole.id;
     poRoleId = poRole.id;
+    memberRoleId = memberRole.id;
 
     // ── Seed: projects ────────────────────────────────────────────────────
     const [project] = await database
@@ -175,6 +188,39 @@ describe('project-users repository (PGlite integration)', () => {
       { userId: pinnedUserId, orgId, projectId: null, roleId: memberRole.id },
       { userId: elsewhereUserId, orgId, projectId: null, roleId: memberRole.id },
     ]);
+
+    const [otherOrg] = await database
+      .insert(schema.organizations)
+      .values({ name: 'Other Org' })
+      .returning();
+    otherOrgId = otherOrg.id;
+
+    const [anchorOnly] = await database
+      .insert(schema.users)
+      .values({ username: 'anchor_only_user', email: 'anchor-only@example.com' })
+      .returning();
+    anchorOnlyUserId = anchorOnly.id;
+
+    const [otherOrgRow] = await database
+      .insert(schema.users)
+      .values({ username: 'other_org_row_user', email: 'other-org-row@example.com' })
+      .returning();
+    otherOrgRowUserId = otherOrgRow.id;
+
+    const [pinnedAnchor] = await database
+      .insert(schema.users)
+      .values({ username: 'pinned_anchor_user', email: 'pinned-anchor@example.com' })
+      .returning();
+    pinnedAnchorUserId = pinnedAnchor.id;
+
+    await database.insert(schema.user_roles).values([
+      { userId: anchorOnlyUserId, orgId, projectId: null, roleId: memberRole.id },
+      { userId: pinnedAnchorUserId, orgId, projectId: null, roleId: memberRole.id },
+      { userId: pinnedAnchorUserId, orgId, projectId, roleId: memberRole.id },
+      // Names projectId, but under otherOrgId instead of the project's own organization.
+      { userId: otherOrgRowUserId, orgId: otherOrgId, projectId, roleId: pmRoleId },
+      { userId: otherOrgRowUserId, orgId: otherOrgId, projectId: null, roleId: memberRole.id },
+    ]);
   }, 30_000);
 
   afterAll(async () => {
@@ -221,6 +267,37 @@ describe('project-users repository (PGlite integration)', () => {
     });
   });
 
+  // ── resolveIsProjectMember ─────────────────────────────────────────────────
+  describe('resolveIsProjectMember', () => {
+    it('counts a role pinned to the project', async () => {
+      expect(await repo.resolveIsProjectMember(projectId, pinnedUserId)).toBe(true);
+    });
+
+    it('counts an org-wide role that carries permissions (Org Manager)', async () => {
+      expect(await repo.resolveIsProjectMember(projectId, unpinnedUserId)).toBe(true);
+    });
+
+    it('does not count the Org Member anchor on its own', async () => {
+      expect(await repo.resolveIsProjectMember(projectId, anchorOnlyUserId)).toBe(false);
+    });
+
+    it('does not count an Org Member row pinned to the project', async () => {
+      expect(await repo.resolveIsProjectMember(projectId, pinnedAnchorUserId)).toBe(false);
+    });
+
+    it('does not count a role pinned to another project of the same organization', async () => {
+      expect(await repo.resolveIsProjectMember(projectId, elsewhereUserId)).toBe(false);
+    });
+
+    it("does not count a row that names the project under another organization's id", async () => {
+      expect(await repo.resolveIsProjectMember(projectId, otherOrgRowUserId)).toBe(false);
+    });
+
+    it('returns false for a project that does not exist', async () => {
+      expect(await repo.resolveIsProjectMember(99999, pinnedUserId)).toBe(false);
+    });
+  });
+
   // ── updateProjectUserRole ──────────────────────────────────────────────────
   describe('updateProjectUserRole', () => {
     it('returns USER_NOT_IN_PROJECT and writes nothing for the unpinned org-level user', async () => {
@@ -234,7 +311,8 @@ describe('project-users repository (PGlite integration)', () => {
           )
         );
 
-      const result = await repo.updateProjectUserRole(
+      const result = await projectUsersService.updateProjectUserRole(
+        MANAGER_ID,
         projectId,
         unpinnedUserId,
         pmRoleId,
@@ -258,7 +336,8 @@ describe('project-users repository (PGlite integration)', () => {
     });
 
     it('updates role for the pinned user and returns the new record', async () => {
-      const result = await repo.updateProjectUserRole(
+      const result = await projectUsersService.updateProjectUserRole(
+        MANAGER_ID,
         projectId,
         pinnedUserId,
         pmRoleId,
@@ -272,7 +351,13 @@ describe('project-users repository (PGlite integration)', () => {
       expect(result.data.roleName).toBe(ROLES.PROJECT_MANAGER);
 
       // Restore to Translator so later tests start from a known state
-      await repo.updateProjectUserRole(projectId, pinnedUserId, ptRoleId, ROLES.PROJECT_TRANSLATOR);
+      await projectUsersService.updateProjectUserRole(
+        MANAGER_ID,
+        projectId,
+        pinnedUserId,
+        ptRoleId,
+        ROLES.PROJECT_TRANSLATOR
+      );
     });
 
     it('clears chapter assignments when updating to Observer role', async () => {
@@ -290,7 +375,8 @@ describe('project-users repository (PGlite integration)', () => {
         })
         .returning();
 
-      const result = await repo.updateProjectUserRole(
+      const result = await projectUsersService.updateProjectUserRole(
+        MANAGER_ID,
         projectId,
         pinnedUserId,
         poRoleId,
@@ -309,15 +395,37 @@ describe('project-users repository (PGlite integration)', () => {
 
       expect(updated.assignedUserId).toBeNull();
 
+      // ...and records the unassignment and the status it fell back to
+      const userHistory = await database
+        .select()
+        .from(schema.chapter_assignment_assigned_user_history)
+        .where(
+          eq(schema.chapter_assignment_assigned_user_history.chapterAssignmentId, assignment.id)
+        );
+      expect(userHistory).toMatchObject([
+        { assignedUserId: pinnedUserId, role: 'drafter', status: 'not_started' },
+      ]);
+      const statusHistory = await database
+        .select()
+        .from(schema.chapter_assignment_status_history)
+        .where(eq(schema.chapter_assignment_status_history.chapterAssignmentId, assignment.id));
+      expect(statusHistory).toMatchObject([{ status: 'not_started' }]);
+
       // Clean up — restore role
-      await repo.updateProjectUserRole(projectId, pinnedUserId, ptRoleId, ROLES.PROJECT_TRANSLATOR);
+      await projectUsersService.updateProjectUserRole(
+        MANAGER_ID,
+        projectId,
+        pinnedUserId,
+        ptRoleId,
+        ROLES.PROJECT_TRANSLATOR
+      );
     });
   });
 
   // ── removeProjectUser ──────────────────────────────────────────────────────
   describe('removeProjectUser', () => {
     it('returns USER_NOT_IN_PROJECT for the unpinned org-level user', async () => {
-      const result = await repo.removeProjectUser(projectId, unpinnedUserId);
+      const result = await projectUsersService.removeProjectUser(projectId, unpinnedUserId);
 
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.error.code).toBe(ErrorCode.USER_NOT_IN_PROJECT);
@@ -325,7 +433,7 @@ describe('project-users repository (PGlite integration)', () => {
 
     it('preserves the elsewhere-project grant when removing from target project', async () => {
       // elsewhereUserId has no pin on projectId, so removal must fail (no row to delete)
-      const result = await repo.removeProjectUser(projectId, elsewhereUserId);
+      const result = await projectUsersService.removeProjectUser(projectId, elsewhereUserId);
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.error.code).toBe(ErrorCode.USER_NOT_IN_PROJECT);
 
@@ -356,7 +464,7 @@ describe('project-users repository (PGlite integration)', () => {
         roleId: ptRoleId,
       });
 
-      const result = await repo.removeProjectUser(projectId, tempUser.id);
+      const result = await projectUsersService.removeProjectUser(projectId, tempUser.id);
       expect(result.ok).toBe(true);
 
       // Row is gone
@@ -380,6 +488,102 @@ describe('project-users repository (PGlite integration)', () => {
         .from(schema.user_roles)
         .where(eq(schema.user_roles.userId, elsewhereUserId));
       expect(elsewhereGrant).toBeDefined();
+    });
+
+    it("clears a removed drafter's chapter and records the history", async () => {
+      const [drafter] = await database
+        .insert(schema.users)
+        .values({ username: 'drafter_to_remove', email: 'drafter-to-remove@example.com' })
+        .returning();
+      await database.insert(schema.user_roles).values({
+        userId: drafter.id,
+        orgId,
+        projectId,
+        roleId: ptRoleId,
+      });
+      const [assignment] = await database
+        .insert(schema.chapter_assignments)
+        .values({
+          projectUnitId,
+          bibleId,
+          bookId,
+          chapterNumber: 2,
+          status: 'draft',
+          assignedUserId: drafter.id,
+          isAiEnabled: false,
+        })
+        .returning();
+
+      const result = await projectUsersService.removeProjectUser(projectId, drafter.id);
+      expect(result.ok).toBe(true);
+
+      // No text was drafted, so the chapter goes back to not started.
+      const [cleared] = await database
+        .select({
+          assignedUserId: schema.chapter_assignments.assignedUserId,
+          status: schema.chapter_assignments.status,
+        })
+        .from(schema.chapter_assignments)
+        .where(eq(schema.chapter_assignments.id, assignment.id));
+      expect(cleared).toEqual({ assignedUserId: null, status: 'not_started' });
+
+      const userHistory = await database
+        .select()
+        .from(schema.chapter_assignment_assigned_user_history)
+        .where(
+          eq(schema.chapter_assignment_assigned_user_history.chapterAssignmentId, assignment.id)
+        );
+      expect(userHistory).toMatchObject([
+        { assignedUserId: drafter.id, role: 'drafter', status: 'not_started' },
+      ]);
+      const statusHistory = await database
+        .select()
+        .from(schema.chapter_assignment_status_history)
+        .where(eq(schema.chapter_assignment_status_history.chapterAssignmentId, assignment.id));
+      expect(statusHistory).toMatchObject([{ status: 'not_started' }]);
+    });
+  });
+
+  // ── addProjectUsers ────────────────────────────────────────────────────────
+  describe('addProjectUsers', () => {
+    it('adds an org member once and answers USER_ALREADY_IN_PROJECT the second time', async () => {
+      const [member] = await database
+        .insert(schema.users)
+        .values({ username: 'member_to_add', email: 'member-to-add@example.com' })
+        .returning();
+      await database
+        .insert(schema.user_roles)
+        .values({ userId: member.id, orgId, projectId: null, roleId: memberRoleId });
+
+      const add = () =>
+        projectUsersService.addProjectUsers(
+          unpinnedUserId,
+          projectId,
+          [member.id],
+          ptRoleId,
+          ROLES.PROJECT_TRANSLATOR
+        );
+
+      const first = await add();
+      expect(first.ok).toBe(true);
+      if (first.ok) {
+        expect(first.data).toMatchObject([
+          { projectId, userId: member.id, roleId: ptRoleId, roleName: ROLES.PROJECT_TRANSLATOR },
+        ]);
+      }
+
+      // The second insert hits the unique grant index.
+      const second = await add();
+      expect(second.ok).toBe(false);
+      if (!second.ok) expect(second.error.code).toBe(ErrorCode.USER_ALREADY_IN_PROJECT);
+
+      const grants = await database
+        .select()
+        .from(schema.user_roles)
+        .where(
+          and(eq(schema.user_roles.userId, member.id), eq(schema.user_roles.projectId, projectId))
+        );
+      expect(grants).toHaveLength(1);
     });
   });
 });

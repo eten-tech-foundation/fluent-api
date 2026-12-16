@@ -95,6 +95,11 @@ export async function getWorkflowStages(
   }
 }
 
+/** The project's stage rows in position order, for policy checks. One query, no seeding. */
+export function getWorkflowStagesByProjectId(projectId: number) {
+  return repo.getWorkflowStagesByProjectId(projectId);
+}
+
 // ─── Mutations ───────────────────────────────────────────────────────────────
 
 export async function addStage(

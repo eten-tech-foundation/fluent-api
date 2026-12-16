@@ -1,7 +1,7 @@
 import type { UserResponse } from '@/domains/users/users.types';
 import type { Result } from '@/lib/types';
 
-import { findUserIdsInOrg } from '@/domains/user-roles/user-roles.repository';
+import { getUserIdsInOrg } from '@/domains/user-roles/user-roles.service';
 import * as usersService from '@/domains/users/users.service';
 import { err, ErrorCode } from '@/lib/types';
 
@@ -30,7 +30,7 @@ export async function updateOrgUserRole(
     return err(ErrorCode.FORBIDDEN);
   }
 
-  const memberIds = await findUserIdsInOrg(orgId, [userId]);
+  const memberIds = await getUserIdsInOrg(orgId, [userId]);
   if (!memberIds.has(userId)) {
     return err(ErrorCode.USER_NOT_IN_ORGANIZATION);
   }
