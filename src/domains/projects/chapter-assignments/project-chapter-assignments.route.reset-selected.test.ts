@@ -123,6 +123,7 @@ function asAuthenticatedUser(permissions: Permission[]) {
       lastName: null,
       createdBy: null,
       status: 'verified',
+      kind: 'standard',
       createdAt: null,
       updatedAt: null,
       lastActiveOrgId: null,

@@ -65,6 +65,7 @@ export const ErrorCode = {
   // Conflict / duplicate
   USERNAME_CONFLICT: 'USERNAME_CONFLICT',
   EMAIL_CONFLICT: 'EMAIL_CONFLICT',
+  DISPLAY_NAME_CONFLICT: 'DISPLAY_NAME_CONFLICT',
   DUPLICATE: 'DUPLICATE',
   USER_ALREADY_IN_PROJECT: 'USER_ALREADY_IN_PROJECT',
   // Business rule violations
@@ -106,6 +107,9 @@ export const ErrorCode = {
   DBL_SERVICE_UNAVAILABLE: 'DBL_SERVICE_UNAVAILABLE',
   DBL_NOT_CONFIGURED: 'DBL_NOT_CONFIGURED',
   DBL_AUDIO_CHAPTER_NOT_FOUND: 'DBL_AUDIO_CHAPTER_NOT_FOUND',
+  // Access Links (Project-Level Users)
+  INVALID_ACCESS_LINK: 'INVALID_ACCESS_LINK',
+  ACCESS_LINKS_NOT_CONFIGURED: 'ACCESS_LINKS_NOT_CONFIGURED',
   // Feature domain errors
   LANGUAGE_NOT_FOUND: 'LANGUAGE_NOT_FOUND',
   PERICOPE_SET_NOT_FOUND: 'PERICOPE_SET_NOT_FOUND',
@@ -143,6 +147,7 @@ export const ErrorMessages: Record<ErrorCode, string> = {
   EMPTY_AUDIO_FILE: 'Audio file is empty',
   USERNAME_CONFLICT: 'Username is already taken',
   EMAIL_CONFLICT: 'Email is already in use',
+  DISPLAY_NAME_CONFLICT: 'Display name is already taken in this project',
   DUPLICATE: 'Resource already exists',
   USER_ALREADY_IN_PROJECT: 'User is already assigned to this project',
   INVALID_STATUS_TRANSITION: 'Invalid status transition',
@@ -166,6 +171,8 @@ export const ErrorMessages: Record<ErrorCode, string> = {
   DBL_SERVICE_UNAVAILABLE: 'DBL API is unavailable',
   DBL_NOT_CONFIGURED: 'DBL API key is not configured',
   DBL_AUDIO_CHAPTER_NOT_FOUND: 'DBL audio chapter not found',
+  INVALID_ACCESS_LINK: 'Invalid access link',
+  ACCESS_LINKS_NOT_CONFIGURED: 'Access links are not configured',
   LANGUAGE_NOT_FOUND: 'Language not found',
   PERICOPE_SET_NOT_FOUND: 'Pericope set not found',
   // Workflow stage errors
@@ -194,6 +201,8 @@ export const ErrorHttpStatus: Record<ErrorCode, number> = {
   DBL_SERVICE_UNAVAILABLE: 502,
   DBL_NOT_CONFIGURED: 503,
   DBL_AUDIO_CHAPTER_NOT_FOUND: 404,
+  INVALID_ACCESS_LINK: 401,
+  ACCESS_LINKS_NOT_CONFIGURED: 503,
   LANGUAGE_NOT_FOUND: 404,
   PERICOPE_SET_NOT_FOUND: 404,
   UNAUTHORIZED: 401,
@@ -201,6 +210,7 @@ export const ErrorHttpStatus: Record<ErrorCode, number> = {
   CONFLICT: 409,
   USERNAME_CONFLICT: 409,
   EMAIL_CONFLICT: 409,
+  DISPLAY_NAME_CONFLICT: 409,
   DUPLICATE: 409,
   USER_ALREADY_IN_PROJECT: 409,
   VALIDATION_ERROR: 422,

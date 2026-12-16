@@ -233,6 +233,7 @@ describe('user Service Functions', () => {
         updatedAt: new Date(),
         email: mockUserInput.email.toLowerCase(),
         authUserId: null,
+        kind: 'standard' as const,
       };
       (db.insert as any).mockReturnValue({
         values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([createdUser]) }),

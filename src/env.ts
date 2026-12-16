@@ -184,6 +184,16 @@ const EnvBaseSchema = z.object({
       return trimmed === '' ? undefined : trimmed;
     }),
 
+  // ── Access Links (Project-Level Users) ──────────────────────────────────────
+  // Base64 of 32 random bytes. Encrypts each Access Link token at rest so a manager can
+  // see the same link again. Optional so unrelated routes keep booting: creating a
+  // Project-Level User answers 503 until a valid key is set. Signing in with an existing
+  // link does not need it. Changing the key makes the stored links unreadable.
+  ACCESS_LINK_ENCRYPTION_KEY: z
+    .string()
+    .optional()
+    .transform((value) => value?.trim() || undefined),
+
   // ── API.Bible (DBL) Integration ──────────────────────────────────────
   DBL_API_BASE_URL: z.string().url().default('https://rest.api.bible/v1'),
   DBL_API_KEY: z.string().optional().default(''),

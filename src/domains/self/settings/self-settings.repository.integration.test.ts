@@ -33,6 +33,7 @@ describe('self-settings.repository.mergePatch (PGlite)', () => {
       organizations: schema.organizations,
       users: schema.users,
       userStatusEnum: schema.userStatusEnum,
+      userKindEnum: schema.userKindEnum,
       user_settings: schema.user_settings,
     });
     await database.insert(schema.users).values([

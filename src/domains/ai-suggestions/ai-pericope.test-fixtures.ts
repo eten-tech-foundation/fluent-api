@@ -51,6 +51,7 @@ export async function setupPericopeIntegrationTest(
     projectAssignmentStatusEnum: schema.projectAssignmentStatusEnum,
     scriptDirectionEnum: schema.scriptDirectionEnum,
     userStatusEnum: schema.userStatusEnum,
+    userKindEnum: schema.userKindEnum,
   });
 
   const suffix = Date.now().toString();

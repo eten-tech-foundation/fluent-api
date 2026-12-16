@@ -51,6 +51,7 @@ describe('setActiveOrg (PGlite)', () => {
       authSession: schema.authSession,
       users: schema.users,
       userStatusEnum: schema.userStatusEnum,
+      userKindEnum: schema.userKindEnum,
     });
 
     const [a, b] = await database

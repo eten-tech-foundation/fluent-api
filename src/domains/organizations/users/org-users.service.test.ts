@@ -36,6 +36,7 @@ const updatedUser = {
   lastName: 'User',
   email: 'target@example.com',
   status: 'verified' as const,
+  kind: 'standard' as const,
   createdAt: new Date('2026-09-16T12:00:00.000Z'),
   updatedAt: new Date('2026-09-16T12:00:00.000Z'),
   createdBy: null,

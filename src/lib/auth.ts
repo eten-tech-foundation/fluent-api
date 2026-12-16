@@ -10,6 +10,7 @@ import { db } from '@/db';
 import * as schema from '@/db/schema';
 import env from '@/env';
 import { logger } from '@/lib/logger';
+import { accessLink } from '@/lib/services/auth/access-link.plugin';
 import { sendEmail } from '@/lib/services/notifications/mailgun.service';
 
 const MOBILE_SESSION_DAYS = 60;
@@ -178,6 +179,9 @@ export const auth = betterAuth({
 
     // Bearer tokens (for mobile clients)
     bearer(),
+
+    // Access Links: how Project-Level Users sign in
+    accessLink(),
   ],
 
   // ─── Hooks ───────────────────────────────────────────────────────

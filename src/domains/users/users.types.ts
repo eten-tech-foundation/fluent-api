@@ -24,6 +24,8 @@ export const userResponseSchema = z.object({
 
   createdBy: z.number().int().nullable(),
   status: z.enum(['invited', 'verified', 'inactive']),
+  // project_level: a Project-Level User, signed in by an Access Link, with no email or password.
+  kind: z.enum(['standard', 'project_level']),
   createdAt: z.date().nullable(),
   updatedAt: z.date().nullable(),
   orgGrants: z

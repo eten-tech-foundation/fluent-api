@@ -73,6 +73,7 @@ function userResponse(id: number, username: string): UserResponse {
     lastName: null,
     createdBy: null,
     status: 'verified',
+    kind: 'standard',
     createdAt: null,
     updatedAt: null,
   };

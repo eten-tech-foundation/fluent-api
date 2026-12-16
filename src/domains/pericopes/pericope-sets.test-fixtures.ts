@@ -16,6 +16,7 @@ export function asAuthenticatedSetUser(overrides: Partial<UserResponse> = {}) {
     lastName: null,
     createdBy: null,
     status: 'verified',
+    kind: 'standard',
     createdAt: null,
     updatedAt: null,
     lastActiveOrgId: null,

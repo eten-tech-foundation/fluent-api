@@ -92,6 +92,7 @@ function buildTargetUser(): UserResponse {
     lastName: null,
     createdBy: null,
     status: 'verified',
+    kind: 'standard',
     createdAt: new Date('2024-01-01T00:00:00Z'),
     updatedAt: new Date('2024-01-01T00:00:00Z'),
   };

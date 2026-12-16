@@ -83,6 +83,7 @@ describe('deleteTake (production service on PGlite)', () => {
       milestoneTypeEnum: schema.milestoneTypeEnum,
       scriptDirectionEnum: schema.scriptDirectionEnum,
       userStatusEnum: schema.userStatusEnum,
+      userKindEnum: schema.userKindEnum,
       verseAudioConflictStatusEnum: schema.verseAudioConflictStatusEnum,
       verseAudioGranularityEnum: schema.verseAudioGranularityEnum,
     });

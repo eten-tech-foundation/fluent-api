@@ -1,4 +1,4 @@
-import type { AppPolicyUser, Result } from '@/lib/types';
+import type { AppPolicyUser, DbTransaction, Result } from '@/lib/types';
 
 import { runInTransaction } from '@/db/transaction';
 import * as organizationsService from '@/domains/organizations/organizations.service';
@@ -28,6 +28,7 @@ export function toUserResponse(user: User): UserResponse {
     lastName: user.lastName,
     createdBy: user.createdBy,
     status: user.status,
+    kind: user.kind,
     lastActiveOrgId: user.lastActiveOrgId,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
@@ -160,8 +161,12 @@ export async function getUserByEmailOrUsername(identifier: string): Promise<Resu
 
 // ─── Writes ───────────────────────────────────────────────────────────────────
 
-export async function createUser(input: CreateUserInput): Promise<Result<UserResponse>> {
-  const result = await repo.insert(input);
+/** Pass `tx` to create the user inside the caller's transaction. */
+export async function createUser(
+  input: CreateUserInput,
+  tx?: DbTransaction
+): Promise<Result<UserResponse>> {
+  const result = await repo.insert(input, tx);
   if (!result.ok) return result;
   return ok(toUserResponse(result.data));
 }

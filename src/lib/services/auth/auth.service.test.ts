@@ -35,6 +35,7 @@ const existingUser = {
   firstName: 'Joel',
   lastName: 'George',
   status: 'verified' as const,
+  kind: 'standard' as const,
   createdAt: new Date(),
   updatedAt: new Date(),
   createdBy: 59,

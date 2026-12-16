@@ -71,6 +71,7 @@ const APP_USER: UserResponse = {
   lastName: null,
   createdBy: null,
   status: 'verified',
+  kind: 'standard',
   createdAt: null,
   updatedAt: null,
   lastActiveOrgId: null,

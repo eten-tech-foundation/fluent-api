@@ -48,6 +48,7 @@ export const sampleUsers = {
     updatedAt: new Date('2024-01-01T00:00:00Z'),
     authUserId: null,
     status: 'verified' as const,
+    kind: 'standard' as const,
     lastActiveOrgId: null,
   },
   user2: {
@@ -62,6 +63,7 @@ export const sampleUsers = {
     updatedAt: new Date('2024-01-02T00:00:00Z'),
     authUserId: null,
     status: 'invited' as const,
+    kind: 'standard' as const,
     lastActiveOrgId: null,
   },
   newUser: {
