@@ -26,7 +26,8 @@ export async function checkProjectUnitAccess(c: Context<AppEnv>, projectUnitId: 
   const policyUser = { id: user.id, grants: user.grants };
   const isAuthorized = AiSuggestionsPolicy.canAccessProjectUnit(policyUser, context);
   if (!isAuthorized) {
-    return c.json({ message: 'Forbidden' }, HttpStatusCodes.FORBIDDEN);
+    // FA-R4: a caller who can't read the unit gets the same 404 as a missing unit.
+    return c.json({ message: 'Project unit not found' }, HttpStatusCodes.NOT_FOUND);
   }
 
   return null;
@@ -34,7 +35,8 @@ export async function checkProjectUnitAccess(c: Context<AppEnv>, projectUnitId: 
 
 /**
  * Middleware that verifies the authenticated user has access to a specific project unit
- * according to the AI Suggestions authorization policy.
+ * according to the AI Suggestions authorization policy. A unit the caller can't access
+ * returns the same 404 as a missing unit.
  *
  * @param getProjectUnitId A function to extract the projectUnitId from the request context
  */

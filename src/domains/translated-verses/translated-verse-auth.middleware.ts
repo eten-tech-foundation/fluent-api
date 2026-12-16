@@ -116,27 +116,26 @@ export function requireTranslatedVerseAccess(
         body.bibleTextId
       );
       if (!assignmentResult.ok) {
-        return c.json(
-          { message: assignmentResult.error.message },
-          getHttpStatus(assignmentResult.error) as never
-        );
-      }
-
-      const unitResult = await projectService.getProjectIdByUnitId(projectUnitId);
-      if (!unitResult.ok) {
-        const status = getHttpStatus(unitResult.error);
+        const status = getHttpStatus(assignmentResult.error);
         if (status !== HttpStatusCodes.NOT_FOUND) {
-          return c.json({ message: unitResult.error.message }, status as never);
+          return c.json({ message: assignmentResult.error.message }, status as never);
         }
         return c.json({ message: 'Translated verse not found' }, HttpStatusCodes.NOT_FOUND);
       }
 
-      const isProjectMember = await resolveIsProjectMember(unitResult.data.projectId, user.id);
-      const stages = await getWorkflowStagesByProjectId(unitResult.data.projectId);
+      // The assignment lookup joins the unit and its project, so membership, stages and the
+      // 403/404 decision below all describe the project that holds this verse.
+      const assignment = assignmentResult.data;
+      const isProjectMember = await resolveIsProjectMember(assignment.projectId, user.id);
+      const stages = await getWorkflowStagesByProjectId(assignment.projectId);
 
-      if (
-        !ChapterAssignmentPolicy.edit(policyUser, assignmentResult.data, isProjectMember, stages)
-      ) {
+      if (!ChapterAssignmentPolicy.edit(policyUser, assignment, isProjectMember, stages)) {
+        // FA-R4: a denied edit is a 403 for a caller who can read the project's verses (the
+        // READ branch's rule). Anyone else gets the same 404 as a missing verse.
+        const project = { id: assignment.projectId, organization: assignment.organizationId };
+        if (ProjectPolicy.read(policyUser, project, isProjectMember)) {
+          return c.json({ message: 'Forbidden' }, HttpStatusCodes.FORBIDDEN);
+        }
         return c.json({ message: 'Translated verse not found' }, HttpStatusCodes.NOT_FOUND);
       }
     }
