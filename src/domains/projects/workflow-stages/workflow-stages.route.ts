@@ -100,6 +100,10 @@ const addWorkflowStageRoute = createRoute({
       createMessageObjectSchema('Bad Request'),
       'Validation error'
     ),
+    [HttpStatusCodes.FORBIDDEN]: jsonContent(
+      createMessageObjectSchema('Forbidden'),
+      'Inactive account, or not allowed to change this project'
+    ),
     [HttpStatusCodes.NOT_FOUND]: jsonContent(
       createMessageObjectSchema('Not Found'),
       'Project not found'
@@ -148,9 +152,13 @@ const renameWorkflowStageRoute = createRoute({
       createMessageObjectSchema('Bad Request'),
       'Validation error'
     ),
+    [HttpStatusCodes.FORBIDDEN]: jsonContent(
+      createMessageObjectSchema('Forbidden'),
+      'Inactive account, or not allowed to change this project'
+    ),
     [HttpStatusCodes.NOT_FOUND]: jsonContent(
       createMessageObjectSchema('Not Found'),
-      'Stage not found'
+      'Project or stage not found'
     ),
     [HttpStatusCodes.CONFLICT]: jsonContent(
       createMessageObjectSchema('Conflict'),
@@ -195,9 +203,13 @@ const deleteWorkflowStageRoute = createRoute({
       createMessageObjectSchema('Bad Request'),
       'Validation error'
     ),
+    [HttpStatusCodes.FORBIDDEN]: jsonContent(
+      createMessageObjectSchema('Forbidden'),
+      'Inactive account, or not allowed to change this project'
+    ),
     [HttpStatusCodes.NOT_FOUND]: jsonContent(
       createMessageObjectSchema('Not Found'),
-      'Stage not found'
+      'Project or stage not found'
     ),
     [HttpStatusCodes.CONFLICT]: jsonContent(
       createMessageObjectSchema('Conflict'),
@@ -243,6 +255,10 @@ const reorderWorkflowStagesRoute = createRoute({
     [HttpStatusCodes.BAD_REQUEST]: jsonContent(
       createMessageObjectSchema('Bad Request'),
       'Invalid stage list or cannot move fixed stage'
+    ),
+    [HttpStatusCodes.FORBIDDEN]: jsonContent(
+      createMessageObjectSchema('Forbidden'),
+      'Inactive account, or not allowed to change this project'
     ),
     [HttpStatusCodes.NOT_FOUND]: jsonContent(
       createMessageObjectSchema('Not Found'),

@@ -22,7 +22,7 @@ export const ProjectPolicy = {
 
   read(
     user: AppPolicyUser,
-    project: ProjectWithLanguageNames,
+    project: Pick<ProjectWithLanguageNames, 'id' | 'organization'>,
     isAssignedToProject = false
   ): boolean {
     const scope = { orgId: project.organization, projectId: project.id };

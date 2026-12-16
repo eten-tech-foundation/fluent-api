@@ -5,39 +5,36 @@ import type { Grant } from '@/lib/types';
 import type { AppEnv } from '@/server/context.types';
 
 import { getProjectById } from '@/domains/projects/projects.service';
+import { getOrgIdsForUser } from '@/domains/user-roles/user-roles.service';
 import { PERMISSIONS } from '@/lib/permissions';
 import { ROLES } from '@/lib/roles';
-import { err, ErrorCode } from '@/lib/types';
+import { err, ErrorCode, ErrorMessages, ok } from '@/lib/types';
+
+import type { UserAction, UserResponse } from './users.types';
 
 import { requireUserAccess } from './user-auth.middleware';
+import * as userService from './users.service';
 import { USER_ACTIONS } from './users.types';
 
 // The CREATE branch reads the JSON body, looks up a given project through the
-// projects service and calls canAssignRole. The module-level imports pull in
-// repositories, so the DB boundary is mocked.
-vi.mock('@/db', () => ({
-  db: {},
-}));
-
+// projects service and calls canAssignRole. Every service and repository the
+// middleware calls is mocked, so no test here reaches the database.
 vi.mock('@/domains/projects/projects.service', () => ({
   getProjectById: vi.fn(),
-}));
-
-vi.mock('@/lib/logger', () => ({
-  logger: {
-    debug: vi.fn(),
-    warn: vi.fn(),
-    error: vi.fn(),
-    info: vi.fn(),
-  },
 }));
 
 vi.mock('@/domains/user-roles/user-roles.service', () => ({
   getOrgIdsForUser: vi.fn().mockResolvedValue([]),
 }));
 
+vi.mock('./users.service', () => ({
+  getUserById: vi.fn(),
+}));
+
 const ORG = 1;
+const OTHER_ORG = 2;
 const PROJ = 10;
+const TARGET_USER_ID = 50;
 
 const grant = (orgId: number | null, projectId: number | null, perms: string[]): Grant => ({
   orgId,
@@ -78,6 +75,42 @@ const ORG_MANAGER = {
     ]),
   ],
 };
+
+// Org Manager of another organization: can't see users who belong only to ORG.
+const OTHER_ORG_MANAGER = {
+  id: 4,
+  status: 'verified',
+  grants: [grant(OTHER_ORG, null, [PERMISSIONS.USER_VIEW, PERMISSIONS.USER_UPDATE])],
+};
+
+function buildTargetUser(): UserResponse {
+  return {
+    id: TARGET_USER_ID,
+    email: 'target@example.com',
+    username: 'target',
+    firstName: null,
+    lastName: null,
+    createdBy: null,
+    status: 'verified',
+    createdAt: new Date('2024-01-01T00:00:00Z'),
+    updatedAt: new Date('2024-01-01T00:00:00Z'),
+  };
+}
+
+function requestTargetUser(user: object, action: UserAction) {
+  const app = new Hono<AppEnv>();
+
+  app.use('*', async (c, next) => {
+    c.set('user', user as never);
+    return next();
+  });
+
+  app.all('/users/:id', requireUserAccess(action), (c) =>
+    c.json({ reached: true, targetUserId: c.get('targetUser')?.id ?? null })
+  );
+
+  return app.request(`/users/${TARGET_USER_ID}`);
+}
 
 function appFor(user: object) {
   const app = new Hono<AppEnv>();
@@ -152,5 +185,62 @@ describe('requireUserAccess(USER_ACTIONS.CREATE)', () => {
     });
 
     expect(res.status).toBe(500);
+  });
+});
+
+describe('requireUserAccess on an existing user', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(userService.getUserById).mockResolvedValue(ok(buildTargetUser()));
+    vi.mocked(getOrgIdsForUser).mockResolvedValue([ORG]);
+  });
+
+  describe.each([USER_ACTIONS.UPDATE, USER_ACTIONS.DELETE])('action: %s', (action) => {
+    it('lets a global SuperAdmin through', async () => {
+      const res = await requestTargetUser(SUPER_ADMIN, action);
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ reached: true, targetUserId: TARGET_USER_ID });
+    });
+
+    it('returns 404 for a missing user', async () => {
+      vi.mocked(userService.getUserById).mockResolvedValue(err(ErrorCode.USER_NOT_FOUND));
+
+      const res = await requestTargetUser(SUPER_ADMIN, action);
+
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ message: 'User not found' });
+    });
+
+    it('returns the same 404 when the caller cannot view the user', async () => {
+      const res = await requestTargetUser(OTHER_ORG_MANAGER, action);
+
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ message: 'User not found' });
+    });
+
+    it('returns 403 when the caller can view the user but the action is denied', async () => {
+      // user:view in the target's org, without user:update or user:delete.
+      const res = await requestTargetUser(ORG_MANAGER, action);
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ message: 'Forbidden' });
+    });
+  });
+
+  it('keeps 404 when viewing the user is denied', async () => {
+    const res = await requestTargetUser(OTHER_ORG_MANAGER, USER_ACTIONS.VIEW);
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ message: 'User not found' });
+  });
+
+  it('keeps the status of a user lookup that fails with a database error (500)', async () => {
+    vi.mocked(userService.getUserById).mockResolvedValue(err(ErrorCode.INTERNAL_ERROR));
+
+    const res = await requestTargetUser(SUPER_ADMIN, USER_ACTIONS.UPDATE);
+
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ message: ErrorMessages[ErrorCode.INTERNAL_ERROR] });
   });
 });
