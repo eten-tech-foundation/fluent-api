@@ -48,6 +48,16 @@ these bullets are the invariants a change must keep.
   `src/lib/services/permissions/authorize.test.ts` › "org-wide PM grant applies to any project in
   that org", "project-pinned grant does NOT apply to a sibling project", "project-pinned grant does
   NOT satisfy an org-scoped action (create project)" and "grants in a different org never apply".
+- A user is a member of a project when they hold a role pinned to it under the project's own
+  organization, or an org-wide role in that organization (`resolveIsProjectMember` in
+  `src/domains/projects/users/project-users.repository.ts`). Membership lets a translator read
+  their project without `project:view`. The Org Member anchor never counts, so belonging to an
+  organization doesn't make someone a member of its projects
+  ([Project membership](permissions.md#project-membership)). Tests:
+  `src/domains/projects/project-read-access.integration.test.ts` › "returns the project to a
+  translator assigned to it", "ignores a role row that names the project under another
+  organization's id" and "hides a project whose only row for the user is an Org Member pinned to
+  it".
 - Only a global SuperAdmin may write Bibles, list, create or read organizations, delete users or
   grant SuperAdmin (`requireSuperAdmin` in `src/middlewares/role-auth.ts`). Tests:
   `src/middlewares/role-auth.test.ts` › "passes a global SuperAdmin grant holder" and "rejects an
@@ -84,19 +94,26 @@ these bullets are the invariants a change must keep.
   checks.
 - Removing someone from a project, or making them an Observer, unassigns their open work: as
   drafter in Not started and Draft, and as peer checker up to Peer Check
-  (`src/domains/projects/users/project-users.repository.ts`). fluent-web rewrites its cached
-  assignments the same way. Tests: `src/domains/projects/users/project-users.repository.integration.test.ts`
-  › "clears chapter assignments when updating to Observer role".
+  (`clearUserAssignmentsAndRecordHistory` in `src/domains/projects/users/project-users.service.ts`).
+  fluent-web rewrites its cached assignments the same way. Tests:
+  `src/domains/projects/users/project-users.repository.integration.test.ts` › "clears chapter
+  assignments when updating to Observer role".
 - Roles are granted through `canAssignRole`: SuperAdmin only by a global SuperAdmin, Org Manager
   with `role:assign:org_manager` in the organization, and the three project roles with
   `role:assign:project` on that project
   ([canAssignRole](permissions.md#role-assignment-rules-canassignrole)). Nobody changes their own
-  role in an organization or a project. Tests: `src/lib/services/permissions/authorize.test.ts` ›
+  role in an organization or a project. Org Member is only granted org-wide (403 with a
+  `projectId`), and `POST /users` and `POST /users/invite` answer 404 when the `projectId` isn't a
+  project of `orgId`, both before any user or grant is written. Tests:
+  `src/lib/services/permissions/authorize.test.ts` ›
   "org-scoped Org Manager can assign Org Manager in their org (#337)" and "a project-pinned assign
   grant cannot assign into a different project or different org";
   `src/domains/organizations/users/org-users.service.test.ts` › "rejects a caller changing their own
   org-level role (D2)"; `src/domains/projects/users/project-users.service.test.ts` › "returns
-  FORBIDDEN if the caller tries to change their own role".
+  FORBIDDEN if the caller tries to change their own role";
+  `src/domains/users/users-invite.integration.test.ts` › "rejects a project of another
+  organization and grants nothing" and "refuses an Org Member role pinned to a project and grants
+  nothing".
 - Reading, queueing and recording the use of AI suggestions needs `project:view` or
   `content:update` on the project ([AiSuggestionsPolicy](permissions.md#aisuggestionspolicy));
   queueing also needs the chapter's AI switch on (see [Async jobs](#async-jobs)). **Exception:**
@@ -273,15 +290,20 @@ these bullets are the invariants a change must keep.
   or any other member who isn't the drafter while none is assigned; in the stages after peer check
   and before Complete any project member, managers included, which fluent-web's
   [Permissions](https://github.com/eten-tech-foundation/fluent-web/blob/main/docs/domain-rules.md#permissions)
-  rules rely on. In Not started and Complete nobody may save, and a denial is a 404. So unlike
+  rules rely on. In Not started and Complete nobody may save. A denied save answers 403 to someone
+  who can read the project, and the same 404 as a missing record to anyone else
+  ([permissions.md](permissions.md#translated-verse-and-verse-audio-writes)). So unlike
   fluent-web, the API does lock verses by status, and a verse of a neighbouring chapter is judged
   by that chapter's assignment. Tests:
   `src/domains/chapter-assignments/chapter-assignments.policy.test.ts` › "denies the drafter on
   open Peer Check", "allows a project member with content:update who is not the drafter", "keeps
   PM exclusivity when peerCheckerId is already set" and "denies edit in custom stage when stages
   are absent or stage is unlisted"; `src/domains/chapter-assignments/chapter-assignments.repository.test.ts`
-  › "requires the assignment Bible to match the verse Bible". No test covers Draft being the
-  drafter's alone or the lock in Not started and Complete.
+  › "requires the assignment Bible to match the verse Bible";
+  `src/domains/translated-verses/translated-verse-auth.middleware.test.ts` › "returns 403 when the
+  caller can read the project but may not edit the verse" and "returns the same 404 when the caller
+  cannot read the project". No test covers Draft being the drafter's alone or the lock in Not
+  started and Complete.
 - Verse saves carry no version, so when two people edit the same chapter the last save wins, on
   purpose, as fluent-web's Saving rules describe. `POST /chapter-assignments/:id/presence` only
   tells the client whether someone else has the chapter open; the save path never reads it
