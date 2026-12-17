@@ -7,19 +7,12 @@ import { findGrantsByUserId } from '@/domains/user-roles/user-roles.repository';
 import { getUserByEmail } from '@/domains/users/users.service';
 import { auth } from '@/lib/auth';
 import { ok } from '@/lib/types';
+import { makeUserResponse } from '@/test/utils/test-helpers';
 
-export const APP_USER: UserResponse = {
-  id: 1,
+export const APP_USER = makeUserResponse({
   email: 'translator@example.com',
   username: 'translator',
-  firstName: null,
-  lastName: null,
-  createdBy: null,
-  status: 'verified',
-  createdAt: null,
-  updatedAt: null,
-  lastActiveOrgId: null,
-};
+});
 
 export const MOCK_PROJECT: ProjectWithLanguageNames = {
   id: 10,

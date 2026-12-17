@@ -103,6 +103,8 @@ Unit tests never mock `@/db` and never use `any` (FA-L6, FA-L7 in
 
 `src/test/utils/test-helpers.ts` provides `createMockContext()`, sample fixtures
 (`sampleUsers`, `sampleProjects`, `sampleChapterAssignments`, …) and `resetAllMocks()`.
+Build users with `makeUser()` (a table row) or `makeUserResponse()` (what the API returns),
+passing only the values the test depends on.
 Prefer a small factory function over a partial cast (`{ id: 2 } as X`) when a test needs a
 variant.
 

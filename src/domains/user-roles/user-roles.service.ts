@@ -1,6 +1,6 @@
 import { and, eq, isNull } from 'drizzle-orm';
 
-import type { Result } from '@/lib/types';
+import type { DbTransaction, Result } from '@/lib/types';
 
 import { db } from '@/db';
 import { roles, user_roles } from '@/db/schema';
@@ -19,10 +19,11 @@ export interface GrantInput {
   createdBy?: number | null;
 }
 
-export async function grantRole(input: GrantInput): Promise<Result<void>> {
+/** Pass `tx` to write the grant inside the caller's transaction. */
+export async function grantRole(input: GrantInput, tx?: DbTransaction): Promise<Result<void>> {
   try {
     // Pre-check existence to avoid bumping the ID sequence unnecessarily on duplicates.
-    await db
+    await (tx ?? db)
       .insert(user_roles)
       .values({
         userId: input.userId,

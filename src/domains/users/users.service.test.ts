@@ -4,7 +4,7 @@ import { db } from '@/db';
 import * as organizationsService from '@/domains/organizations/organizations.service';
 import { getRoleGrantsByUserIds } from '@/domains/user-roles/user-roles.service';
 import { err, ErrorCode, ErrorMessages, ok } from '@/lib/types';
-import { resetAllMocks, sampleUsers } from '@/test/utils/test-helpers';
+import { makeUser, resetAllMocks, sampleUsers } from '@/test/utils/test-helpers';
 
 import {
   createUser,
@@ -226,14 +226,7 @@ describe('user Service Functions', () => {
 
   describe('createUser', () => {
     it('should create and return a new user mapped to response shape', async () => {
-      const createdUser = {
-        ...mockUserInput,
-        id: 2,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        email: mockUserInput.email.toLowerCase(),
-        authUserId: null,
-      };
+      const createdUser = makeUser({ ...mockUserInput, id: 2 });
       (db.insert as any).mockReturnValue({
         values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([createdUser]) }),
       });

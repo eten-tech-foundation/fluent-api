@@ -9,6 +9,7 @@ import { getOrgIdsForUser } from '@/domains/user-roles/user-roles.service';
 import { PERMISSIONS } from '@/lib/permissions';
 import { ROLES } from '@/lib/roles';
 import { err, ErrorCode, ErrorMessages, ok } from '@/lib/types';
+import { makeUserResponse } from '@/test/utils/test-helpers';
 
 import type { UserAction, UserResponse } from './users.types';
 
@@ -84,17 +85,11 @@ const OTHER_ORG_MANAGER = {
 };
 
 function buildTargetUser(): UserResponse {
-  return {
+  return makeUserResponse({
     id: TARGET_USER_ID,
     email: 'target@example.com',
     username: 'target',
-    firstName: null,
-    lastName: null,
-    createdBy: null,
-    status: 'verified',
-    createdAt: new Date('2024-01-01T00:00:00Z'),
-    updatedAt: new Date('2024-01-01T00:00:00Z'),
-  };
+  });
 }
 
 function requestTargetUser(user: object, action: UserAction) {

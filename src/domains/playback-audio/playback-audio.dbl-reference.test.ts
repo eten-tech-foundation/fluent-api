@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ProjectWithLanguageNames } from '@/domains/projects/projects.types';
-import type { UserResponse } from '@/domains/users/users.types';
 import type { DblAudioChapter, DblBible, DblVerseListItem } from '@/lib/services/dbl/dbl.types';
 
 import * as resources from '@/domains/bible-provider-resources/bible-provider-resources.service';
@@ -14,6 +13,7 @@ import { PERMISSIONS } from '@/lib/permissions';
 import { dblClient } from '@/lib/services/dbl/dbl.client';
 import { ErrorCode, ok } from '@/lib/types';
 import { server } from '@/server/server';
+import { makeUserResponse } from '@/test/utils/test-helpers';
 
 import './playback-audio.route';
 
@@ -84,18 +84,7 @@ const dblBible = {
 } satisfies DblBible;
 const dblVerses = [{ id: 'JHN.3.1' }, { id: 'JHN.3.2' }] satisfies DblVerseListItem[];
 
-const APP_USER: UserResponse = {
-  id: 1,
-  email: 'test@example.com',
-  username: 'test',
-  firstName: null,
-  lastName: null,
-  createdBy: null,
-  status: 'verified',
-  createdAt: null,
-  updatedAt: null,
-  lastActiveOrgId: null,
-};
+const APP_USER = makeUserResponse({ email: 'test@example.com', username: 'test' });
 
 const PROJECT: ProjectWithLanguageNames = {
   id: 10,

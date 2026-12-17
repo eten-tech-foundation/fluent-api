@@ -4,7 +4,7 @@ import { auth } from './auth';
 
 // ─── Module Mocks ────────────────────────────────────────────────────────────
 
-// We mock the database and schema
+// We mock the database
 const { mockDbUpdate } = vi.hoisted(() => ({
   mockDbUpdate: vi.fn(),
 }));
@@ -13,19 +13,6 @@ vi.mock('@/db', () => ({
   db: {
     update: mockDbUpdate,
   },
-}));
-
-vi.mock('@/db/schema', () => ({
-  authUser: { id: 'id', name: 'name', email: 'email' },
-  authSession: {
-    id: 'id',
-    expiresAt: 'expires_at',
-    isMobile: 'is_mobile',
-    token: 'token',
-  },
-  authAccount: { id: 'id' },
-  authVerification: { id: 'id' },
-  authAuditLog: { id: 'id' },
 }));
 
 vi.mock('@/lib/logger', () => ({

@@ -13,6 +13,7 @@ import { getUserByEmail } from '@/domains/users/users.service';
 import { auth } from '@/lib/auth';
 import { err, ErrorCode, ok } from '@/lib/types';
 import { server } from '@/server/server';
+import { makeUserResponse } from '@/test/utils/test-helpers';
 
 import './self-chapter-assignments.route';
 
@@ -58,18 +59,7 @@ vi.mock('@/domains/users/chapter-assignments/users-chapter-assignments.service',
   getAllChapterAssignmentsByUserId: vi.fn(),
 }));
 
-const APP_USER: UserResponse = {
-  id: 1,
-  email: 'member@example.com',
-  username: 'member',
-  firstName: null,
-  lastName: null,
-  createdBy: null,
-  status: 'verified',
-  createdAt: null,
-  updatedAt: null,
-  lastActiveOrgId: null,
-};
+const APP_USER = makeUserResponse({ email: 'member@example.com', username: 'member' });
 
 const zeroCounts = Object.fromEntries(
   [

@@ -25,6 +25,10 @@ import {
 } from 'drizzle-orm/pg-core';
 import { createSchemaFactory } from 'drizzle-zod';
 export const userStatusEnum = pgEnum('user_status', ['invited', 'verified', 'inactive']);
+// PROJECT_LEVEL: a Project-Level User, who signs in with an Access Link and has no
+// email address or password of their own.
+export const USER_KINDS = { STANDARD: 'standard', PROJECT_LEVEL: 'project_level' } as const;
+export const userKindEnum = pgEnum('user_kind', [USER_KINDS.STANDARD, USER_KINDS.PROJECT_LEVEL]);
 export const scriptDirectionEnum = pgEnum('script_direction', ['ltr', 'rtl']);
 export const bibleProviderEnum = pgEnum('bible_provider', ['dbl']);
 // Publication license, global to the Bible (not a tenant/user grant). TTS_USE is the RBAC axis.
@@ -159,6 +163,7 @@ export const users = pgTable('users', {
   lastName: varchar('last_name', { length: 100 }),
 
   status: userStatusEnum('status').notNull().default('invited'),
+  kind: userKindEnum('kind').notNull().default(USER_KINDS.STANDARD),
   lastActiveOrgId: integer('last_active_org_id').references(() => organizations.id),
   createdBy: integer('created_by').references((): AnyPgColumn => users.id),
   createdAt: timestamp('created_at').defaultNow(),
@@ -166,6 +171,29 @@ export const users = pgTable('users', {
     .defaultNow()
     .$onUpdate(() => new Date()),
 });
+
+// The standing sign-in link of a Project-Level User. The token itself is never stored:
+// token_lookup_hash finds the link at sign-in, token_ciphertext lets a manager see the
+// same link again. A user has at most one link that is not revoked.
+export const access_links = pgTable(
+  'access_links',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    tokenCiphertext: text('token_ciphertext').notNull(),
+    tokenLookupHash: varchar('token_lookup_hash', { length: 64 }).notNull().unique(),
+    createdBy: integer('created_by').references(() => users.id),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    revokedAt: timestamp('revoked_at'),
+  },
+  (table) => [
+    uniqueIndex('uq_access_links_active_user')
+      .on(table.userId)
+      .where(sql`${table.revokedAt} IS NULL`),
+  ]
+);
 
 // Shared commit-ordered revision allocator (migration 0038). Catalogue writes
 // must use next_catalogue_watermark(), never explicit client timestamps.

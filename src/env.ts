@@ -127,6 +127,7 @@ const EnvBaseSchema = z.object({
   // control. 1 = Azure App Service today (front-end appends the client IP as
   // the last entry). Raise per extra trusted LB layer; 0 = no proxy in front,
   // ignore the header entirely and key on the TCP socket address instead.
+  // Read by clientIp() (src/lib/request-origin.ts), for the limiter and the audit log.
   RATE_LIMIT_TRUSTED_HOPS: z.coerce.number().int().min(0).default(1),
   // Hard cap on tracked client buckets per process (memory bound).
   RATE_LIMIT_MAX_BUCKETS: z.coerce.number().int().positive().default(10_000),
@@ -183,6 +184,16 @@ const EnvBaseSchema = z.object({
       const trimmed = value.trim();
       return trimmed === '' ? undefined : trimmed;
     }),
+
+  // ── Access Links (Project-Level Users) ──────────────────────────────────────
+  // Base64 of 32 random bytes. Encrypts each Access Link token at rest so a manager can
+  // see the same link again. Optional so unrelated routes keep booting: creating a
+  // Project-Level User answers 503 until a valid key is set. Signing in with an existing
+  // link does not need it. Changing the key makes the stored links unreadable.
+  ACCESS_LINK_ENCRYPTION_KEY: z
+    .string()
+    .optional()
+    .transform((value) => value?.trim() || undefined),
 
   // ── API.Bible (DBL) Integration ──────────────────────────────────────
   DBL_API_BASE_URL: z.string().url().default('https://rest.api.bible/v1'),

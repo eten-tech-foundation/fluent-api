@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ProjectWithLanguageNames } from '@/domains/projects/projects.types';
-import type { UserResponse } from '@/domains/users/users.types';
 
 import { getProjectById } from '@/domains/projects/projects.service';
 import { resolveIsProjectMember } from '@/domains/projects/users/project-users.service';
@@ -12,6 +11,7 @@ import { auth } from '@/lib/auth';
 import { PERMISSIONS } from '@/lib/permissions';
 import { err, ErrorCode, ok } from '@/lib/types';
 import { server } from '@/server/server';
+import { makeUserResponse } from '@/test/utils/test-helpers';
 
 import * as playback from './playback-audio.service';
 import './playback-audio.route';
@@ -69,18 +69,7 @@ const paths = [
   '/projects/10/playback-audio/JHN/3?languageCode=eng&bibleId=2',
   '/projects/10/reference-audio/aq-1/JHN/3?languageCode=eng',
 ];
-const APP_USER: UserResponse = {
-  id: 1,
-  email: 'test@example.com',
-  username: 'test',
-  firstName: null,
-  lastName: null,
-  createdBy: null,
-  status: 'verified',
-  createdAt: null,
-  updatedAt: null,
-  lastActiveOrgId: null,
-};
+const APP_USER = makeUserResponse({ email: 'test@example.com', username: 'test' });
 const PROJECT: ProjectWithLanguageNames = {
   id: 10,
   name: 'Test Project',

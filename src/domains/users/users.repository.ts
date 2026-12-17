@@ -111,7 +111,10 @@ export async function findByEmailOrUsername(identifier: string): Promise<Result<
   }
 }
 
-export async function insert(input: CreateUserInput): Promise<Result<User>> {
+export async function insert(
+  input: CreateUserInput,
+  executor: DbTransaction | typeof db = db
+): Promise<Result<User>> {
   try {
     // Strip grant-specific fields and legacy fields that don't belong on the users table
     const {
@@ -123,7 +126,7 @@ export async function insert(input: CreateUserInput): Promise<Result<User>> {
       grants: _grants,
       ...userData
     } = input as any;
-    const [user] = await db
+    const [user] = await executor
       .insert(users)
       .values({ ...userData, email: input.email.toLowerCase() })
       .returning();

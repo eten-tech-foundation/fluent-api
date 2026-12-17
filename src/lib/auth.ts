@@ -10,6 +10,8 @@ import { db } from '@/db';
 import * as schema from '@/db/schema';
 import env from '@/env';
 import { logger } from '@/lib/logger';
+import { accessLink } from '@/lib/services/auth/access-link.plugin';
+import { recordAuthEvent } from '@/lib/services/auth/auth-records.service';
 import { sendEmail } from '@/lib/services/notifications/mailgun.service';
 
 const MOBILE_SESSION_DAYS = 60;
@@ -178,6 +180,9 @@ export const auth = betterAuth({
 
     // Bearer tokens (for mobile clients)
     bearer(),
+
+    // Access Links: how Project-Level Users sign in
+    accessLink(),
   ],
 
   // ─── Hooks ───────────────────────────────────────────────────────
@@ -215,7 +220,7 @@ export const auth = betterAuth({
       create: {
         after: async (session) => {
           try {
-            await db.insert(schema.authAuditLog).values({
+            await recordAuthEvent({
               userId: session.userId,
               event: 'session.created',
               ipAddress: session.ipAddress ?? null,
@@ -230,7 +235,7 @@ export const auth = betterAuth({
       delete: {
         after: async (session) => {
           try {
-            await db.insert(schema.authAuditLog).values({
+            await recordAuthEvent({
               userId: session.userId,
               event: 'session.deleted',
               ipAddress: session.ipAddress ?? null,
@@ -247,7 +252,7 @@ export const auth = betterAuth({
       create: {
         after: async (user) => {
           try {
-            await db.insert(schema.authAuditLog).values({
+            await recordAuthEvent({
               userId: user.id,
               event: 'user.created',
               metadata: { email: user.email },
@@ -262,7 +267,7 @@ export const auth = betterAuth({
       create: {
         after: async (verification) => {
           try {
-            await db.insert(schema.authAuditLog).values({
+            await recordAuthEvent({
               event: 'verification.created',
               metadata: { identifier: verification.identifier, value: '***' },
             });

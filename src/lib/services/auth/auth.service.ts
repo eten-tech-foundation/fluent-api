@@ -10,6 +10,7 @@ import { grantRole, inviteUserToOrg } from '@/domains/user-roles/user-roles.serv
 import { createUserWithAuth, deleteUser } from '@/domains/users/users.service';
 import env from '@/env';
 import { auth } from '@/lib/auth';
+import { insertAuthUser } from '@/lib/services/auth/auth-records.service';
 import { sendExistingUserOrgInviteEmail } from '@/lib/services/notifications/mailgun.service';
 import { ErrorCode } from '@/lib/types';
 
@@ -39,13 +40,10 @@ export async function createUserWithInvitation(
   try {
     // 1. Create the BetterAuth identity directly in the database.
     // This ensures the record exists for the magic link plugin to use.
-    await db.insert(schema.authUser).values({
+    await insertAuthUser({
       id: authUserId,
       email: normalizedInput.email,
       name: normalizedInput.username,
-      emailVerified: false,
-      createdAt: new Date(),
-      updatedAt: new Date(),
     });
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : 'Database insertion failed';

@@ -154,6 +154,34 @@ describe('inviting users onto a project', () => {
       );
     });
 
+    it('creates the account of a person who has none yet', async () => {
+      const res = await post('/users/invite', {
+        email: 'New.Invitee@example.com',
+        username: 'new_invitee',
+        orgId,
+        projectId: ownProjectId,
+        roleName: ROLES.PROJECT_TRANSLATOR,
+      });
+
+      expect(res.status).toBe(201);
+      const { user } = (await res.json()) as { user: { id: number } };
+      const [account] = await database
+        .select({
+          name: schema.authUser.name,
+          email: schema.authUser.email,
+          emailVerified: schema.authUser.emailVerified,
+        })
+        .from(schema.users)
+        .innerJoin(schema.authUser, eq(schema.authUser.id, schema.users.authUserId))
+        .where(eq(schema.users.id, user.id));
+      expect(account).toEqual({
+        name: 'new_invitee',
+        email: 'new.invitee@example.com',
+        emailVerified: false,
+      });
+      expect(await grantsOf(user.id)).toHaveLength(2);
+    });
+
     it('rejects a project of another organization and grants nothing', async () => {
       const invitee = await insertPerson('other_org_invitee');
 

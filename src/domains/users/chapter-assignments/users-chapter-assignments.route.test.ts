@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { UserResponse } from '@/domains/users/users.types';
 import type { Permission } from '@/lib/permissions';
 
 import { getChapterAssignmentsByUserId } from '@/domains/projects/chapter-assignments/project-chapter-assignments.service';
@@ -10,6 +9,7 @@ import { auth } from '@/lib/auth';
 import { PERMISSIONS } from '@/lib/permissions';
 import { ok } from '@/lib/types';
 import { server } from '@/server/server';
+import { makeUserResponse } from '@/test/utils/test-helpers';
 
 import './users-chapter-assignments.route';
 
@@ -51,18 +51,7 @@ vi.mock('@/domains/users/chapter-assignments/users-chapter-assignments.service',
   getAllChapterAssignmentsByUserId: vi.fn(),
 }));
 
-const APP_USER: UserResponse = {
-  id: 1,
-  email: 'member@example.com',
-  username: 'member',
-  firstName: null,
-  lastName: null,
-  createdBy: null,
-  status: 'verified',
-  createdAt: null,
-  updatedAt: null,
-  lastActiveOrgId: null,
-};
+const APP_USER = makeUserResponse({ email: 'member@example.com', username: 'member' });
 
 function asAuthenticatedUser(permissions: Permission[] = [PERMISSIONS.PROJECT_VIEW]) {
   const now = new Date();
