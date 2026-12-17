@@ -192,9 +192,10 @@ route, a service, a repository and a policy, and the Users domain
 | GET    | `/doc`       | OpenAPI Specification    |
 | GET    | `/reference` | Scalar API Documentation |
 
-The running API documents every route at `/doc` and `/reference`. Most routes need a
-better-auth session: [docs/permissions.md](./docs/permissions.md) explains the checks, and the
-[code map](./docs/code-map.md) groups the routes by domain.
+The running API documents its routes at `/doc` and `/reference`, except fluent-ai's two callbacks
+and most of the `/api/auth/*` routes. The [code map](./docs/code-map.md) says where those live and
+groups the rest by domain. Most routes need a better-auth session, and
+[docs/permissions.md](./docs/permissions.md) explains the checks.
 
 ## Contributing
 

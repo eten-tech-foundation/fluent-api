@@ -9,11 +9,12 @@ relies on are in [domain-rules.md](domain-rules.md), and setup is in
 
 - [fluent-web](https://github.com/eten-tech-foundation/fluent-web) is the only browser client.
   It signs in through better-auth (`src/lib/auth.ts`) and sends the session cookie with every
-  call. CORS (`src/server/server.ts`) and better-auth's trusted origins allow `FRONTEND_URL` and,
-  in production, any `*.fluent.bible` origin. Mobile clients send a bearer token instead. The
-  routes below say which fluent-web feature calls them, using the same endpoint strings as
-  fluent-web's [code map](https://github.com/eten-tech-foundation/fluent-web/blob/main/docs/code-map.md),
-  so a search finds both sides.
+  call. CORS (`src/server/server.ts`) allows `FRONTEND_URL` and any `*.fluent.bible` origin in
+  every environment, while better-auth trusts `FRONTEND_URL` and adds `https://*.fluent.bible`
+  only in production. Mobile clients send a bearer token instead. The routes below say which
+  fluent-web feature calls them, using the same endpoint strings as fluent-web's
+  [code map](https://github.com/eten-tech-foundation/fluent-web/blob/main/docs/code-map.md), so a
+  search finds both sides.
 - [fluent-ai](https://github.com/eten-tech-foundation/fluent-ai) gets calls from
   `src/lib/services/fluent-ai/fluent-ai.client.ts` with an `X-API-Key` header (`FLUENT_AI_KEY`):
   `suggestions` from the AI trigger worker, `tools/greek-room/repeated-words` and the TTS
@@ -52,7 +53,8 @@ relies on are in [domain-rules.md](domain-rules.md), and setup is in
   hand-written `/api/auth/*` routes and better-auth's handler, then `authenticate` on every path.
   `src/lib/configure-open-api.ts` serves the spec at `/doc` and the Scalar UI at `/reference`.
 - `src/routes/`: `GET /`, `GET /health`, `GET /config/features` (`config.route.ts`) and the
-  OpenAPI entries for better-auth's routes (`auth-doc.route.ts`).
+  OpenAPI entries for sign in, sign out and forgotten password (`auth-doc.route.ts`). The other
+  `/api/auth/*` routes aren't in the spec.
 - `src/middlewares/`: `authenticate.ts` (session or bearer token, loads the user and grants),
   `role-auth.ts` (`authenticateUser`, `requirePermission` and the other guards), `service-auth.ts`
   (fluent-ai's callbacks) and `rate-limit.ts` (only on `POST /bibles/:bibleId/bulk-texts`).

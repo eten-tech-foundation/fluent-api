@@ -253,21 +253,29 @@ these bullets are the invariants a change must keep.
   the human translations it gets back come only from projects of the same organization
   (`src/domains/ai-suggestions/ai-suggestions.repository.ts`). BT-Servant gets the source passage,
   the prompt and the conversation with memory turned off. Aquifer, YouVersion and DBL are only
-  read, their keys never reach the browser, and a key is sent only over HTTPS. fluent-web reads
-  Aquifer and YouVersion through the `/aquifer` and `/youversion` proxies, as its
+  read, their keys never reach the browser, and a key is sent only over HTTPS. **Grandfathered:**
+  only the Aquifer and YouVersion clients refuse a base URL that isn't HTTPS. The DBL client sends
+  its key to whatever `DBL_API_BASE_URL` says (`src/lib/services/dbl/dbl.client.ts`). fluent-web
+  reads Aquifer and YouVersion through the `/aquifer` and `/youversion` proxies, as its
   [Permissions](https://github.com/eten-tech-foundation/fluent-web/blob/main/docs/domain-rules.md#permissions)
   rules say. Tests:
   `src/domains/ai-tools/ai-tools.service.test.ts` › "sends fluent-ai the resolved project id (as a
   string) and name, plus the client fields";
   `src/lib/services/aquifer/aquifer.client.test.ts` › "rejects a non-HTTPS base URL before sending
-  the API key" and "redacts credentials echoed back in an upstream error body". No test covers the
-  organization filter on the suggestion context.
+  the API key" and "redacts credentials echoed back in an upstream error body";
+  `src/lib/services/youversion/youversion.client.test.ts` › "rejects non-HTTPS base URL before
+  sending the API key". No test covers the organization filter on the suggestion context.
 - Logs go to Application Insights, so they never carry verse text, prompts, keys or email
   addresses. The error handler logs only the method, path and status. Tests:
   `src/server/server.test.ts` › "keeps runtime HTTP logs free of credentials and payloads for
   status %i". **Grandfathered:** some logs still carry an email address (`src/server/server.ts`,
-  `src/domains/users/users.repository.ts`, `src/middlewares/authenticate.ts`), and a failed verse
-  save logs the whole request, text included (`src/domains/translated-verses/translated-verses.repository.ts`).
+  `src/domains/users/users.repository.ts`, `src/middlewares/authenticate.ts`), a failed verse save
+  logs the whole request, text included (`src/domains/translated-verses/translated-verses.repository.ts`),
+  USFM the grammar refuses is logged with the text of each error (`src/lib/usfm-converter.ts`), and
+  the DBL client logs the whole body of a failed response (`src/lib/services/dbl/dbl.client.ts`).
+  A test pins the last one (`src/lib/services/dbl/dbl.client.test.ts` › "logs the HTTP status and
+  body on a non-2xx response, so 401s and 404s stay distinguishable in logs"), and none covers the
+  other three.
 - **Exception:** `POST /bibles/:bibleId/bulk-texts` serves source text without a session, so the
   mobile app can cache it before sign-in (decided in review on 2026-06-26). It is rate limited
   (`src/middlewares/rate-limit.ts`). Every other Bible read needs a session. Tests:
@@ -282,28 +290,34 @@ these bullets are the invariants a change must keep.
   clears the stored structure, which is why every fluent-web save path decides which markers to
   send. `content` is stored as sent, with no trimming. No test covers the upsert itself.
 - A save records the caller as the verse's `assignedUserId`. **Grandfathered:** a body that names
-  another user is stored as sent (`src/domains/translated-verses/translated-verses.route.ts`).
+  another user is stored as sent (`src/domains/translated-verses/translated-verses.route.ts`). No
+  test covers either.
 - Who may save a verse depends on its chapter's assignment
   (`src/domains/translated-verses/translated-verse-auth.middleware.ts`, `ChapterAssignmentPolicy.edit`
   in `src/domains/chapter-assignments/chapter-assignments.policy.ts`), looked up from the verse's
-  own Bible, book and chapter: in Draft only the drafter; in Peer Check the assigned peer checker,
-  or any other member who isn't the drafter while none is assigned; in the stages after peer check
-  and before Complete any project member, managers included, which fluent-web's
+  own Bible, book and chapter. Saving needs `content:update` on the project, so a Project Observer
+  never saves. With it, in Draft only the drafter may save; in Peer Check the assigned peer
+  checker, or any other member who isn't the drafter while none is assigned; and in the stages
+  after Peer Check and before Complete any project member, which fluent-web's
   [Permissions](https://github.com/eten-tech-foundation/fluent-web/blob/main/docs/domain-rules.md#permissions)
-  rules rely on. In Not started and Complete nobody may save. A denied save answers 403 to someone
-  who can read the project, and the same 404 as a missing record to anyone else
+  rules rely on. A manager (`content:assign`) may save only in those later stages, even when named
+  as drafter or peer checker. In Not started and Complete nobody may save. Someone who holds
+  `content:update` nowhere gets a 403 from `requirePermission` before the chapter is looked up,
+  even on a project they can't read. After that check, a denied save answers 403 to someone who can
+  read the project, and the same 404 as a missing record to anyone else
   ([permissions.md](permissions.md#translated-verse-and-verse-audio-writes)). So unlike
   fluent-web, the API does lock verses by status, and a verse of a neighbouring chapter is judged
   by that chapter's assignment. Tests:
   `src/domains/chapter-assignments/chapter-assignments.policy.test.ts` › "denies the drafter on
   open Peer Check", "allows a project member with content:update who is not the drafter", "keeps
-  PM exclusivity when peerCheckerId is already set" and "denies edit in custom stage when stages
-  are absent or stage is unlisted"; `src/domains/chapter-assignments/chapter-assignments.repository.test.ts`
-  › "requires the assignment Bible to match the verse Bible";
-  `src/domains/translated-verses/translated-verse-auth.middleware.test.ts` › "returns 403 when the
-  caller can read the project but may not edit the verse" and "returns the same 404 when the caller
-  cannot read the project". No test covers Draft being the drafter's alone or the lock in Not
-  started and Complete.
+  PM exclusivity when peerCheckerId is already set", "does not let a content:assign manager use
+  translator Peer Check rules" and "denies edit in custom stage when stages are absent or stage is
+  unlisted"; `src/domains/chapter-assignments/chapter-assignments.repository.test.ts` › "requires
+  the assignment Bible to match the verse Bible";
+  `src/domains/translated-verses/translated-verse-auth.middleware.test.ts` › "lets the assigned
+  translator edit the verse", "returns 403 when the caller can read the project but may not edit
+  the verse" (someone else's Draft) and "returns the same 404 when the caller cannot read the
+  project". No test covers the lock in Not started and Complete or the 403 before the lookup.
 - Verse saves carry no version, so when two people edit the same chapter the last save wins, on
   purpose, as fluent-web's Saving rules describe. `POST /chapter-assignments/:id/presence` only
   tells the client whether someone else has the chapter open; the save path never reads it
@@ -498,9 +512,11 @@ each job is one verse, and the worker sends five jobs at a time.
   off. Tests: `src/env.test.ts` › "keeps blank and malformed values raw so they cannot fail global
   API boot" and "parses fine when R2 is not configured at all".
 - `NODE_ENV=production` turns on Application Insights, makes the auth cookies cross-subdomain on
-  `BETTER_AUTH_COOKIE_DOMAIN` and trusts `https://*.fluent.bible` (`src/lib/auth.ts`,
-  `src/lib/logger.ts`). Tests: `src/lib/logger.test.ts` › "turns off only the pg instrumentation
-  before starting". No test covers CORS or the trusted origins.
+  `BETTER_AUTH_COOKIE_DOMAIN` and makes better-auth trust `https://*.fluent.bible`
+  (`src/lib/auth.ts`, `src/lib/logger.ts`). CORS doesn't depend on it: any `*.fluent.bible` origin
+  is allowed in every environment (`src/server/server.ts`). Tests: `src/lib/logger.test.ts` ›
+  "turns off only the pg instrumentation before starting". No test covers the trusted origins or
+  which origins CORS allows.
 - Nothing migrates the database or creates a schema at boot. pg-boss runs with
   `createSchema: false`, `src/db/scripts/bootstrap.ts` and `src/db/scripts/provision-db.ts` create
   the schemas and roles, and migrations run with `npm run db:migrate`
