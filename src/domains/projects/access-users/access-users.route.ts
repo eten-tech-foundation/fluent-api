@@ -8,6 +8,7 @@ import { requireProjectAccess } from '@/domains/projects/project-auth.middleware
 import { PROJECT_ACTIONS } from '@/domains/projects/projects.types';
 import { projectIdParamSchema } from '@/domains/projects/users/project-users.types';
 import { PERMISSIONS } from '@/lib/permissions';
+import { requestOrigin } from '@/lib/request-origin';
 import { getHttpStatus } from '@/lib/types';
 import { authenticateUser, requirePermission } from '@/middlewares/role-auth';
 import { server } from '@/server/server';
@@ -83,10 +84,7 @@ server.openapi(createAccessUserRoute, async (c) => {
     displayName,
     role,
     actorUserId: c.get('user')!.id,
-    request: {
-      ipAddress: c.req.header('x-forwarded-for') ?? c.req.header('x-real-ip') ?? null,
-      userAgent: c.req.header('user-agent') ?? null,
-    },
+    request: requestOrigin(c),
   });
   if (result.ok) return c.json(result.data, HttpStatusCodes.CREATED);
 

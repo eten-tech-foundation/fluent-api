@@ -61,7 +61,9 @@ interface CreatedAccessUser {
   accessLinkUrl: string;
 }
 
+// What App Service forwards: the addresses the client sent, then the one it saw, with a port.
 const CLIENT_IP = '198.51.100.7';
+const FORWARDED_FOR = `192.0.2.66, ${CLIENT_IP}:51234`;
 const CLIENT_AGENT = 'access-users-test';
 
 let orgId: number;
@@ -137,7 +139,7 @@ function createAccessUser(projectId: number, body: object) {
     headers: {
       'Content-Type': 'application/json',
       'User-Agent': CLIENT_AGENT,
-      'X-Forwarded-For': CLIENT_IP,
+      'X-Forwarded-For': FORWARDED_FOR,
     },
     body: JSON.stringify(body),
   });

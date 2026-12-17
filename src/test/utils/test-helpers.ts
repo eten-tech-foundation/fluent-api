@@ -4,6 +4,8 @@ import type { Db, Job, QueueResult } from 'pg-boss';
 import { PgBoss } from 'pg-boss';
 import { vi } from 'vitest';
 
+import type { User, UserResponse } from '@/domains/users/users.types';
+
 import { ErrorCode } from '@/lib/types';
 
 /**
@@ -32,40 +34,53 @@ export function createMockContext(overrides: Partial<Context> = {}): Context {
   return mockContext;
 }
 
+// Every user fixture starts here, so a new users column needs one default.
+const baseUser = {
+  id: 1,
+  email: 'user@example.com',
+  username: 'user',
+  firstName: null,
+  lastName: null,
+  createdBy: null,
+  status: 'verified',
+  kind: 'standard',
+  createdAt: null,
+  updatedAt: null,
+  lastActiveOrgId: null,
+} satisfies UserResponse;
+
+/** A `users` row. Pass only the values the test depends on. */
+export function makeUser(overrides: Partial<User> = {}): User {
+  return { ...baseUser, authUserId: null, ...overrides };
+}
+
+/** A user as the API returns it. Pass only the values the test depends on. */
+export function makeUserResponse(overrides: Partial<UserResponse> = {}): UserResponse {
+  return { ...baseUser, ...overrides };
+}
+
 /**
  * Sample data for testing
  */
 export const sampleUsers = {
-  user1: {
-    id: 1,
+  user1: makeUser({
     username: 'testuser',
     email: 'test@example.com',
     firstName: 'John',
     lastName: 'Doe',
-    grants: [],
-    createdBy: null,
     createdAt: new Date('2024-01-01T00:00:00Z'),
     updatedAt: new Date('2024-01-01T00:00:00Z'),
-    authUserId: null,
-    status: 'verified' as const,
-    kind: 'standard' as const,
-    lastActiveOrgId: null,
-  },
-  user2: {
+  }),
+  user2: makeUser({
     id: 2,
     username: 'testuser2',
     email: 'test2@example.com',
     firstName: 'Jane',
     lastName: 'Smith',
-    grants: [],
-    createdBy: null,
     createdAt: new Date('2024-01-02T00:00:00Z'),
     updatedAt: new Date('2024-01-02T00:00:00Z'),
-    authUserId: null,
-    status: 'invited' as const,
-    kind: 'standard' as const,
-    lastActiveOrgId: null,
-  },
+    status: 'invited',
+  }),
   newUser: {
     username: 'newuser',
     email: 'newuser@example.com',

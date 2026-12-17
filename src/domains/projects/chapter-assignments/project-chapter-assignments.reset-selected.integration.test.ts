@@ -69,7 +69,6 @@ describe('resetSelectedChapters (PGlite)', () => {
       verseAudioConflictStatusEnum: schema.verseAudioConflictStatusEnum,
       verseAudioGranularityEnum: schema.verseAudioGranularityEnum,
       userStatusEnum: schema.userStatusEnum,
-      userKindEnum: schema.userKindEnum,
       milestoneTypeEnum: schema.milestoneTypeEnum,
       projectStatusEnum: schema.projectStatusEnum,
     });

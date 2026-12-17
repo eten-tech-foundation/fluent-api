@@ -9,6 +9,7 @@ import { getUserByEmail } from '@/domains/users/users.service';
 import { auth } from '@/lib/auth';
 import { err, ErrorCode, ok } from '@/lib/types';
 import { server } from '@/server/server';
+import { makeUserResponse } from '@/test/utils/test-helpers';
 
 import './self-projects.route';
 
@@ -46,19 +47,7 @@ vi.mock('@/domains/users/projects/user-projects.service', () => ({
   getProjectsByUserId: vi.fn(),
 }));
 
-const APP_USER: UserResponse = {
-  id: 1,
-  email: 'member@example.com',
-  username: 'member',
-  firstName: null,
-  lastName: null,
-  createdBy: null,
-  status: 'verified',
-  kind: 'standard',
-  createdAt: null,
-  updatedAt: null,
-  lastActiveOrgId: null,
-};
+const APP_USER = makeUserResponse({ email: 'member@example.com', username: 'member' });
 
 function asAuthenticatedUser(user: UserResponse = APP_USER, permissions: Permission[] = []) {
   const now = new Date();

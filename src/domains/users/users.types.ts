@@ -2,6 +2,8 @@ import { z } from '@hono/zod-openapi';
 
 import type { insertUsersSchema, patchUsersSchema, selectUsersSchema } from '@/db/schema';
 
+import { userKindEnum } from '@/db/schema';
+
 // ─── DB-derived types ─────────────────────────────────────────────────────────
 
 export type User = z.infer<typeof selectUsersSchema>;
@@ -25,7 +27,7 @@ export const userResponseSchema = z.object({
   createdBy: z.number().int().nullable(),
   status: z.enum(['invited', 'verified', 'inactive']),
   // project_level: a Project-Level User, signed in by an Access Link, with no email or password.
-  kind: z.enum(['standard', 'project_level']),
+  kind: z.enum(userKindEnum.enumValues),
   createdAt: z.date().nullable(),
   updatedAt: z.date().nullable(),
   orgGrants: z

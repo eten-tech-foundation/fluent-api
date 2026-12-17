@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { MilestoneSummaryRow } from '@/domains/milestones/milestones.types';
 import type { UserProjectResponse } from '@/domains/users/projects/user-projects.types';
-import type { UserResponse } from '@/domains/users/users.types';
 import type { Permission } from '@/lib/permissions';
 
 import * as milestonesService from '@/domains/milestones/milestones.service';
@@ -13,6 +12,7 @@ import { auth } from '@/lib/auth';
 import { PERMISSIONS } from '@/lib/permissions';
 import { err, ErrorCode, ok } from '@/lib/types';
 import { server } from '@/server/server';
+import { makeUserResponse } from '@/test/utils/test-helpers';
 
 import './user-milestones.route';
 
@@ -54,19 +54,7 @@ vi.mock('@/domains/milestones/milestones.service', () => ({
   listMilestonesForProjects: vi.fn(),
 }));
 
-const APP_USER: UserResponse = {
-  id: 1,
-  email: 'pm@example.com',
-  username: 'pm',
-  firstName: null,
-  lastName: null,
-  createdBy: null,
-  status: 'verified',
-  kind: 'standard',
-  createdAt: null,
-  updatedAt: null,
-  lastActiveOrgId: null,
-};
+const APP_USER = makeUserResponse({ email: 'pm@example.com', username: 'pm' });
 
 const zeroCounts = Object.fromEntries(
   [

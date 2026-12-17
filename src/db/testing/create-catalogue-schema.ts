@@ -1,13 +1,19 @@
 import type { PGlite } from '@electric-sql/pglite';
 
 import { generateDrizzleJson, generateMigration } from 'drizzle-kit/api';
+import { isPgEnum } from 'drizzle-orm/pg-core';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { catalogue_watermark } from '../schema';
+import * as schema from '../schema';
 
 const migrationDir = join(dirname(fileURLToPath(import.meta.url)), '../migrations');
+
+// Every enum of the schema, so a test that lists its tables need not list the enums they use.
+const allEnums = Object.fromEntries(
+  Object.entries(schema).filter(([, exported]) => isPgEnum(exported))
+);
 
 /** Split a Drizzle SQL migration file on statement breakpoints. */
 export function migrationStatements(fileName: string): string[] {
@@ -68,7 +74,11 @@ export async function createTestSchema(
   await installNextCatalogueWatermarkFunction(client);
   const statements = await generateMigration(
     generateDrizzleJson({}),
-    generateDrizzleJson({ ...tables, catalogue_watermark })
+    generateDrizzleJson({
+      ...allEnums,
+      ...tables,
+      catalogue_watermark: schema.catalogue_watermark,
+    })
   );
   await client.exec(statements.join('\n'));
   await seedCatalogueWatermarkSingleton(client);

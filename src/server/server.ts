@@ -12,6 +12,8 @@ import * as schema from '@/db/schema';
 import env from '@/env';
 import { auth } from '@/lib/auth';
 import { logger } from '@/lib/logger';
+import { requestOrigin } from '@/lib/request-origin';
+import { recordAuthEvent } from '@/lib/services/auth/auth-records.service';
 import { authenticate } from '@/middlewares/authenticate';
 
 export function createServer() {
@@ -191,11 +193,10 @@ export function createServer() {
       if (session) {
         await db.delete(schema.authSession).where(eq(schema.authSession.id, session.id));
         try {
-          await db.insert(schema.authAuditLog).values({
+          await recordAuthEvent({
             userId: session.userId,
             event: 'session.deleted',
-            ipAddress: c.req.header('x-forwarded-for') ?? c.req.header('x-real-ip') ?? null,
-            userAgent: c.req.header('user-agent') ?? null,
+            ...requestOrigin(c),
             metadata: { sessionId: session.id, via: 'mobile-bearer' },
           });
         } catch (auditErr) {

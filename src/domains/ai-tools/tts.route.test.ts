@@ -1,13 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { UserResponse } from '@/domains/users/users.types';
-
 import { findGrantsByUserId } from '@/domains/user-roles/user-roles.repository';
 import { getUserByEmail } from '@/domains/users/users.service';
 import { auth } from '@/lib/auth';
 import { PERMISSIONS } from '@/lib/permissions';
 import { ErrorCode, ok } from '@/lib/types';
 import { server } from '@/server/server';
+import { makeUserResponse } from '@/test/utils/test-helpers';
 
 import { fetchTtsAudio, generateTtsAudio } from './tts.service';
 
@@ -63,19 +62,7 @@ vi.mock('./tts.service', () => ({
 
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
 
-const APP_USER: UserResponse = {
-  id: 1,
-  email: 'translator@example.com',
-  username: 'translator',
-  firstName: null,
-  lastName: null,
-  createdBy: null,
-  status: 'verified',
-  kind: 'standard',
-  createdAt: null,
-  updatedAt: null,
-  lastActiveOrgId: null,
-};
+const APP_USER = makeUserResponse({ email: 'translator@example.com', username: 'translator' });
 
 const HASH = '9f2ac1d47bfe3a5c8e1d0b6a4f7c2e91';
 const AUDIO_FILE = `${HASH}.wav`;

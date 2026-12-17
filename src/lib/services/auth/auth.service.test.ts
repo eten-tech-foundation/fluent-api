@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as userRolesService from '@/domains/user-roles/user-roles.service';
 import * as mailgunService from '@/lib/services/notifications/mailgun.service';
 import { err, ErrorCode, ok } from '@/lib/types';
+import { makeUserResponse } from '@/test/utils/test-helpers';
 
 import { inviteExistingUserToOrg } from './auth.service';
 
@@ -28,21 +29,13 @@ vi.mock('@/env', () => ({
 
 // ─── Sample data ──────────────────────────────────────────────────────────────
 
-const existingUser = {
+const existingUser = makeUserResponse({
   id: 42,
-  username: 'joel',
   email: 'joel@example.com',
+  username: 'joel',
   firstName: 'Joel',
   lastName: 'George',
-  status: 'verified' as const,
-  kind: 'standard' as const,
-  createdAt: new Date(),
-  updatedAt: new Date(),
-  createdBy: 59,
-  lastActiveOrgId: null,
-  grants: [],
-  orgGrants: [],
-};
+});
 
 const baseInput = {
   existingUser,

@@ -3,27 +3,13 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { DbTransaction } from '@/lib/types';
 
 import { db } from '@/db';
-import { access_links, authAuditLog, authUser, projects, user_roles, users } from '@/db/schema';
-
-interface NewAuthUser {
-  id: string;
-  name: string;
-  email: string;
-}
+import { access_links, projects, USER_KINDS, user_roles, users } from '@/db/schema';
 
 interface NewAccessLink {
   userId: number;
   tokenCiphertext: string;
   tokenLookupHash: string;
   createdBy: number;
-}
-
-interface NewAuditEvent {
-  userId: string | null;
-  event: string;
-  ipAddress: string | null;
-  userAgent: string | null;
-  metadata: Record<string, unknown>;
 }
 
 /**
@@ -54,7 +40,7 @@ export async function hasAccessUserNamed(
     .where(
       and(
         eq(user_roles.projectId, projectId),
-        eq(users.kind, 'project_level'),
+        eq(users.kind, USER_KINDS.PROJECT_LEVEL),
         sql`lower(${users.firstName}) = lower(${displayName})`
       )
     )
@@ -72,22 +58,13 @@ export async function findAuthUserId(userId: number): Promise<string | null> {
   return row?.authUserId ?? null;
 }
 
-/** A BetterAuth user with no account row, so it has no password to sign in with. */
-export async function insertAuthUser(input: NewAuthUser, tx: DbTransaction): Promise<void> {
-  await tx.insert(authUser).values({ ...input, emailVerified: false });
-}
-
 export async function insertAccessLink(input: NewAccessLink, tx: DbTransaction): Promise<number> {
   const [link] = await tx.insert(access_links).values(input).returning({ id: access_links.id });
   return link.id;
 }
 
-export async function insertAuditEvent(input: NewAuditEvent, tx: DbTransaction): Promise<void> {
-  await tx.insert(authAuditLog).values(input);
-}
-
 /** The link with this lookup hash and the user it belongs to, revoked or not. */
-export async function findByLookupHash(tokenLookupHash: string) {
+export async function findAccessLinkByLookupHash(tokenLookupHash: string) {
   const [link] = await db
     .select({
       revokedAt: access_links.revokedAt,

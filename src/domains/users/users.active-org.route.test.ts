@@ -7,6 +7,7 @@ import type { Grant, User } from '@/lib/types';
 import { setActiveOrg } from '@/domains/users/users.service';
 import { err, ErrorCode, ok } from '@/lib/types';
 import { server } from '@/server/server';
+import { makeUserResponse } from '@/test/utils/test-helpers';
 import '@/domains/users/users.active-org.route';
 
 // ─── Module mocks ─────────────────────────────────────────────────────────────
@@ -52,19 +53,12 @@ const grant = (orgId: number | null): Grant => ({
   permissions: new Set<Permission>(),
 });
 
-const APP_USER: UserResponse = {
+const APP_USER = makeUserResponse({
   id: 42,
   email: 'tester@example.com',
   username: 'tester',
-  firstName: 'Test',
-  lastName: 'User',
-  createdBy: null,
-  status: 'verified',
-  kind: 'standard',
-  createdAt: new Date('2026-01-01T00:00:00.000Z'),
-  updatedAt: new Date('2026-01-01T00:00:00.000Z'),
   lastActiveOrgId: 1,
-};
+});
 
 function authenticateAs(user: UserResponse | null, grants: Grant[] = [grant(1), grant(2)]) {
   signedIn.user = user ? { ...user, grants } : null;

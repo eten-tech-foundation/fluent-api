@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { Result } from '@/lib/types';
 
+import { USER_KINDS } from '@/db/schema';
 import { runInTransaction } from '@/db/transaction';
 import { getRoleId, grantRole } from '@/domains/user-roles/user-roles.service';
 import { createUser } from '@/domains/users/users.service';
@@ -16,6 +17,7 @@ import {
   isAccessLinkToken,
   parseAccessLinkKey,
 } from '@/lib/services/auth/access-link-token';
+import { insertAuthUser, recordAuthEvent } from '@/lib/services/auth/auth-records.service';
 import { err, ErrorCode, ok } from '@/lib/types';
 
 import type {
@@ -25,6 +27,7 @@ import type {
 } from './access-users.types';
 
 import * as repo from './access-users.repository';
+import { ACCESS_LINK_AUDIT_EVENTS } from './access-users.types';
 
 // A Project-Level User has no mailbox. The address only keeps users.email unique and
 // nothing is ever sent to it: .invalid is a reserved domain that cannot receive mail.
@@ -61,7 +64,7 @@ export async function createAccessUser(
         return err(ErrorCode.DISPLAY_NAME_CONFLICT);
       }
 
-      await repo.insertAuthUser({ id: identity, name: input.displayName, email }, tx);
+      await insertAuthUser({ id: identity, name: input.displayName, email }, tx);
       const user = await createUser(
         {
           authUserId: identity,
@@ -69,7 +72,7 @@ export async function createAccessUser(
           email,
           firstName: input.displayName,
           status: 'verified',
-          kind: 'project_level',
+          kind: USER_KINDS.PROJECT_LEVEL,
           createdBy: input.actorUserId,
         },
         tx
@@ -103,12 +106,11 @@ export async function createAccessUser(
         },
         tx
       );
-      await repo.insertAuditEvent(
+      await recordAuthEvent(
         {
           userId: actorAuthUserId,
-          event: 'access_link.created',
-          ipAddress: input.request.ipAddress,
-          userAgent: input.request.userAgent,
+          event: ACCESS_LINK_AUDIT_EVENTS.CREATED,
+          ...input.request,
           metadata: {
             actorUserId: input.actorUserId,
             targetUserId: user.data.id,
@@ -140,11 +142,13 @@ export async function resolveAccessLinkSignIn(token: string): Promise<Result<Acc
   if (!isAccessLinkToken(token)) return err(ErrorCode.INVALID_ACCESS_LINK);
 
   try {
-    const link = await repo.findByLookupHash(hashAccessLinkToken(token, env.BETTER_AUTH_SECRET));
+    const link = await repo.findAccessLinkByLookupHash(
+      hashAccessLinkToken(token, env.BETTER_AUTH_SECRET)
+    );
     if (
       !link?.authUserId ||
       link.revokedAt !== null ||
-      link.kind !== 'project_level' ||
+      link.kind !== USER_KINDS.PROJECT_LEVEL ||
       link.status === 'inactive'
     ) {
       return err(ErrorCode.INVALID_ACCESS_LINK);

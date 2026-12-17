@@ -1,5 +1,7 @@
 import { z } from '@hono/zod-openapi';
 
+import type { RequestOrigin } from '@/lib/request-origin';
+
 import { userResponseSchema } from '@/domains/users/users.types';
 import { ROLES } from '@/lib/roles';
 
@@ -10,6 +12,15 @@ import { ROLES } from '@/lib/roles';
 export const ACCESS_USER_ROLES = [ROLES.PROJECT_TRANSLATOR, ROLES.PROJECT_OBSERVER] as const;
 
 export type AccessUserRole = (typeof ACCESS_USER_ROLES)[number];
+
+/** What the audit log records about an Access Link (design.md, D22). */
+export const ACCESS_LINK_AUDIT_EVENTS = {
+  CREATED: 'access_link.created',
+  VIEWED: 'access_link.viewed',
+  REGENERATED: 'access_link.regenerated',
+  REVOKED: 'access_link.revoked',
+  RESTORED: 'access_link.restored',
+} as const;
 
 export const createAccessUserRequestSchema = z
   .object({
@@ -29,12 +40,6 @@ export const createdAccessUserSchema = z
   .openapi('CreatedAccessUser');
 
 export type CreatedAccessUser = z.infer<typeof createdAccessUserSchema>;
-
-/** Where a request came from, for the audit log. */
-export interface RequestOrigin {
-  ipAddress: string | null;
-  userAgent: string | null;
-}
 
 export interface CreateAccessUserInput {
   projectId: number;

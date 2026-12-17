@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getUserIdsInOrg } from '@/domains/user-roles/user-roles.service';
 import * as usersService from '@/domains/users/users.service';
 import { ErrorCode } from '@/lib/types';
+import { makeUserResponse } from '@/test/utils/test-helpers';
 
 import * as repo from './org-users.repository';
 import { updateOrgUserRole } from './org-users.service';
@@ -29,19 +30,11 @@ const CALLER = 1;
 const TARGET = 2;
 const ROLE_ID = 7;
 
-const updatedUser = {
+const updatedUser = makeUserResponse({
   id: TARGET,
-  username: 'target',
-  firstName: 'Target',
-  lastName: 'User',
   email: 'target@example.com',
-  status: 'verified' as const,
-  kind: 'standard' as const,
-  createdAt: new Date('2026-09-16T12:00:00.000Z'),
-  updatedAt: new Date('2026-09-16T12:00:00.000Z'),
-  createdBy: null,
-  grants: [],
-};
+  username: 'target',
+});
 
 describe('org-users service', () => {
   beforeEach(() => {

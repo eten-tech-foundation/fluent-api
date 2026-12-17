@@ -11,7 +11,7 @@ import { auth } from '@/lib/auth';
 import { PERMISSIONS } from '@/lib/permissions';
 import { err, ErrorCode, ok } from '@/lib/types';
 import { server } from '@/server/server';
-import { sampleProjects } from '@/test/utils/test-helpers';
+import { makeUserResponse, sampleProjects } from '@/test/utils/test-helpers';
 
 import * as service from './project-chapter-assignments.service';
 import './project-chapter-assignments.route';
@@ -114,21 +114,7 @@ function asAuthenticatedUser(permissions: Permission[]) {
       updatedAt: new Date(),
     },
   });
-  vi.mocked(getUserByEmail).mockResolvedValue(
-    ok({
-      id: 1,
-      email: 'user@example.com',
-      username: 'user',
-      firstName: null,
-      lastName: null,
-      createdBy: null,
-      status: 'verified',
-      kind: 'standard',
-      createdAt: null,
-      updatedAt: null,
-      lastActiveOrgId: null,
-    })
-  );
+  vi.mocked(getUserByEmail).mockResolvedValue(ok(makeUserResponse()));
   vi.mocked(findGrantsByUserId).mockResolvedValue(
     ok([
       {

@@ -263,6 +263,31 @@ describe('server Route Handlers', () => {
       expect(mockDb.delete).toHaveBeenCalled();
     });
 
+    it('bearer sign-out: logs the address the proxy saw, not one the client sent', async () => {
+      const auditInsert = mockDbQueryBuilder([]);
+      mockDb.select.mockReturnValue(mockDbQueryBuilder([{ id: 'sess-abc', userId: 'user-123' }]));
+      mockDb.delete.mockReturnValue(mockDbQueryBuilder([]));
+      mockDb.insert.mockReturnValue(auditInsert);
+
+      const res = await server.request('/api/auth/sign-out', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer valid-token-123',
+          'User-Agent': 'fluent-mobile',
+          'X-Forwarded-For': '192.0.2.66, 198.51.100.7:51234',
+        },
+      });
+
+      expect(res.status).toBe(200);
+      expect(auditInsert.values).toHaveBeenCalledExactlyOnceWith({
+        userId: 'user-123',
+        event: 'session.deleted',
+        ipAddress: '198.51.100.7',
+        userAgent: 'fluent-mobile',
+        metadata: { sessionId: 'sess-abc', via: 'mobile-bearer' },
+      });
+    });
+
     it('bearer sign-out: returns { success: true } even when token is not in DB (idempotent)', async () => {
       // Token not found — empty result set
       mockDb.select.mockReturnValue(mockDbQueryBuilder([]));

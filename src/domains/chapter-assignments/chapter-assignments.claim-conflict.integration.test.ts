@@ -44,7 +44,6 @@ describe('flagClaimConflict SQL CAS (PGlite)', () => {
       books: schema.books,
       users: schema.users,
       userStatusEnum: schema.userStatusEnum,
-      userKindEnum: schema.userKindEnum,
       authUser: schema.authUser,
       pericope_sets: schema.pericope_sets,
     });

@@ -98,7 +98,6 @@ describe('pericope set sync with real PostgreSQL queries', () => {
       organizations: schema.organizations,
       users: schema.users,
       userStatusEnum: schema.userStatusEnum,
-      userKindEnum: schema.userKindEnum,
       authUser: schema.authUser,
       authSession: schema.authSession,
     });

@@ -9,6 +9,7 @@ import * as usersService from '@/domains/users/users.service';
 import { logger } from '@/lib/logger';
 import { ROLES } from '@/lib/roles';
 import { err, ErrorCode, ok } from '@/lib/types';
+import { makeUserResponse } from '@/test/utils/test-helpers';
 
 import * as repo from './project-users.repository';
 import {
@@ -65,18 +66,7 @@ function givenProjectRoles() {
 }
 
 function userResponse(id: number, username: string): UserResponse {
-  return {
-    id,
-    email: `${username}@example.com`,
-    username,
-    firstName: null,
-    lastName: null,
-    createdBy: null,
-    status: 'verified',
-    kind: 'standard',
-    createdAt: null,
-    updatedAt: null,
-  };
+  return makeUserResponse({ id, email: `${username}@example.com`, username });
 }
 
 type HeldChapter = Awaited<ReturnType<typeof repo.clearUserAssignments>>[number];

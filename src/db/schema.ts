@@ -25,9 +25,10 @@ import {
 } from 'drizzle-orm/pg-core';
 import { createSchemaFactory } from 'drizzle-zod';
 export const userStatusEnum = pgEnum('user_status', ['invited', 'verified', 'inactive']);
-// project_level: a Project-Level User, who signs in with an Access Link and has no
+// PROJECT_LEVEL: a Project-Level User, who signs in with an Access Link and has no
 // email address or password of their own.
-export const userKindEnum = pgEnum('user_kind', ['standard', 'project_level']);
+export const USER_KINDS = { STANDARD: 'standard', PROJECT_LEVEL: 'project_level' } as const;
+export const userKindEnum = pgEnum('user_kind', [USER_KINDS.STANDARD, USER_KINDS.PROJECT_LEVEL]);
 export const scriptDirectionEnum = pgEnum('script_direction', ['ltr', 'rtl']);
 export const bibleProviderEnum = pgEnum('bible_provider', ['dbl']);
 // Publication license, global to the Bible (not a tenant/user grant). TTS_USE is the RBAC axis.
@@ -162,7 +163,7 @@ export const users = pgTable('users', {
   lastName: varchar('last_name', { length: 100 }),
 
   status: userStatusEnum('status').notNull().default('invited'),
-  kind: userKindEnum('kind').notNull().default('standard'),
+  kind: userKindEnum('kind').notNull().default(USER_KINDS.STANDARD),
   lastActiveOrgId: integer('last_active_org_id').references(() => organizations.id),
   createdBy: integer('created_by').references((): AnyPgColumn => users.id),
   createdAt: timestamp('created_at').defaultNow(),

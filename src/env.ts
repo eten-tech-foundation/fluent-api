@@ -127,6 +127,7 @@ const EnvBaseSchema = z.object({
   // control. 1 = Azure App Service today (front-end appends the client IP as
   // the last entry). Raise per extra trusted LB layer; 0 = no proxy in front,
   // ignore the header entirely and key on the TCP socket address instead.
+  // Read by clientIp() (src/lib/request-origin.ts), for the limiter and the audit log.
   RATE_LIMIT_TRUSTED_HOPS: z.coerce.number().int().min(0).default(1),
   // Hard cap on tracked client buckets per process (memory bound).
   RATE_LIMIT_MAX_BUCKETS: z.coerce.number().int().positive().default(10_000),

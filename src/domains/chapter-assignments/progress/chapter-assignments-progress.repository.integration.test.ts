@@ -54,7 +54,6 @@ describe('chapter-assignments-progress repository (PGlite integration)', () => {
       verseAudioConflictStatusEnum: schema.verseAudioConflictStatusEnum,
       verseAudioGranularityEnum: schema.verseAudioGranularityEnum,
       userStatusEnum: schema.userStatusEnum,
-      userKindEnum: schema.userKindEnum,
       milestoneTypeEnum: schema.milestoneTypeEnum,
       projectStatusEnum: schema.projectStatusEnum,
     });
