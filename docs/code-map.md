@@ -9,10 +9,11 @@ relies on are in [domain-rules.md](domain-rules.md), and setup is in
 
 - [fluent-web](https://github.com/eten-tech-foundation/fluent-web) is the only browser client.
   It signs in through better-auth (`src/lib/auth.ts`) and sends the session cookie with every
-  call. CORS (`src/server/server.ts`) allows `FRONTEND_URL` and any `*.fluent.bible` origin in
-  every environment, while better-auth trusts `FRONTEND_URL` and adds `https://*.fluent.bible`
-  only in production. Mobile clients send a bearer token instead. The routes below say which
-  fluent-web feature calls them, using the same endpoint strings as fluent-web's
+  call. CORS (`src/server/server.ts`) allows `FRONTEND_URL` and any origin that ends in
+  `.fluent.bible` in every environment, while better-auth trusts `FRONTEND_URL` and adds
+  `https://*.fluent.bible` only in production. Mobile clients send a bearer token instead. The
+  routes below say which fluent-web feature calls them, using the same endpoint strings as
+  fluent-web's
   [code map](https://github.com/eten-tech-foundation/fluent-web/blob/main/docs/code-map.md), so a
   search finds both sides.
 - [fluent-ai](https://github.com/eten-tech-foundation/fluent-ai) gets calls from
