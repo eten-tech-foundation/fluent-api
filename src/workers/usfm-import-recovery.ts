@@ -2,8 +2,9 @@ import type { PgBoss } from 'pg-boss';
 
 import { getUsfmImportsReadyForMaterialization } from '@/domains/projects/usfm-import.service';
 import { logger } from '@/lib/logger';
-import { PG_BOSS_RUNTIME_SCHEMA_VERSION } from '@/lib/pg-boss-schema';
+import { PG_BOSS_RUNTIME_SCHEMA_VERSION, PG_BOSS_SCHEMA } from '@/lib/pg-boss-schema';
 import { QUEUE_NAMES } from '@/lib/queue';
+import { withTimeout } from '@/lib/with-timeout';
 
 export const USFM_IMPORT_RECOVERY_INTERVAL_MS = 60_000;
 const SHUTDOWN_TIMEOUT_MS = 5_000;
@@ -31,7 +32,7 @@ export function startUsfmImportRecovery(
       // the DLQ, so a job failing after this snapshot remains excluded for this sweep.
       const { rows } = await boss.getDb().executeSql(
         `SELECT DISTINCT (data->>'bibleId') || ':' || (data->>'bookId') AS key
-           FROM pgboss.job
+           FROM ${PG_BOSS_SCHEMA}.job
           WHERE name = $1 OR (name = $2 AND state < 'completed')`,
         [queue.deadLetter, QUEUE_NAMES.USFM_IMPORT_MATERIALIZE]
       );
@@ -71,19 +72,8 @@ export function startUsfmImportRecovery(
     stopped = true;
     clearInterval(interval);
     if (!running) return;
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        running,
-        new Promise<void>((resolve) => {
-          timeout = setTimeout(() => {
-            logger.warn('USFM import recovery shutdown timed out');
-            resolve();
-          }, SHUTDOWN_TIMEOUT_MS);
-        }),
-      ]);
-    } finally {
-      clearTimeout(timeout);
-    }
+    await withTimeout(running, SHUTDOWN_TIMEOUT_MS, () => {
+      logger.warn('USFM import recovery shutdown timed out');
+    });
   };
 }

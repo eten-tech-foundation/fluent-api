@@ -1,7 +1,8 @@
 import type { PgBoss, Queue } from 'pg-boss';
 
 import { logger } from '@/lib/logger';
-import { PG_BOSS_RUNTIME_SCHEMA_VERSION } from '@/lib/pg-boss-schema';
+import { PG_BOSS_RUNTIME_SCHEMA_VERSION, PG_BOSS_SCHEMA } from '@/lib/pg-boss-schema';
+import { withTimeout } from '@/lib/with-timeout';
 
 /** Time to investigate new DLQ entries before pg-boss maintenance removes them. */
 export const DLQ_RETENTION_SECONDS = 30 * 24 * 60 * 60;
@@ -68,7 +69,9 @@ export async function ensureWorkerQueue(
 export async function reportDeadLetterQueues(boss: PgBoss): Promise<void> {
   try {
     const database = boss.getDb();
-    const { rows: schemaRows } = await database.executeSql('SELECT version FROM pgboss.version');
+    const { rows: schemaRows } = await database.executeSql(
+      `SELECT version FROM ${PG_BOSS_SCHEMA}.version`
+    );
     const schemaVersion = schemaRows[0]?.version;
     if (schemaVersion !== PG_BOSS_RUNTIME_SCHEMA_VERSION) {
       logger.error(
@@ -102,7 +105,7 @@ export async function reportDeadLetterQueues(boss: PgBoss): Promise<void> {
                   count(*) FILTER (WHERE state = 'active')::int AS "activeCount",
                   count(*) FILTER (WHERE start_after > now())::int AS "deferredCount",
                   min(created_on) AS "oldestCreatedOn"
-             FROM pgboss.job WHERE name = $1`,
+             FROM ${PG_BOSS_SCHEMA}.job WHERE name = $1`,
             [queueName]
           );
           const stats = rows[0];
@@ -164,22 +167,11 @@ export function startDeadLetterMonitor(boss: PgBoss): () => Promise<void> {
   return async () => {
     clearInterval(interval);
     if (!running) return;
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        running,
-        new Promise<void>((resolve) => {
-          timeout = setTimeout(() => {
-            logger.warn(
-              { event: 'worker_dlq_monitor_shutdown_timeout', timeoutMs: DLQ_SHUTDOWN_TIMEOUT_MS },
-              'Continuing shutdown while a dead-letter queue inspection is still pending'
-            );
-            resolve();
-          }, DLQ_SHUTDOWN_TIMEOUT_MS);
-        }),
-      ]);
-    } finally {
-      clearTimeout(timeout);
-    }
+    await withTimeout(running, DLQ_SHUTDOWN_TIMEOUT_MS, () => {
+      logger.warn(
+        { event: 'worker_dlq_monitor_shutdown_timeout', timeoutMs: DLQ_SHUTDOWN_TIMEOUT_MS },
+        'Continuing shutdown while a dead-letter queue inspection is still pending'
+      );
+    });
   };
 }

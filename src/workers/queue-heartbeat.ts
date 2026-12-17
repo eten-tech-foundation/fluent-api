@@ -1,6 +1,7 @@
 import type { PgBoss } from 'pg-boss';
 
 import { logger } from '@/lib/logger';
+import { PG_BOSS_SCHEMA } from '@/lib/pg-boss-schema';
 import { QUEUE_NAMES } from '@/lib/queue';
 
 /** Count pending rows once, including delayed retries, using the configured pg-boss schema. */
@@ -8,7 +9,7 @@ export async function countPendingQueueJobs(boss: PgBoss, queueName: string): Pr
   // 12.38.2 fixes stale counters for empty queues, but getQueueStats returns
   // periodic snapshots with persistence enabled. Heartbeats need a live count.
   const { rows } = await boss.getDb().executeSql(
-    `SELECT count(*)::int AS count FROM pgboss.job
+    `SELECT count(*)::int AS count FROM ${PG_BOSS_SCHEMA}.job
      WHERE name = $1 AND state IN ('created', 'retry', 'active')`,
     [queueName]
   );

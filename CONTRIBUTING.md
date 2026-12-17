@@ -212,13 +212,39 @@ docker compose up --build
 Do not remove the `fluent-pgdata` volume; `docker compose down -v` deletes the
 local database.
 
-The dashboard is served on the API host configured by `BETTER_AUTH_URL`.
-Open that exact canonical origin, with an active SuperAdmin session cookie
-valid for the API host. An unauthenticated browser request receives the API's
-401 response rather than a login redirect. Dashboard form actions also check
-the request origin, so opening the page through an alternate host can render
-but cause actions to fail. Its asset and data requests pass through the same
-authentication middleware as the page.
+#### Accessing the queue dashboard
+
+The API serves the dashboard at `<API origin>/admin/queues`. Use the scheme,
+host and port of `BETTER_AUTH_URL` and drop its path. For example, if
+`BETTER_AUTH_URL=http://localhost:9999/api/auth`, open
+[http://localhost:9999/admin/queues](http://localhost:9999/admin/queues).
+The dashboard has no login page or link in fluent-web.
+
+1. **Sign in to fluent-web as an active SuperAdmin.**
+   - **Local** — `npm run db:setup` seeds `sa@fluent.local` and prints the
+     credentials when setup finishes. See [the local seed config](src/db/env-configs/local.ts).
+   - **Dev, QA and Prod** — Use an account with the global `SuperAdmin` role.
+     An authorized operator can create one against the target environment's
+     database with `npm run db:create-user -- <email> <password> <username> SuperAdmin`.
+2. **Open `<API origin>/admin/queues` directly in the same browser profile.**
+   The session cookie uses `SameSite=Lax`, which allows direct navigation.
+   - **Local** — Cookies are scoped to the host across ports. Sign in at
+     `http://localhost:5173` and open the dashboard on `http://localhost:9999`.
+     Use `localhost` consistently. Mixing it with `127.0.0.1` loses the session.
+   - **Hosted** — With `NODE_ENV=production`, Better Auth sets a secure cookie
+     on `BETTER_AUTH_COOKIE_DOMAIN` (for example, `.fluent.bible`). Both the web
+     and API hosts must share that domain and use HTTPS.
+3. **Troubleshoot the response.**
+   - **401 JSON** — There is no valid session for this host. Check the hostname
+     and sign in again. The API does not redirect to a login page.
+   - **403** — Check that the account is active and has the global SuperAdmin role.
+   - **Page loads but actions fail** — Check that the origin matches
+     `BETTER_AUTH_URL` exactly. Form submissions from an alternate origin
+     (such as the default Azure host instead of the custom domain) can fail.
+
+Every dashboard request, including assets, data requests and form actions,
+passes through `authenticateUser` and `requireSuperAdmin`. The API embeds the
+dashboard without basic auth or a standalone deployment.
 
 ### ⚠️ Rules
 

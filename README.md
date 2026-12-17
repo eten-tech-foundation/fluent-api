@@ -126,8 +126,9 @@ The backend/server for the Fluent ecosystem built with Hono and OpenAPI. This is
    `db:bootstrap` creates the `api_migrator` and `api_user` roles and the
    `pgboss` namespace owned by `api_user`; `db:setup` runs Drizzle migrations,
    installs empty `pgboss` tables as `api_user`, and seeds reference data.
-   (If a local database only runs Drizzle without role separation, `npm run db:migrate`
-   still applies Drizzle migrations alone.) See the
+   **Warning:** `npm run db:migrate` applies only Drizzle migrations. On a fresh
+   database the API queue and worker cannot start until `npm run db:setup`
+   installs the pg-boss tables. See the
    [database setup guide](./docs/db-provisioning-and-setup.md#pg-boss-schema-lifecycle)
    for schema-26 upgrades (`queue:migrate-schema`) and
    [CONTRIBUTING.md](./CONTRIBUTING.md#pg-boss-schema-and-dashboard-versions)

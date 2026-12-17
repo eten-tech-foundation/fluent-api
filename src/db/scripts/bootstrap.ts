@@ -10,6 +10,10 @@
 import 'dotenv/config';
 import postgres from 'postgres';
 
+import { PG_BOSS_SCHEMA } from '@/lib/pg-boss-schema';
+
+import { ident, reassignSchemaObjects } from './schema-ownership';
+
 interface Conn {
   user: string;
   password: string;
@@ -121,10 +125,6 @@ async function main() {
 
     // Ask Postgres to produce safe identifier / literal text so special
     // characters in role names, the db name, or passwords cannot break the DDL.
-    const ident = async (name: string): Promise<string> => {
-      const [row] = await sql`SELECT quote_ident(${name}) AS q`;
-      return row.q as string;
-    };
     const literal = async (value: string): Promise<string> => {
       const [row] = await sql`SELECT quote_literal(${value}) AS q`;
       return row.q as string;
@@ -132,7 +132,7 @@ async function main() {
 
     // Roles (CREATE ROLE has no IF NOT EXISTS — check, then create or alter).
     for (const role of [migrator, runtime]) {
-      const roleIdent = await ident(role.user);
+      const roleIdent = await ident(sql, role.user);
       const pwLiteral = await literal(role.password);
       const [row] =
         await sql`SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ${role.user}) AS exists`;
@@ -140,17 +140,19 @@ async function main() {
       await sql.unsafe(`${verb} ROLE ${roleIdent} LOGIN PASSWORD ${pwLiteral}`);
     }
 
-    const migratorIdent = await ident(migrator.user);
-    const runtimeIdent = await ident(runtime.user);
-    const dbIdent = await ident(database);
+    const migratorIdent = await ident(sql, migrator.user);
+    const runtimeIdent = await ident(sql, runtime.user);
+    const dbIdent = await ident(sql, database);
 
     // Migrator owns DDL surfaces; allow it to create the drizzle tracking schema.
     await sql.unsafe(`ALTER SCHEMA public OWNER TO ${migratorIdent}`);
     await sql.unsafe(`GRANT CREATE ON DATABASE ${dbIdent} TO ${migratorIdent}`);
 
     // pgboss is API-internal; runtime role owns it so pg-boss can manage it.
-    await sql.unsafe(`CREATE SCHEMA IF NOT EXISTS pgboss AUTHORIZATION ${runtimeIdent}`);
-    await sql.unsafe(`ALTER SCHEMA pgboss OWNER TO ${runtimeIdent}`);
+    const schemaIdent = await ident(sql, PG_BOSS_SCHEMA);
+    await sql.unsafe(`CREATE SCHEMA IF NOT EXISTS ${schemaIdent} AUTHORIZATION ${runtimeIdent}`);
+    await sql.unsafe(`ALTER SCHEMA ${schemaIdent} OWNER TO ${runtimeIdent}`);
+    await reassignSchemaObjects(sql, PG_BOSS_SCHEMA, runtime.user);
 
     // Runtime role can use public and gets DML on everything the migrator creates there.
     await sql.unsafe(`GRANT USAGE ON SCHEMA public TO ${runtimeIdent}`);

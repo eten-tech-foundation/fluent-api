@@ -171,7 +171,9 @@ npm run db:bootstrap && npm run db:setup
 ```
 
 In local Docker Compose, `docker-entrypoint.sh` already runs both scripts with
-those URLs injected.
+those URLs injected. On an older local volume, `db:bootstrap` also transfers
+existing pg-boss tables, sequences, views, enums and routines to the runtime
+role. Changing the schema owner alone leaves those objects under their old owner.
 
 **Existing hosted databases (Schema `26 → 46` upgrade):**
 For an existing environment on schema `26`, run the out-of-band upgrade via

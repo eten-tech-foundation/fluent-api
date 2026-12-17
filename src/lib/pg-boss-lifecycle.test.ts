@@ -1,15 +1,19 @@
-import type postgres from 'postgres';
-
 import { PGlite } from '@electric-sql/pglite';
+import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   assertPgBossDoctorHealthy,
+  assertPgBossSchemaOwner,
   ensurePgBossSchemaInstalled,
   formatPgBossCliFailure,
   fromPostgresSql,
 } from '@/lib/pg-boss-lifecycle';
-import { PG_BOSS_RUNTIME_SCHEMA_VERSION } from '@/lib/pg-boss-schema';
+import {
+  PG_BOSS_POLICY_MIGRATION_SCHEMA_VERSION,
+  PG_BOSS_RUNTIME_SCHEMA_VERSION,
+  PG_BOSS_SCHEMA,
+} from '@/lib/pg-boss-schema';
 
 type LifecycleSql = Parameters<typeof ensurePgBossSchemaInstalled>[0];
 
@@ -35,7 +39,7 @@ describe('pg-boss schema lifecycle helpers', () => {
   });
 
   beforeEach(async () => {
-    await db.exec('DROP SCHEMA IF EXISTS pgboss CASCADE; DROP ROLE IF EXISTS api_user;');
+    await db.exec(`DROP SCHEMA IF EXISTS ${PG_BOSS_SCHEMA} CASCADE; DROP ROLE IF EXISTS api_user;`);
   });
 
   afterAll(async () => {
@@ -43,7 +47,7 @@ describe('pg-boss schema lifecycle helpers', () => {
   });
 
   it('installs schema under an advisory lock and treats reruns as a no-op', async () => {
-    await db.exec('CREATE SCHEMA pgboss');
+    await db.exec(`CREATE SCHEMA ${PG_BOSS_SCHEMA}`);
     const trace: string[] = [];
     const tracedSql = toPgliteLifecycleSql(db, trace);
 
@@ -58,7 +62,7 @@ describe('pg-boss schema lifecycle helpers', () => {
     expect(trace).toContain('UNSAFE_PLAN');
 
     const queueCount = await db.query<{ count: number }>(
-      'SELECT count(*)::int AS count FROM pgboss.queue'
+      `SELECT count(*)::int AS count FROM ${PG_BOSS_SCHEMA}.queue`
     );
     expect(queueCount.rows[0].count).toBe(0);
 
@@ -75,7 +79,7 @@ describe('pg-boss schema lifecycle helpers', () => {
   }, 30_000);
 
   it('serializes concurrent installs so the second caller sees already-installed', async () => {
-    await db.exec('CREATE SCHEMA pgboss');
+    await db.exec(`CREATE SCHEMA ${PG_BOSS_SCHEMA}`);
     let tail = Promise.resolve();
     let unsafeCalls = 0;
 
@@ -130,13 +134,12 @@ describe('pg-boss schema lifecycle helpers', () => {
       .mockResolvedValueOnce([{ version: PG_BOSS_RUNTIME_SCHEMA_VERSION }])
       .mockResolvedValueOnce([]);
     const poolUnsafe = vi.fn();
-    const fakePool = {
+    // Use lazy, unconnected clients to keep both postgres.js interfaces intact.
+    const reserved = Object.assign(postgres(), { unsafe: reservedUnsafe, release });
+    const fakePool = Object.assign(postgres(), {
       unsafe: poolUnsafe,
-      reserve: vi.fn(async () => ({
-        unsafe: reservedUnsafe,
-        release,
-      })),
-    } as unknown as postgres.Sql;
+      reserve: vi.fn(async () => reserved),
+    });
 
     const result = await ensurePgBossSchemaInstalled(fromPostgresSql(fakePool));
     expect(result).toEqual({
@@ -157,15 +160,40 @@ describe('pg-boss schema lifecycle helpers', () => {
   });
 
   it('refuses installation when the connected role is not the pgboss schema owner', async () => {
-    await db.exec('CREATE ROLE api_user; CREATE SCHEMA pgboss AUTHORIZATION api_user;');
+    await db.exec(`CREATE ROLE api_user; CREATE SCHEMA ${PG_BOSS_SCHEMA} AUTHORIZATION api_user;`);
 
     await expect(ensurePgBossSchemaInstalled(toPgliteLifecycleSql(db))).rejects.toThrow(
       /Refusing pg-boss schema setup as postgres: pgboss objects must be created by schema owner api_user/
     );
   });
 
+  it('uses the same ownership check for explicit upgrades', () => {
+    const ownership = { currentRole: 'postgres', owner: 'api_user' };
+    expect(() => assertPgBossSchemaOwner(ownership, 'upgrade')).toThrow(
+      /Refusing pg-boss schema upgrade as postgres.*schema owner api_user/
+    );
+    expect(() =>
+      assertPgBossSchemaOwner({ ...ownership, currentRole: 'api_user' }, 'upgrade')
+    ).not.toThrow();
+  });
+
+  it('preserves the setup failure if unlocking the session also fails', async () => {
+    const failure = new Error('setup failed');
+    const sql = toPgliteLifecycleSql(db);
+    const query = vi
+      .spyOn(sql, 'query')
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(failure)
+      .mockRejectedValueOnce(new Error('unlock failed'));
+    await expect(ensurePgBossSchemaInstalled(sql)).rejects.toBe(failure);
+    expect(query).toHaveBeenCalledTimes(3);
+    expect(query.mock.calls[2][0]).toContain('pg_advisory_unlock');
+  });
+
   it('releases the advisory lock when refusing partial unversioned objects', async () => {
-    await db.exec('CREATE SCHEMA pgboss; CREATE TABLE pgboss.orphan (id int);');
+    await db.exec(
+      `CREATE SCHEMA ${PG_BOSS_SCHEMA}; CREATE TABLE ${PG_BOSS_SCHEMA}.orphan (id int);`
+    );
     const trace: string[] = [];
 
     await expect(ensurePgBossSchemaInstalled(toPgliteLifecycleSql(db, trace))).rejects.toThrow(
@@ -177,9 +205,9 @@ describe('pg-boss schema lifecycle helpers', () => {
 
   it('releases the advisory lock when refusing legacy schema-26 upgrades', async () => {
     await db.exec(`
-      CREATE SCHEMA pgboss;
-      CREATE TABLE pgboss.version (version int primary key);
-      INSERT INTO pgboss.version (version) VALUES (26);
+      CREATE SCHEMA ${PG_BOSS_SCHEMA};
+      CREATE TABLE ${PG_BOSS_SCHEMA}.version (version int primary key);
+      INSERT INTO ${PG_BOSS_SCHEMA}.version (version) VALUES (${PG_BOSS_POLICY_MIGRATION_SCHEMA_VERSION});
     `);
     const trace: string[] = [];
 
@@ -192,9 +220,9 @@ describe('pg-boss schema lifecycle helpers', () => {
 
   it('refuses unexpected schema versions', async () => {
     await db.exec(`
-      CREATE SCHEMA pgboss;
-      CREATE TABLE pgboss.version (version int primary key);
-      INSERT INTO pgboss.version (version) VALUES (25);
+      CREATE SCHEMA ${PG_BOSS_SCHEMA};
+      CREATE TABLE ${PG_BOSS_SCHEMA}.version (version int primary key);
+      INSERT INTO ${PG_BOSS_SCHEMA}.version (version) VALUES (25);
     `);
 
     await expect(ensurePgBossSchemaInstalled(toPgliteLifecycleSql(db))).rejects.toThrow(

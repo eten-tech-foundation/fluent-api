@@ -30,6 +30,31 @@ only. The code emits telemetry; alert rules are provisioned per environment usin
 [Queue Monitoring & Alerts](queue-monitoring-alerts.md) for the rule set and
 notification configuration.
 
+### Shutdown timing
+
+The API allows five seconds for the HTTP listener, active responses and DLQ
+sweep to drain together. It then closes the dashboard pool (five seconds) and
+stops pg-boss (45 seconds) in parallel. Allow **more than 50 seconds** from
+signal delivery for both stages and process exit. A timeout or failure in
+either pool logs an error and exits with status 1, even if only the dashboard
+failed. Check the effective App Service grace period during hosted rollout.
+For custom containers, the [App Service settings reference](https://learn.microsoft.com/en-us/azure/app-service/reference-app-settings#custom-containers)
+lists a five-second default for `WEBSITES_CONTAINER_STOP_TIME_LIMIT`.
+
+The continuous WebJob handles `SIGTERM`, `SIGINT` and creation of
+`WEBJOBS_SHUTDOWN_FILE`. The worker checks the file on startup and watches
+for changes at one-second intervals. Once notified, it waits up to five seconds
+for USFM import recovery and up to 45 seconds for pg-boss to stop. That
+45-second deadline includes pg-boss's 30-second grace for active handlers.
+pg-boss stops polling before it drains those handlers.
+
+The packaged `settings.job` requests 60 seconds via `stopping_wait_time`,
+leaving about ten seconds for notification and exit. This setting applies
+only to the worker. [Kudu shutdown behavior](https://github.com/projectkudu/kudu/wiki/WebJobs#graceful-shutdown)
+depends on the type of restart. During hosted rollout, confirm the effective
+limits and check for `Worker shut down` and `Shutdown completed` in the logs
+before the host terminates either process.
+
 ## Queue convention
 
 Use `ensureWorkerQueue(boss, name, options)` before sending or consuming jobs.
@@ -141,31 +166,29 @@ restore the pre-upgrade database backup if a schema rollback is required. Verify
 the API, worker, a completed job, and `/admin/queues` before moving to the next
 environment.
 
-Open the dashboard at the exact canonical API origin configured by
-`BETTER_AUTH_URL`, with an active SuperAdmin session cookie valid for that host
-under `BETTER_AUTH_COOKIE_DOMAIN`. Unauthenticated visits return a JSON 401,
-not a login redirect. The dashboard pins its internal request origin to
-`BETTER_AUTH_URL` for action origin checks; using an alternate hostname (for
-example an Azure default host while `BETTER_AUTH_URL` names a custom domain, or
-`127.0.0.1` instead of `localhost`) can render the page but cause form actions
-to fail. Static assets, data requests, and actions also pass through the same
-authentication middleware. Verify browser cookies, proxy headers, client
-navigation, sparklines, and actions in a real browser during local/dev rollout.
-
-The dashboard route is protected on every request, including its assets and
-data endpoints. This adds authentication/session database lookups per request;
-it is an accepted consequence of keeping the full dashboard behind the
-SuperAdmin middleware.
+See [Accessing the queue dashboard](../../CONTRIBUTING.md#accessing-the-queue-dashboard)
+for the sign-in steps and canonical URL. Check cookies, proxy headers, client
+navigation, sparklines and actions in a real browser during rollout. Allow for
+authentication and session lookups on every dashboard request, including assets
+and data endpoints.
 
 #### Dev rollout checklist (#394, #401, #402)
 
 Record the build, date and outcome in the rollout issue for each check.
 Keep payloads and credentials out of the evidence.
 
-- [ ] Upgrade a schema-26 Dev database, confirm a clean doctor report, start
-      both API and worker and verify an end-to-end job completes.
-- [ ] Navigate directly to `/admin/queues` as a SuperAdmin on the canonical
-      origin. Check assets, data requests, history and form actions.
+- [x] **Verified locally at `f795e56` (#401)** — API and worker started on
+      schema 46 and processed a job end to end.
+- [x] **Verified locally at `f795e56` (#402)** — A fluent-web SuperAdmin session
+      carried over when navigating directly to `/admin/queues` and the dashboard worked.
+
+Complete the following checks on hosted Dev before QA or Prod.
+
+- [ ] Upgrade the Dev database from schema 26 to 46, confirm a clean doctor
+      report, start both API and worker and verify an end-to-end job completes.
+- [ ] Sign in to fluent-web as a SuperAdmin and navigate directly to
+      `/admin/queues` on the canonical API origin. Verify the `.fluent.bible`
+      cookie crosses subdomains. Check assets, data requests, history and form actions.
 - [ ] Exhaust retries on a safe test job. Check source and root lineage, then
       retry the failed source or send a reviewed replacement to the source
       queue. Verify completion before deleting the retained DLQ entry and
@@ -353,9 +376,12 @@ service. Unit tests cover non-destructive setup, retention, current AI routing, 
 discovery, structured logs, partial failures, timer recovery and shutdown.
 The opt-in PostgreSQL suite uses the real pg-boss engine and export/AI worker
 handlers, replacing only their external export/storage/AI dependencies and logger.
-It checks failed retries, terminal routing, recovery, payload/source-output
-preservation, legacy rows, worker timeout, retention expiry, and a return to zero
-depth. It verifies the completed schema-26-only policy migration refuses schema
+It checks failed retries, terminal routing, source and root IDs, retry of the
+failed source, completion before DLQ deletion, and a return to zero depth.
+It also checks payload and source output preservation, legacy rows, worker
+timeout, retention expiry and the installed doctor's report for an unfinished
+index build. A shutdown test verifies that the active handler finishes and
+the next job stays queued. The suite verifies the schema-26-only policy migration refuses schema
 46, then proves exclusive singleton-key dedupe on shared and dedicated queues.
 
 This CI suite starts from a fresh current-version schema; upgrading an existing

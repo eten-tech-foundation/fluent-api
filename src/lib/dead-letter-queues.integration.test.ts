@@ -1,5 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { Readable } from 'node:stream';
-import { PgBoss } from 'pg-boss';
+import { getConstructionPlans, PgBoss } from 'pg-boss';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -15,7 +16,15 @@ import {
 } from '@/lib/dead-letter-queues';
 import { migrateExclusiveWorkerQueue } from '@/lib/exclusive-worker-queue-migration';
 import { logger } from '@/lib/logger';
-import { ensureAiSuggestionQueue, ensureExportQueues, QUEUE_NAMES } from '@/lib/queue';
+import { assertPgBossDoctorHealthy } from '@/lib/pg-boss-lifecycle';
+import { PG_BOSS_RUNTIME_SCHEMA_VERSION, PG_BOSS_SCHEMA } from '@/lib/pg-boss-schema';
+import {
+  ensureAiSuggestionQueue,
+  ensureExportQueues,
+  initializeQueue,
+  QUEUE_NAMES,
+} from '@/lib/queue';
+import { stopQueueWithTimeout } from '@/lib/queue-shutdown';
 import { triggerAiSuggestions } from '@/lib/services/fluent-ai/fluent-ai.client';
 import { registerAiTriggerWorker } from '@/workers/ai-trigger.worker';
 import { registerUSFMExportWorker } from '@/workers/usfm-export.worker';
@@ -45,7 +54,9 @@ describe.skipIf(!connectionString)('dead-letter queues with PostgreSQL and pg-bo
     return (
       await boss
         .getDb()
-        .executeSql('SELECT * FROM pgboss.job WHERE name = $1 ORDER BY created_on, id', [name])
+        .executeSql(`SELECT * FROM ${PG_BOSS_SCHEMA}.job WHERE name = $1 ORDER BY created_on, id`, [
+          name,
+        ])
     ).rows;
   }
 
@@ -59,7 +70,7 @@ describe.skipIf(!connectionString)('dead-letter queues with PostgreSQL and pg-bo
     }
     boss = new PgBoss({
       connectionString,
-      schema: 'pgboss',
+      schema: PG_BOSS_SCHEMA,
       supervise: false,
       schedule: false,
       max: 2,
@@ -77,6 +88,61 @@ describe.skipIf(!connectionString)('dead-letter queues with PostgreSQL and pg-bo
     await boss?.stop({ graceful: true });
     expect(errors).toEqual([]);
   });
+
+  it('recognizes an unfinished index in the installed pg-boss doctor output even on exit 0', async () => {
+    // Isolate the deliberately missing index from the live worker and its queues.
+    const schema = `${PG_BOSS_SCHEMA}_doctor_test`;
+    const sql = migrationSql;
+    await sql`CREATE SCHEMA ${sql(schema)}`;
+    try {
+      await sql.unsafe(getConstructionPlans(schema, { createSchema: false }));
+      await sql`DROP INDEX ${sql(schema)}.job_common_i14`;
+      await sql`
+        INSERT INTO ${sql(schema)}.bam (name, version, table_name, command)
+        VALUES ('test', ${PG_BOSS_RUNTIME_SCHEMA_VERSION}, 'job_common',
+          'CREATE INDEX CONCURRENTLY job_common_i14 ON job_common (name)')
+      `;
+      const output = execFileSync(
+        process.execPath,
+        ['node_modules/pg-boss/dist/cli.js', 'doctor', '--schema', schema],
+        { env: { ...process.env, PGBOSS_DATABASE_URL: connectionString }, encoding: 'utf8' }
+      );
+      expect(output).toContain('job_common_i14');
+      expect(() => assertPgBossDoctorHealthy(output)).toThrow(/incomplete async index builds/i);
+    } finally {
+      await sql`DROP SCHEMA ${sql(schema)} CASCADE`;
+    }
+  });
+
+  it('drains the running handler and leaves the next job for another worker on shutdown', async () => {
+    const name = 'shutdown-probe';
+    await boss.createQueue(name);
+    const first = await boss.send(name);
+    const finish = Promise.withResolvers<void>();
+    const handle = vi.fn(() => finish.promise);
+    vi.stubEnv('DATABASE_URL', connectionString);
+    try {
+      const worker = await initializeQueue();
+      await worker.work(name, { batchSize: 1 }, handle);
+      await vi.waitFor(() => expect(handle).toHaveBeenCalledOnce(), { timeout: 5_000 });
+      const stopping = stopQueueWithTimeout();
+      await vi.waitFor(() =>
+        expect(worker.getWipData()).toContainEqual(
+          expect.objectContaining({ name, state: 'stopping' })
+        )
+      );
+      const next = await boss.send(name);
+      finish.resolve();
+      await stopping;
+      expect((await boss.getJobById(name, first!))?.state).toBe('completed');
+      expect((await boss.getJobById(name, next!))?.state).toBe('created');
+      expect(handle).toHaveBeenCalledOnce();
+    } finally {
+      finish.resolve();
+      vi.unstubAllEnvs();
+      await stopQueueWithTimeout();
+    }
+  }, 15_000);
 
   it('keeps legacy source history and existing DLQ rows unchanged during setup', async () => {
     const source = 'legacy-history-probe';
@@ -168,7 +234,7 @@ describe.skipIf(!connectionString)('dead-letter queues with PostgreSQL and pg-bo
     }
   });
 
-  it('reports a retry separately from a terminal DLQ arrival and preserves source output', async () => {
+  it('tracks a terminal failure back to its source and clears the DLQ only after recovery', async () => {
     await ensureWorkerQueue(boss, 'retry-probe', { retryLimit: 1, retryDelay: 0 });
     const payload = { projectUnitId: 20, requestedBy: 7 };
     const id = await boss.send('retry-probe', payload);
@@ -187,6 +253,9 @@ describe.skipIf(!connectionString)('dead-letter queues with PostgreSQL and pg-bo
     expect(before[0]).toMatchObject({
       state: 'created',
       data: payload,
+      source_name: 'retry-probe',
+      source_id: id,
+      source_root_id: id,
       source_output: { message: 'terminal attempt' },
     });
     expect(before[0].id).not.toBe(id);
@@ -205,6 +274,20 @@ describe.skipIf(!connectionString)('dead-letter queues with PostgreSQL and pg-bo
       expect.any(String)
     );
     expect(await rows('retry-probe-dlq')).toEqual(before);
+
+    await boss.retry('retry-probe', id!);
+    const [retried] = await boss.fetch('retry-probe');
+    expect(retried.id).toBe(id);
+    await boss.complete('retry-probe', retried.id);
+    expect((await boss.getJobById('retry-probe', id!))?.state).toBe('completed');
+    expect(await rows('retry-probe-dlq')).toEqual(before);
+    await boss.deleteJob('retry-probe-dlq', before[0].id);
+    expect(await rows('retry-probe-dlq')).toHaveLength(0);
+    vi.mocked(logger.metric).mockClear();
+    await reportDeadLetterQueues(boss);
+    expect(logger.metric).toHaveBeenCalledWith('worker_dlq_depth', 0, {
+      queueName: 'retry-probe-dlq',
+    });
   });
 
   it('runs the real export worker through an upload failure and exhausted retries', async () => {
@@ -307,7 +390,7 @@ describe.skipIf(!connectionString)('dead-letter queues with PostgreSQL and pg-bo
     await boss
       .getDb()
       .executeSql(
-        "UPDATE pgboss.job SET started_on = now() - interval '2 seconds' WHERE name = $1 AND id = $2",
+        `UPDATE ${PG_BOSS_SCHEMA}.job SET started_on = now() - interval '2 seconds' WHERE name = $1 AND id = $2`,
         ['expiry-probe', id]
       );
     await boss.supervise('expiry-probe');
@@ -320,12 +403,12 @@ describe.skipIf(!connectionString)('dead-letter queues with PostgreSQL and pg-bo
     await boss
       .getDb()
       .executeSql(
-        "UPDATE pgboss.job SET keep_until = now() - interval '1 second' WHERE name = $1",
+        `UPDATE ${PG_BOSS_SCHEMA}.job SET keep_until = now() - interval '1 second' WHERE name = $1`,
         ['expiry-probe-dlq']
       );
     await boss
       .getDb()
-      .executeSql('UPDATE pgboss.queue SET maintain_on = NULL WHERE name = $1', [
+      .executeSql(`UPDATE ${PG_BOSS_SCHEMA}.queue SET maintain_on = NULL WHERE name = $1`, [
         'expiry-probe-dlq',
       ]);
     await boss.supervise('expiry-probe-dlq');

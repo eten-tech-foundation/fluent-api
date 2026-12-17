@@ -4,13 +4,16 @@ import postgres from 'postgres';
 
 import {
   assertPgBossDoctorHealthy,
+  assertPgBossSchemaOwner,
   formatPgBossCliFailure,
   fromPostgresSql,
   readPgBossSchemaOwnership,
+  readPgBossSchemaVersion,
 } from '@/lib/pg-boss-lifecycle';
 import {
   PG_BOSS_POLICY_MIGRATION_SCHEMA_VERSION,
   PG_BOSS_RUNTIME_SCHEMA_VERSION,
+  PG_BOSS_SCHEMA,
 } from '@/lib/pg-boss-schema';
 
 const [mode, ...extra] = process.argv.slice(2);
@@ -23,13 +26,19 @@ const connectionString = process.env.WORKER_QUEUE_MIGRATION_DATABASE_URL;
 if (!connectionString) throw new Error('WORKER_QUEUE_MIGRATION_DATABASE_URL is required');
 
 const cliPath = resolve('node_modules/pg-boss/dist/cli.js');
-const cliEnv = { ...process.env, PGBOSS_DATABASE_URL: connectionString, PGBOSS_SCHEMA: 'pgboss' };
+const cliEnv = {
+  ...process.env,
+  PGBOSS_DATABASE_URL: connectionString,
+  PGBOSS_SCHEMA: PG_BOSS_SCHEMA,
+};
+const sql = postgres(connectionString, { max: 1 });
+const lifecycle = fromPostgresSql(sql);
 const targetSchemaVersion = PG_BOSS_RUNTIME_SCHEMA_VERSION;
 const sourceSchemaVersion = PG_BOSS_POLICY_MIGRATION_SCHEMA_VERSION;
 
 function runPgBossCli(action: string, args: string[]): string {
   try {
-    return execFileSync(process.execPath, [cliPath, ...args], {
+    return execFileSync(process.execPath, [cliPath, ...args, '--schema', PG_BOSS_SCHEMA], {
       env: cliEnv,
       encoding: 'utf8',
       maxBuffer: 4 * 1024 * 1024,
@@ -40,79 +49,61 @@ function runPgBossCli(action: string, args: string[]): string {
   }
 }
 
-function getSchemaVersion(): number {
-  const output = runPgBossCli('pg-boss version', ['version', '--schema', 'pgboss']);
-  console.log(output.trim());
-  const match = output.match(/Current schema version: (\d+)/);
-  if (!match) {
-    throw new Error('The pgboss schema is missing or its version could not be determined');
+async function getSchemaVersion(): Promise<number> {
+  const version = await readPgBossSchemaVersion(lifecycle);
+  if (version === null) {
+    throw new Error(
+      `The ${PG_BOSS_SCHEMA} schema is missing or its version could not be determined`
+    );
   }
-  const version = Number(match[1]);
+  console.log(`Current schema version: ${version}`);
   if (version !== sourceSchemaVersion && version !== targetSchemaVersion) {
     throw new Error(
-      `Refusing unexpected pgboss schema version ${version}; expected ${sourceSchemaVersion} or ${targetSchemaVersion}`
+      `Refusing unexpected ${PG_BOSS_SCHEMA} schema version ${version}; expected ${sourceSchemaVersion} or ${targetSchemaVersion}`
     );
   }
   return version;
 }
 
 function verifySchemaWithDoctor(): void {
-  const output = runPgBossCli('pg-boss doctor', ['doctor', '--schema', 'pgboss']);
+  const output = runPgBossCli('pg-boss doctor', ['doctor']);
   console.log(output.trim());
   assertPgBossDoctorHealthy(output);
 }
 
-async function getSchemaOwnership(url: string) {
-  const sql = postgres(url, { max: 1 });
-  try {
-    return await readPgBossSchemaOwnership(fromPostgresSql(sql));
-  } finally {
-    await sql.end();
-  }
-}
-
 try {
-  const ownership = await getSchemaOwnership(connectionString);
+  const ownership = await readPgBossSchemaOwnership(lifecycle);
   if (!ownership) {
     throw new Error(
-      'The pgboss schema does not exist. Initialize a new database with npm run db:setup (or db:setup:<env>); this command upgrades installed schema 26 only.'
+      `The ${PG_BOSS_SCHEMA} schema does not exist. Initialize a new database with npm run db:setup (or db:setup:<env>). This command upgrades installed schema ${sourceSchemaVersion} only.`
     );
   }
-  console.log(`pgboss schema owner: ${ownership.owner}; connected role: ${ownership.currentRole}`);
+  console.log(
+    `${PG_BOSS_SCHEMA} schema owner: ${ownership.owner}; connected role: ${ownership.currentRole}`
+  );
 
-  if (mode === '--apply' && ownership.currentRole !== ownership.owner) {
-    throw new Error(
-      `Refusing schema upgrade as ${ownership.currentRole}: pgboss objects must be created by schema owner ${ownership.owner} so the runtime can maintain them.`
-    );
-  }
+  if (mode === '--apply') assertPgBossSchemaOwner(ownership, 'upgrade');
 
-  const currentVersion = getSchemaVersion();
+  const currentVersion = await getSchemaVersion();
   if (currentVersion === targetSchemaVersion) {
     verifySchemaWithDoctor();
     console.log(
       mode === '--apply'
-        ? `Apply: pgboss schema is already at target version ${targetSchemaVersion} with no drift; no changes made.`
-        : `Inspect: pgboss schema is at target version ${targetSchemaVersion} with no drift.`
+        ? `Apply: ${PG_BOSS_SCHEMA} schema is already at target version ${targetSchemaVersion} with no drift; no changes made.`
+        : `Inspect: ${PG_BOSS_SCHEMA} schema is at target version ${targetSchemaVersion} with no drift.`
     );
   } else if (mode !== '--apply') {
     console.log(
-      `Inspect: SQL plan for migrating pgboss schema ${sourceSchemaVersion} to ${targetSchemaVersion}:`
+      `Inspect: SQL plan for migrating ${PG_BOSS_SCHEMA} schema ${sourceSchemaVersion} to ${targetSchemaVersion}:`
     );
-    console.log(
-      runPgBossCli('pg-boss migrate --dry-run', [
-        'migrate',
-        '--dry-run',
-        '--schema',
-        'pgboss',
-      ]).trim()
-    );
+    console.log(runPgBossCli('pg-boss migrate --dry-run', ['migrate', '--dry-run']).trim());
     console.log('No changes applied. Re-run with --apply to execute this migration.');
   } else {
     console.log(
       `Applying pg-boss schema migration ${sourceSchemaVersion} → ${targetSchemaVersion}.`
     );
-    console.log(runPgBossCli('pg-boss migrate', ['migrate', '--schema', 'pgboss']).trim());
-    const migratedVersion = getSchemaVersion();
+    console.log(runPgBossCli('pg-boss migrate', ['migrate']).trim());
+    const migratedVersion = await getSchemaVersion();
     if (migratedVersion !== targetSchemaVersion) {
       throw new Error(
         `Migration ended at schema version ${migratedVersion}, expected ${targetSchemaVersion}`
@@ -123,4 +114,6 @@ try {
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'pg-boss schema migration failed');
   process.exitCode = 1;
+} finally {
+  await sql.end();
 }

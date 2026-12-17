@@ -5,6 +5,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { ensurePgBossSchemaInstalled, fromPostgresSql } from '@/lib/pg-boss-lifecycle';
+import { PG_BOSS_SCHEMA } from '@/lib/pg-boss-schema';
 
 const connectionString = process.env.ASSISTANT_CACHE_TEST_DATABASE_URL;
 
@@ -47,7 +48,7 @@ describe.skipIf(!connectionString)(
       expect(artifactTable).toEqual({ tableName: 'assistant_artifacts' });
 
       // Mirror provisioning and db:setup. Runtime startup requires an installed schema.
-      await sql`CREATE SCHEMA pgboss`;
+      await sql`CREATE SCHEMA ${sql(PG_BOSS_SCHEMA)}`;
       await ensurePgBossSchemaInstalled(fromPostgresSql(sql));
       process.env.DATABASE_URL = connectionString!;
       const { findCompletedArtifact, publishCompletedArtifact } =

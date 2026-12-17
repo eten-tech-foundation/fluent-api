@@ -2,9 +2,10 @@
 import { createDashboardHandler } from '@pg-boss/dashboard/handler';
 
 import env from '@/env';
+import { PG_BOSS_SCHEMA } from '@/lib/pg-boss-schema';
 
 export const queueDashboardHandler = createDashboardHandler({
-  databases: [{ url: env.DATABASE_URL, schema: 'pgboss' }],
+  databases: [{ url: env.DATABASE_URL, schema: PG_BOSS_SCHEMA }],
   basePath: '/admin/queues',
   siteUrl: new URL(env.BETTER_AUTH_URL).origin,
 });

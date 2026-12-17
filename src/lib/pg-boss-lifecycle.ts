@@ -5,6 +5,7 @@ import { getConstructionPlans } from 'pg-boss';
 import {
   PG_BOSS_POLICY_MIGRATION_SCHEMA_VERSION,
   PG_BOSS_RUNTIME_SCHEMA_VERSION,
+  PG_BOSS_SCHEMA,
 } from '@/lib/pg-boss-schema';
 
 interface PgBossSchemaOwnership {
@@ -56,17 +57,19 @@ async function withInstallAdvisoryLock<T>(
 ): Promise<T> {
   const execute = async (session: PgBossLifecycleSql): Promise<T> => {
     await session.query(`SELECT pg_advisory_lock(${PG_BOSS_INSTALL_LOCK_ARGS})`);
-    let result: T;
+    let completed = false;
     try {
-      result = await run(session);
-    } catch (error) {
+      const result = await run(session);
+      completed = true;
+      return result;
+    } finally {
       await session
         .query(`SELECT pg_advisory_unlock(${PG_BOSS_INSTALL_LOCK_ARGS})`)
-        .catch(() => {});
-      throw error;
+        .catch((error) => {
+          // A failed plan can leave the session in an aborted transaction. Keep the original error.
+          if (completed) throw error;
+        });
     }
-    await session.query(`SELECT pg_advisory_unlock(${PG_BOSS_INSTALL_LOCK_ARGS})`);
-    return result;
   };
 
   return sql.withSession ? sql.withSession(execute) : execute(sql);
@@ -78,16 +81,27 @@ export async function readPgBossSchemaOwnership(
   const [row] = await sql.query<PgBossSchemaOwnership>(`
     SELECT current_user AS "currentRole", pg_get_userbyid(nspowner) AS owner
     FROM pg_namespace
-    WHERE nspname = 'pgboss'
+    WHERE nspname = '${PG_BOSS_SCHEMA}'
   `);
   return row ?? null;
 }
 
-async function readPgBossSchemaVersion(sql: PgBossLifecycleSql): Promise<number | null> {
+export function assertPgBossSchemaOwner(
+  ownership: PgBossSchemaOwnership,
+  action: 'setup' | 'upgrade'
+): void {
+  if (ownership.currentRole !== ownership.owner) {
+    throw new Error(
+      `Refusing pg-boss schema ${action} as ${ownership.currentRole}: ${PG_BOSS_SCHEMA} objects must be created by schema owner ${ownership.owner} so the runtime can maintain them.`
+    );
+  }
+}
+
+export async function readPgBossSchemaVersion(sql: PgBossLifecycleSql): Promise<number | null> {
   try {
     const [row] = await sql.query<{ version: number }>(`
       SELECT version::int AS version
-      FROM pgboss.version
+      FROM ${PG_BOSS_SCHEMA}.version
     `);
     return row?.version ?? null;
   } catch (error) {
@@ -100,11 +114,11 @@ async function countPartialPgBossObjects(sql: PgBossLifecycleSql): Promise<numbe
   const [row] = await sql.query<{ count: number }>(`
     SELECT (
       (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-       WHERE n.nspname = 'pgboss') +
+       WHERE n.nspname = '${PG_BOSS_SCHEMA}') +
       (SELECT count(*) FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
-       WHERE n.nspname = 'pgboss' AND t.typtype IN ('e', 'd')) +
+       WHERE n.nspname = '${PG_BOSS_SCHEMA}' AND t.typtype IN ('e', 'd')) +
       (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-       WHERE n.nspname = 'pgboss')
+       WHERE n.nspname = '${PG_BOSS_SCHEMA}')
     )::int AS count
   `);
   return row?.count ?? 0;
@@ -118,14 +132,10 @@ export async function ensurePgBossSchemaInstalled(
     const ownership = await readPgBossSchemaOwnership(lockedSql);
     if (!ownership) {
       throw new Error(
-        'The pgboss schema does not exist. Provision the database first (npm run db:bootstrap locally, or npm run db:provision:<env> for dev/qa).'
+        `The ${PG_BOSS_SCHEMA} schema does not exist. Provision the database first (npm run db:bootstrap locally, or npm run db:provision:<env> for dev/qa).`
       );
     }
-    if (ownership.currentRole !== ownership.owner) {
-      throw new Error(
-        `Refusing pg-boss schema setup as ${ownership.currentRole}: pgboss objects must be created by schema owner ${ownership.owner} so the runtime can maintain them.`
-      );
-    }
+    assertPgBossSchemaOwner(ownership, 'setup');
 
     const existingVersion = await readPgBossSchemaVersion(lockedSql);
     if (existingVersion !== null) {
@@ -138,22 +148,22 @@ export async function ensurePgBossSchemaInstalled(
       }
       if (existingVersion === PG_BOSS_POLICY_MIGRATION_SCHEMA_VERSION) {
         throw new Error(
-          `pgboss schema is at version ${PG_BOSS_POLICY_MIGRATION_SCHEMA_VERSION}; run npm run queue:migrate-schema -- --apply as ${ownership.owner} before starting the app.`
+          `${PG_BOSS_SCHEMA} schema is at version ${PG_BOSS_POLICY_MIGRATION_SCHEMA_VERSION}; run npm run queue:migrate-schema -- --apply as ${ownership.owner} before starting the app.`
         );
       }
       throw new Error(
-        `Refusing unexpected pgboss schema version ${existingVersion}; expected ${PG_BOSS_RUNTIME_SCHEMA_VERSION}.`
+        `Refusing unexpected ${PG_BOSS_SCHEMA} schema version ${existingVersion}; expected ${PG_BOSS_RUNTIME_SCHEMA_VERSION}.`
       );
     }
 
     const partialObjects = await countPartialPgBossObjects(lockedSql);
     if (partialObjects > 0) {
       throw new Error(
-        'The pgboss schema contains partial pg-boss objects but no version row; refusing to overwrite it.'
+        `The ${PG_BOSS_SCHEMA} schema contains partial pg-boss objects but no version row; refusing to overwrite it.`
       );
     }
 
-    await lockedSql.unsafe(getConstructionPlans('pgboss', { createSchema: false }));
+    await lockedSql.unsafe(getConstructionPlans(PG_BOSS_SCHEMA, { createSchema: false }));
 
     const createdVersion = await readPgBossSchemaVersion(lockedSql);
     if (createdVersion !== PG_BOSS_RUNTIME_SCHEMA_VERSION) {
@@ -191,7 +201,7 @@ export function formatPgBossCliFailure(action: string, error: unknown): string {
 export function assertPgBossDoctorHealthy(doctorOutput: string): void {
   if (/Building \(async index build in progress/i.test(doctorOutput)) {
     throw new Error(
-      `pg-boss schema ${PG_BOSS_RUNTIME_SCHEMA_VERSION} still has incomplete async index builds in pgboss.bam; runtime sets migrate: false so they will not finish automatically.\n${doctorOutput.trim()}`
+      `pg-boss schema ${PG_BOSS_RUNTIME_SCHEMA_VERSION} still has incomplete async index builds in ${PG_BOSS_SCHEMA}.bam; runtime sets migrate: false so they will not finish automatically.\n${doctorOutput.trim()}`
     );
   }
 }

@@ -33,6 +33,7 @@ import type { EnvConfig } from '@/db/env-configs/types';
 import { applyDatabaseUrl } from '@/db/env-configs/database-url';
 import { findSpecProjectManager } from '@/db/seeds/demo';
 import { ensurePgBossSchemaInstalled, fromPostgresSql } from '@/lib/pg-boss-lifecycle';
+import { PG_BOSS_SCHEMA } from '@/lib/pg-boss-schema';
 
 // ─── 1. Resolve the target environment ───────────────────────────────────────
 
@@ -103,8 +104,8 @@ async function setup() {
     const queueSchemaResult = await ensurePgBossSchemaInstalled(fromPostgresSql(queueSql));
     console.log(
       queueSchemaResult.status === 'installed'
-        ? `Initialized pgboss schema at version ${queueSchemaResult.version} as ${queueSchemaResult.owner}.\n`
-        : `pgboss schema already at version ${queueSchemaResult.version} (owner: ${queueSchemaResult.owner}).\n`
+        ? `Initialized ${PG_BOSS_SCHEMA} schema at version ${queueSchemaResult.version} as ${queueSchemaResult.owner}.\n`
+        : `${PG_BOSS_SCHEMA} schema already at version ${queueSchemaResult.version} (owner: ${queueSchemaResult.owner}).\n`
     );
   } finally {
     await queueSql.end();

@@ -80,6 +80,25 @@ it('drains and exits only once when both shutdown signals arrive repeatedly', as
   expect(mocks.drain).toHaveBeenCalledOnce();
 });
 
+it.each(['listener', 'monitor'])(
+  'still closes both pools after a failed %s drain',
+  async (failed) => {
+    mocks.drain.mockResolvedValue('drained');
+    const error = new Error('drain failed');
+    if (failed === 'listener') mocks.drain.mockRejectedValue(error);
+    else mocks.stopMonitor.mockRejectedValue(error);
+    const { signals, exit } = await mountServerWithSignals();
+
+    signals.get('SIGTERM')!();
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledExactlyOnceWith(1));
+    expect(mocks.closeQueueDashboard).toHaveBeenCalledOnce();
+    expect(mocks.stopQueue).toHaveBeenCalledOnce();
+    expect(mocks.loggerError).toHaveBeenCalledWith('Failed to drain active work during shutdown', {
+      error,
+    });
+  }
+);
+
 it('still stops the runtime queue when closing the dashboard rejects', async () => {
   mocks.drain.mockResolvedValue('drained');
   mocks.closeQueueDashboard.mockRejectedValue(new Error('dashboard close failed'));
@@ -105,4 +124,31 @@ it('bounds a hanging dashboard close and still completes runtime queue shutdown'
   await vi.advanceTimersByTimeAsync(5_000);
   expect(mocks.stopQueue).toHaveBeenCalledOnce();
   expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+});
+
+it('allows five seconds to drain and at most 45 more for both pools to close', async () => {
+  vi.useFakeTimers();
+  mocks.drain.mockImplementation(
+    () => new Promise((resolve) => setTimeout(resolve, 5_000, 'forced'))
+  );
+  mocks.stopMonitor.mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 5_000)));
+  mocks.closeQueueDashboard.mockReturnValue(new Promise(() => {}));
+  mocks.stopQueue.mockReturnValue(new Promise(() => {}));
+  const { signals, exit } = await mountServerWithSignals();
+
+  signals.get('SIGTERM')!();
+  await vi.advanceTimersByTimeAsync(4_999);
+  expect(mocks.stopQueue).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(mocks.stopQueue).toHaveBeenCalledOnce();
+  expect(mocks.closeQueueDashboard).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(44_999);
+  expect(exit).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+  expect(mocks.loggerError).toHaveBeenCalledWith(
+    'Failed to stop PgBoss queue cleanly during shutdown',
+    { error: new Error('PgBoss queue stop timed out after 45000ms') }
+  );
+  expect(vi.getTimerCount()).toBe(0);
 });

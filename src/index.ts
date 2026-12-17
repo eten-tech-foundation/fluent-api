@@ -9,44 +9,14 @@ import { verifyBlobStorageOnBoot } from '@/lib/blob-storage';
 import { startDeadLetterMonitor } from '@/lib/dead-letter-queues';
 import { stopHttpAdmissionAndDrain } from '@/lib/http-shutdown';
 import { logger } from '@/lib/logger';
-import { initializeQueueWithRetry, stopQueue } from '@/lib/queue';
+import { initializeQueueWithRetry } from '@/lib/queue';
 import { closeQueueDashboard } from '@/lib/queue-dashboard';
+import { stopQueueWithTimeout } from '@/lib/queue-shutdown';
+import { withTimeout } from '@/lib/with-timeout';
 
 import app from './app';
 
 const SHUTDOWN_DASHBOARD_TIMEOUT_MS = 5_000;
-const SHUTDOWN_QUEUE_TIMEOUT_MS = 45_000;
-
-function runBoundedShutdownStep(
-  task: () => Promise<void>,
-  timeoutMs: number,
-  label: string
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      reject(new Error(`${label} timed out after ${timeoutMs}ms`));
-    }, timeoutMs);
-    timer.unref?.();
-
-    task().then(
-      () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve();
-      },
-      (error: unknown) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        reject(error);
-      }
-    );
-  });
-}
 
 // The listener opens before any external dependency is touched: Azure's
 // startup probe kills the container if the port isn't open in time, and a
@@ -132,15 +102,21 @@ async function startServer() {
           }
         );
 
-        await Promise.all([monitorStopped, httpStopped]);
+        // A failed drain must still give the other drain and both pools time to close.
+        const drains = await Promise.allSettled([monitorStopped, httpStopped]);
+        for (const drain of drains) {
+          if (drain.status === 'rejected') {
+            logger.error('Failed to drain active work during shutdown', { error: drain.reason });
+          }
+        }
 
         const [dashboardResult, queueResult] = await Promise.allSettled([
-          runBoundedShutdownStep(
-            closeQueueDashboard,
+          withTimeout(
+            closeQueueDashboard(),
             SHUTDOWN_DASHBOARD_TIMEOUT_MS,
             'Queue dashboard close'
           ),
-          runBoundedShutdownStep(stopQueue, SHUTDOWN_QUEUE_TIMEOUT_MS, 'PgBoss queue stop'),
+          stopQueueWithTimeout(),
         ]);
         if (dashboardResult.status === 'rejected') {
           logger.error('Failed to close queue dashboard cleanly during shutdown', {
@@ -152,7 +128,9 @@ async function startServer() {
             error: queueResult.reason,
           });
         }
-        if (dashboardResult.status === 'rejected' || queueResult.status === 'rejected') {
+        if (
+          [...drains, dashboardResult, queueResult].some((result) => result.status === 'rejected')
+        ) {
           process.exit(1);
           return;
         }
