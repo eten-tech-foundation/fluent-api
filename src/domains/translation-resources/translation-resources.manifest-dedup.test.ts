@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   AQUIFER_MAX_SEARCH_PAGES,
-  clearAquiferResourceCache,
+  clearAquiferResourceInFlight,
 } from '@/lib/services/aquifer/aquifer.client';
 import { ErrorCode } from '@/lib/types';
 
@@ -54,18 +54,18 @@ function parseDetailId(url: string): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
-describe('translation-resources manifest Aquifer detail reuse (#536)', () => {
+describe('translation-resources manifest Aquifer detail deduplication (#536)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    clearAquiferResourceCache();
+    clearAquiferResourceInFlight();
   });
 
   afterEach(() => {
     vi.useRealTimers();
-    clearAquiferResourceCache();
+    clearAquiferResourceInFlight();
   });
 
-  it('reuses detail fetches across overlapping chapters while preserving per-chapter items and distinct resources', async () => {
+  it('coalesces detail fetches across concurrent overlapping chapters while preserving per-chapter items and distinct resources', async () => {
     const detailCalls = new Map<number, number>();
     const hitsByChapter: Record<number, ReturnType<typeof makeSearchHit>[]> = {
       1: [makeSearchHit(101, 'Faith'), makeSearchHit(102, 'Grace')],
@@ -121,7 +121,7 @@ describe('translation-resources manifest Aquifer detail reuse (#536)', () => {
     expect(ch2.ok).toBe(true);
     if (!ch1.ok || !ch2.ok) return;
 
-    // Shared resource 101 was fetched once despite concurrent overlapping chapters;
+    // Shared resource 101 was coalesced across concurrent overlapping chapters;
     // distinct resources 102 and 103 were each fetched once.
     expect(detailCalls.get(101)).toBe(1);
     expect(detailCalls.get(102)).toBe(1);
@@ -150,9 +150,65 @@ describe('translation-resources manifest Aquifer detail reuse (#536)', () => {
     expect(ch2.data.items[1]?.licenseInfo).toEqual({ title: 'License for Mercy' });
   });
 
-  it('reuses detail fetches from metadata-only manifest to Download includeContent=true without caching manifests', async () => {
-    let searchCalls = 0;
+  it('deduplicates repeated content ids within a single manifest across hits and configs', async () => {
     const detailCalls = new Map<number, number>();
+    const detailsById: Record<number, ReturnType<typeof makeResourceDetails>> = {
+      101: makeResourceDetails(101, 'Faith', 'Repeated faith body'),
+      102: makeResourceDetails(102, 'Grace', 'Distinct grace body'),
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/resources/search')) {
+        const collection = url.searchParams.get('ResourceCollectionCode');
+        // Repeat id 101 multiple times within TN (beyond HYDRATE_CONCURRENCY=5) and again in TW.
+        const items =
+          collection === 'UWTranslationNotes'
+            ? [
+                makeSearchHit(101, 'Faith', 'UWTranslationNotes'),
+                makeSearchHit(102, 'Grace', 'UWTranslationNotes'),
+                ...Array.from({ length: 8 }, () =>
+                  makeSearchHit(101, 'Faith', 'UWTranslationNotes')
+                ),
+              ]
+            : collection === 'UWTranslationWords'
+              ? [makeSearchHit(101, 'Faith', 'UWTranslationWords')]
+              : [];
+        return jsonResponse({
+          totalItemCount: items.length,
+          returnedItemCount: items.length,
+          offset: 0,
+          items,
+        });
+      }
+      const id = parseDetailId(url.pathname);
+      if (id !== undefined && detailsById[id]) {
+        detailCalls.set(id, (detailCalls.get(id) ?? 0) + 1);
+        return jsonResponse(detailsById[id]);
+      }
+      return jsonResponse({ message: 'unexpected' }, 404);
+    });
+
+    const manifest = await getPrepareOfflineManifest({
+      projectId: 10,
+      languageCode: 'eng',
+      bookCode: 'MRK',
+      startChapter: 1,
+      endChapter: 1,
+      includeContent: true,
+    });
+
+    expect(manifest.ok).toBe(true);
+    if (!manifest.ok) return;
+
+    expect(manifest.data.items).toHaveLength(11);
+    expect(detailCalls.get(101)).toBe(1);
+    expect(detailCalls.get(102)).toBe(1);
+  });
+
+  it('re-fetches details on sequential metadata-to-download and surfaces fresh upstream denial then recovery', async () => {
+    let searchCalls = 0;
+    let detailAttempts = 0;
     const details101 = makeResourceDetails(101, 'Faith', 'Full faith TipTap payload');
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -170,7 +226,10 @@ describe('translation-resources manifest Aquifer detail reuse (#536)', () => {
       }
       const id = parseDetailId(url.pathname);
       if (id === 101) {
-        detailCalls.set(id, (detailCalls.get(id) ?? 0) + 1);
+        detailAttempts += 1;
+        if (detailAttempts === 2) {
+          return jsonResponse({ message: 'Forbidden' }, 403);
+        }
         return jsonResponse(details101);
       }
       return jsonResponse({ message: 'unexpected' }, 404);
@@ -184,7 +243,12 @@ describe('translation-resources manifest Aquifer detail reuse (#536)', () => {
       endChapter: 1,
       includeContent: false,
     });
-    const download = await getPrepareOfflineManifest({
+    expect(metadata.ok).toBe(true);
+    if (!metadata.ok) return;
+    expect(metadata.data.items[0]?.serializedContent).toBeUndefined();
+
+    // Sequential follow-up hits upstream again: a fresh denial is surfaced rather than masked.
+    const deniedDownload = await getPrepareOfflineManifest({
       projectId: 10,
       languageCode: 'eng',
       bookCode: 'MRK',
@@ -192,20 +256,32 @@ describe('translation-resources manifest Aquifer detail reuse (#536)', () => {
       endChapter: 1,
       includeContent: true,
     });
+    expect(deniedDownload.ok).toBe(false);
+    if (!deniedDownload.ok) {
+      expect(deniedDownload.error.code).toBe(ErrorCode.AQUIFER_SERVICE_UNAVAILABLE);
+      expect(deniedDownload.error.message).toContain('HTTP 403');
+    }
 
-    expect(metadata.ok).toBe(true);
-    expect(download.ok).toBe(true);
-    if (!metadata.ok || !download.ok) return;
+    // Once upstream recovers, the next Download request succeeds with matching byte totals.
+    const recoveredDownload = await getPrepareOfflineManifest({
+      projectId: 10,
+      languageCode: 'eng',
+      bookCode: 'MRK',
+      startChapter: 1,
+      endChapter: 1,
+      includeContent: true,
+    });
+    expect(recoveredDownload.ok).toBe(true);
+    if (!recoveredDownload.ok) return;
 
-    // Manifest searches ran for both requests (5 configs x 2 manifests = 10),
-    // while resource 101 details were fetched once and reused for Download.
-    expect(searchCalls).toBe(10);
-    expect(detailCalls.get(101)).toBe(1);
-
-    expect(metadata.data.items[0]?.serializedContent).toBeUndefined();
-    expect(download.data.items[0]?.serializedContent).toBe(JSON.stringify(details101.content));
-    expect(metadata.data.items[0]?.bytesTotal).toBe(download.data.items[0]?.bytesTotal);
-    expect(metadata.data.totalBytes).toBe(download.data.totalBytes);
+    // 5 configs for metadata + 2 configs before TW detail 403 short-circuits + 5 for recovered download.
+    expect(searchCalls).toBe(12);
+    expect(detailAttempts).toBe(3);
+    expect(recoveredDownload.data.items[0]?.serializedContent).toBe(
+      JSON.stringify(details101.content)
+    );
+    expect(metadata.data.items[0]?.bytesTotal).toBe(recoveredDownload.data.items[0]?.bytesTotal);
+    expect(metadata.data.totalBytes).toBe(recoveredDownload.data.totalBytes);
   });
 
   it('fails closed on HTTP 429 without caching the error and recovers on retry', async () => {
@@ -260,21 +336,9 @@ describe('translation-resources manifest Aquifer detail reuse (#536)', () => {
     if (!retried.ok) return;
     expect(retried.data.items).toHaveLength(1);
     expect(detailAttempts).toBe(2);
-
-    // Follow-up Download reuses the recovered detail fetch.
-    const download = await getPrepareOfflineManifest({
-      projectId: 10,
-      languageCode: 'eng',
-      bookCode: 'MRK',
-      startChapter: 1,
-      endChapter: 1,
-      includeContent: true,
-    });
-    expect(download.ok).toBe(true);
-    expect(detailAttempts).toBe(2);
   });
 
-  it('preserves fail-closed truncated manifests without caching manifest state while reusing details', async () => {
+  it('preserves fail-closed truncated manifests without caching manifest state while deduplicating repeated ids per manifest', async () => {
     const details101 = makeResourceDetails(101, 'Faith', 'Body');
     let isTruncated = true;
     let tnSearchPageCalls = 0;
@@ -334,10 +398,10 @@ describe('translation-resources manifest Aquifer detail reuse (#536)', () => {
     expect(firstManifest.data.truncated).toBe(true);
     expect(tnSearchPageCalls).toBe(AQUIFER_MAX_SEARCH_PAGES);
     expect(totalSearchCalls).toBe(AQUIFER_MAX_SEARCH_PAGES + 4);
+    // All 2,000 repeated hits for id 101 within the first manifest collapsed into 1 detail fetch.
     expect(detailCalls).toBe(1);
 
-    // Flip upstream search completeness on an identical second manifest request:
-    // search must run again (no manifest caching), while detail 101 is still reused.
+    // Second sequential manifest runs fresh search and fresh detail fetch (no settled cross-request cache).
     isTruncated = false;
     const secondManifest = await getPrepareOfflineManifest(manifestParams);
     expect(secondManifest.ok).toBe(true);
@@ -347,7 +411,7 @@ describe('translation-resources manifest Aquifer detail reuse (#536)', () => {
     expect(secondManifest.data.items[0]?.aquiferContentId).toBe(101);
     expect(tnSearchPageCalls).toBe(AQUIFER_MAX_SEARCH_PAGES + 1);
     expect(totalSearchCalls).toBe(AQUIFER_MAX_SEARCH_PAGES + 9);
-    expect(detailCalls).toBe(1);
+    expect(detailCalls).toBe(2);
     expect(fetchSpy).toHaveBeenCalledTimes(totalSearchCalls + detailCalls);
   });
 });

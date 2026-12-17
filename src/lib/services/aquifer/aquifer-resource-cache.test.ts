@@ -3,12 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import env from '@/env';
 import { err, ErrorCode, ok } from '@/lib/types';
 
-import { createBoundedResourceCache } from './aquifer-resource-cache';
-import {
-  AQUIFER_RESOURCE_CACHE_TTL_MS,
-  clearAquiferResourceCache,
-  getResource,
-} from './aquifer.client';
+import { createInFlightResourceCoalescer } from './aquifer-resource-cache';
+import { clearAquiferResourceInFlight, getResource } from './aquifer.client';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -27,211 +23,205 @@ const detailsBody = {
   language: { id: 1, code: 'eng', displayName: 'English', scriptDirection: 'LTR' },
 };
 
-describe('createBoundedResourceCache', () => {
-  it('reuses cached ok values within TTL and isolates distinct keys', async () => {
-    let now = 1_000;
-    const cache = createBoundedResourceCache<string>({
-      ttlMs: 5_000,
-      maxEntries: 10,
-      now: () => now,
-    });
-    const fetcher = vi.fn(async (label: string) => ok(label));
+describe('createInFlightResourceCoalescer', () => {
+  it('coalesces concurrent in-flight requests for the same key and isolates unrelated keys', async () => {
+    const coalescer = createInFlightResourceCoalescer<string>();
+    const resolvers = new Map<string, (value: ReturnType<typeof ok<string>>) => void>();
 
-    const first = await cache.getOrFetch('k1', () => fetcher('v1'));
-    const second = await cache.getOrFetch('k1', () => fetcher('v1-again'));
-    const distinct = await cache.getOrFetch('k2', () => fetcher('v2'));
+    const fetcher = vi.fn(
+      (key: string) =>
+        new Promise<ReturnType<typeof ok<string>>>((resolve) => {
+          resolvers.set(key, resolve);
+        })
+    );
 
+    const sharedFirst = coalescer.getOrFetch('k1', () => fetcher('k1'));
+    const sharedSecond = coalescer.getOrFetch('k1', () => fetcher('k1'));
+    const unrelated = coalescer.getOrFetch('k2', () => fetcher('k2'));
+
+    expect(fetcher).toHaveBeenCalledTimes(2);
+
+    resolvers.get('k1')?.(ok('v1'));
+    resolvers.get('k2')?.(ok('v2'));
+
+    const [first, second, distinct] = await Promise.all([sharedFirst, sharedSecond, unrelated]);
     expect(first).toEqual(ok('v1'));
     expect(second).toEqual(ok('v1'));
     expect(distinct).toEqual(ok('v2'));
-    expect(fetcher).toHaveBeenCalledTimes(2);
-
-    now += 5_000;
-    const refreshed = await cache.getOrFetch('k1', () => fetcher('v1-refreshed'));
-    expect(refreshed).toEqual(ok('v1-refreshed'));
-    expect(fetcher).toHaveBeenCalledTimes(3);
   });
 
-  it('deduplicates concurrent in-flight requests for the same key', async () => {
-    const cache = createBoundedResourceCache<string>({
-      ttlMs: 5_000,
-      maxEntries: 10,
-    });
-
-    let resolveFetch!: (value: ReturnType<typeof ok<string>>) => void;
-    const fetcher = vi.fn(
-      () =>
-        new Promise<ReturnType<typeof ok<string>>>((resolve) => {
-          resolveFetch = resolve;
-        })
-    );
-
-    const firstPromise = cache.getOrFetch('shared', fetcher);
-    const secondPromise = cache.getOrFetch('shared', fetcher);
-    expect(fetcher).toHaveBeenCalledTimes(1);
-
-    resolveFetch(ok('payload'));
-    const [first, second] = await Promise.all([firstPromise, secondPromise]);
-    expect(first).toEqual(ok('payload'));
-    expect(second).toEqual(ok('payload'));
-  });
-
-  it('never caches error results and lets subsequent retries recover', async () => {
-    const cache = createBoundedResourceCache<string>({
-      ttlMs: 5_000,
-      maxEntries: 10,
-    });
+  it('does not cache settled results so a subsequent denial and later recovery hit upstream', async () => {
+    const coalescer = createInFlightResourceCoalescer<string>();
     const fetcher = vi
       .fn()
+      .mockResolvedValueOnce(ok('initial'))
       .mockResolvedValueOnce(err(ErrorCode.AQUIFER_SERVICE_UNAVAILABLE))
       .mockResolvedValueOnce(ok('recovered'));
 
-    const failed = await cache.getOrFetch('k1', fetcher);
-    expect(failed.ok).toBe(false);
+    const first = await coalescer.getOrFetch('k1', fetcher);
+    const denied = await coalescer.getOrFetch('k1', fetcher);
+    const recovered = await coalescer.getOrFetch('k1', fetcher);
 
-    const recovered = await cache.getOrFetch('k1', fetcher);
+    expect(first).toEqual(ok('initial'));
+    expect(denied.ok).toBe(false);
     expect(recovered).toEqual(ok('recovered'));
-
-    const reused = await cache.getOrFetch('k1', fetcher);
-    expect(reused).toEqual(ok('recovered'));
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher).toHaveBeenCalledTimes(3);
   });
 
-  it('evicts the least-recently-used entry when maxEntries is reached', async () => {
-    const cache = createBoundedResourceCache<string>({
-      ttlMs: 5_000,
-      maxEntries: 2,
-    });
-    const fetcher = vi.fn(async (value: string) => ok(value));
+  it('detaches pending requests on clear without disrupting a newer in-flight request', async () => {
+    const coalescer = createInFlightResourceCoalescer<string>();
 
-    await cache.getOrFetch('k1', () => fetcher('v1'));
-    await cache.getOrFetch('k2', () => fetcher('v2'));
-    // Touch k1 so k2 becomes least-recently-used.
-    await cache.getOrFetch('k1', () => fetcher('v1-unused'));
-    await cache.getOrFetch('k3', () => fetcher('v3'));
-
-    expect(fetcher).toHaveBeenCalledTimes(3);
-
-    // k1 should still be cached; k2 was evicted and must re-fetch.
-    await cache.getOrFetch('k1', () => fetcher('v1-unused'));
-    expect(fetcher).toHaveBeenCalledTimes(3);
-
-    await cache.getOrFetch('k2', () => fetcher('v2-refetched'));
-    expect(fetcher).toHaveBeenCalledTimes(4);
-  });
-
-  it('prevents an in-flight fetch started before clear from populating the cache', async () => {
-    const cache = createBoundedResourceCache<string>({
-      ttlMs: 5_000,
-      maxEntries: 10,
-    });
-
-    let resolveFetch!: (value: ReturnType<typeof ok<string>>) => void;
+    let resolveFirst!: (value: ReturnType<typeof ok<string>>) => void;
+    let resolveSecond!: (value: ReturnType<typeof ok<string>>) => void;
     const firstFetcher = vi.fn(
       () =>
         new Promise<ReturnType<typeof ok<string>>>((resolve) => {
-          resolveFetch = resolve;
+          resolveFirst = resolve;
+        })
+    );
+    const secondFetcher = vi.fn(
+      () =>
+        new Promise<ReturnType<typeof ok<string>>>((resolve) => {
+          resolveSecond = resolve;
         })
     );
 
-    const pending = cache.getOrFetch('k1', firstFetcher);
-    cache.clear();
-    resolveFetch(ok('stale'));
-    await pending;
+    const firstPending = coalescer.getOrFetch('k1', firstFetcher);
+    coalescer.clear();
 
-    const secondFetcher = vi.fn(async () => ok('fresh'));
-    const result = await cache.getOrFetch('k1', secondFetcher);
-    expect(result).toEqual(ok('fresh'));
+    const secondPending = coalescer.getOrFetch('k1', secondFetcher);
+    const joinedSecond = coalescer.getOrFetch('k1', secondFetcher);
     expect(secondFetcher).toHaveBeenCalledTimes(1);
+
+    resolveFirst(ok('stale'));
+    await firstPending;
+
+    // Resolving the cleared first request must not evict the active second request.
+    const joinedAfterFirstSettled = coalescer.getOrFetch('k1', secondFetcher);
+    expect(secondFetcher).toHaveBeenCalledTimes(1);
+
+    resolveSecond(ok('fresh'));
+    const [second, joined, afterFirst] = await Promise.all([
+      secondPending,
+      joinedSecond,
+      joinedAfterFirstSettled,
+    ]);
+    expect(second).toEqual(ok('fresh'));
+    expect(joined).toEqual(ok('fresh'));
+    expect(afterFirst).toEqual(ok('fresh'));
   });
 });
 
-describe('aquifer.client getResource detail reuse', () => {
+describe('aquifer.client getResource in-flight coalescing', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    clearAquiferResourceCache();
+    clearAquiferResourceInFlight();
   });
 
   afterEach(() => {
     vi.useRealTimers();
-    clearAquiferResourceCache();
+    clearAquiferResourceInFlight();
   });
 
-  it('reuses successful detail fetches across concurrent and repeated calls until TTL expires', async () => {
-    vi.useFakeTimers();
+  it('coalesces concurrent overlapping calls for the same id while keeping unrelated ids independent', async () => {
+    const resolvers = new Map<number, (response: Response) => void>();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const id = Number(String(input).split('/').pop());
+      return new Promise<Response>((resolve) => {
+        resolvers.set(id, resolve);
+      });
+    });
+
+    const first101 = getResource(101);
+    const second101 = getResource(101);
+    const unrelated102 = getResource(102);
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    resolvers.get(101)?.(jsonResponse({ ...detailsBody, id: 101, name: 'item-101' }));
+    resolvers.get(102)?.(jsonResponse({ ...detailsBody, id: 102, name: 'item-102' }));
+
+    const [r1, r2, r3] = await Promise.all([first101, second101, unrelated102]);
+    expect(r1.ok).toBe(true);
+    expect(r2.ok).toBe(true);
+    expect(r3.ok).toBe(true);
+    if (r1.ok && r2.ok && r3.ok) {
+      expect(r1.data.name).toBe('item-101');
+      expect(r2.data.name).toBe('item-101');
+      expect(r3.data.name).toBe('item-102');
+    }
+  });
+
+  it('surfaces a fresh upstream denial after a prior success and recovers on a later success', async () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
-      .mockImplementation(async () => jsonResponse(detailsBody));
+      .mockResolvedValueOnce(jsonResponse({ ...detailsBody, name: 'initial-ok' }))
+      .mockResolvedValueOnce(jsonResponse({ message: 'Forbidden' }, 403))
+      .mockResolvedValueOnce(jsonResponse({ ...detailsBody, name: 'recovered-ok' }));
 
-    const [first, second] = await Promise.all([getResource(101), getResource(101)]);
-    const third = await getResource(101);
+    const initial = await getResource(101);
+    expect(initial.ok).toBe(true);
+    if (initial.ok) {
+      expect(initial.data.name).toBe('initial-ok');
+    }
 
-    expect(first.ok).toBe(true);
-    expect(second.ok).toBe(true);
-    expect(third.ok).toBe(true);
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const denied = await getResource(101);
+    expect(denied.ok).toBe(false);
+    if (!denied.ok) {
+      expect(denied.error.code).toBe(ErrorCode.AQUIFER_SERVICE_UNAVAILABLE);
+      expect(denied.error.message).toContain('HTTP 403');
+    }
 
-    vi.advanceTimersByTime(AQUIFER_RESOURCE_CACHE_TTL_MS);
-    const refreshed = await getResource(101);
-    expect(refreshed.ok).toBe(true);
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const recovered = await getResource(101);
+    expect(recovered.ok).toBe(true);
+    if (recovered.ok) {
+      expect(recovered.data.name).toBe('recovered-ok');
+    }
+
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
   });
 
-  it('scopes cached detail fetches by content id and normalized upstream base URL', async () => {
+  it('scopes in-flight coalescing by normalized upstream base URL', async () => {
     const originalUrl = env.AQUIFER_API_URL;
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const id = Number(String(input).split('/').pop());
-      return jsonResponse({ ...detailsBody, id, name: `item-${id}` });
+    const resolvers = new Map<string, (response: Response) => void>();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const href = new URL(String(input)).href;
+      return new Promise<Response>((resolve) => {
+        resolvers.set(href, resolve);
+      });
     });
 
     try {
       env.AQUIFER_API_URL = 'https://aquifer.example.test';
-      await getResource(101);
-      await getResource(102);
-      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      const first = getResource(101);
 
-      // Equivalent URL with uppercase host, default HTTPS port, and trailing slash hits cache.
+      // Equivalent URL with uppercase host, default HTTPS port, and trailing slash coalesces.
       env.AQUIFER_API_URL = 'https://AQUIFER.EXAMPLE.TEST:443/';
-      await getResource(101);
-      expect(fetchSpy).toHaveBeenCalledTimes(2);
-
-      env.AQUIFER_API_URL = 'https://other-aquifer.example.test';
-      await getResource(101);
-      expect(fetchSpy).toHaveBeenCalledTimes(3);
-    } finally {
-      env.AQUIFER_API_URL = originalUrl;
-    }
-  });
-
-  it('does not reuse warm cached details after upstream API key changes', async () => {
-    const originalKey = env.AQUIFER_API_KEY;
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-      const headers = init?.headers as Record<string, string> | undefined;
-      const apiKey = headers?.['api-key'] ?? 'unknown';
-      return jsonResponse({ ...detailsBody, name: `payload-for-${apiKey}` });
-    });
-
-    try {
-      env.AQUIFER_API_KEY = 'synthetic-aquifer-key-alpha';
-      const first = await getResource(101);
-      const warmHit = await getResource(101);
-      expect(first.ok).toBe(true);
-      expect(warmHit.ok).toBe(true);
-      if (first.ok && warmHit.ok) {
-        expect(first.data.name).toBe('payload-for-synthetic-aquifer-key-alpha');
-        expect(warmHit.data.name).toBe('payload-for-synthetic-aquifer-key-alpha');
-      }
+      const coalesced = getResource(101);
       expect(fetchSpy).toHaveBeenCalledTimes(1);
 
-      env.AQUIFER_API_KEY = 'synthetic-aquifer-key-beta';
-      const rotated = await getResource(101);
-      expect(rotated.ok).toBe(true);
-      if (rotated.ok) {
-        expect(rotated.data.name).toBe('payload-for-synthetic-aquifer-key-beta');
-      }
+      env.AQUIFER_API_URL = 'https://other-aquifer.example.test';
+      const distinctHost = getResource(101);
       expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+      resolvers.get('https://aquifer.example.test/resources/101')?.(
+        jsonResponse({ ...detailsBody, name: 'primary-host' })
+      );
+      resolvers.get('https://other-aquifer.example.test/resources/101')?.(
+        jsonResponse({ ...detailsBody, name: 'other-host' })
+      );
+
+      const [r1, r2, r3] = await Promise.all([first, coalesced, distinctHost]);
+      expect(r1.ok).toBe(true);
+      expect(r2.ok).toBe(true);
+      expect(r3.ok).toBe(true);
+      if (r1.ok && r2.ok && r3.ok) {
+        expect(r1.data.name).toBe('primary-host');
+        expect(r2.data.name).toBe('primary-host');
+        expect(r3.data.name).toBe('other-host');
+      }
     } finally {
-      env.AQUIFER_API_KEY = originalKey;
+      env.AQUIFER_API_URL = originalUrl;
     }
   });
 
@@ -292,7 +282,7 @@ describe('aquifer.client getResource detail reuse', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
-  it('fails closed when AQUIFER_API_KEY is missing even after a resource was cached', async () => {
+  it('fails closed when AQUIFER_API_KEY is missing even after a prior success', async () => {
     const originalKey = env.AQUIFER_API_KEY;
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(detailsBody));
 
@@ -315,7 +305,7 @@ describe('aquifer.client getResource detail reuse', () => {
     }
   });
 
-  it('fails closed on invalid config even after a resource was cached', async () => {
+  it('fails closed on invalid config even after a prior success', async () => {
     const originalUrl = env.AQUIFER_API_URL;
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(detailsBody));
 

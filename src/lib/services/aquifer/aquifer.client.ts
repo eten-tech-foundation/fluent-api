@@ -20,7 +20,7 @@ import type {
   AquiferSearchResourcesParams,
 } from './aquifer.types';
 
-import { createBoundedResourceCache } from './aquifer-resource-cache';
+import { createInFlightResourceCoalescer } from './aquifer-resource-cache';
 import {
   aquiferAssociationResponseSchema,
   aquiferBibleSchema,
@@ -35,23 +35,16 @@ import {
 const DEFAULT_TIMEOUT_MS = 30_000;
 /** Hard cap on search pagination to avoid unbounded Aquifer fan-out. */
 export const AQUIFER_MAX_SEARCH_PAGES = 20;
-/** Short-lived TTL for successful Aquifer resource detail fetches (5 minutes). */
-export const AQUIFER_RESOURCE_CACHE_TTL_MS = 5 * 60 * 1000;
-/** Upper bound on cached Aquifer resource detail entries to cap memory usage. */
-const AQUIFER_RESOURCE_CACHE_MAX_ENTRIES = 1_000;
 /** Cap on upstream body text echoed into logs. */
 const MAX_LOGGED_BODY_CHARS = 300;
 /** Cap on zod issues echoed into logs. */
 const MAX_LOGGED_SCHEMA_ISSUES = 3;
 
-const resourceDetailsCache = createBoundedResourceCache<AquiferResourceDetails>({
-  ttlMs: AQUIFER_RESOURCE_CACHE_TTL_MS,
-  maxEntries: AQUIFER_RESOURCE_CACHE_MAX_ENTRIES,
-});
+const resourceDetailsCoalescer = createInFlightResourceCoalescer<AquiferResourceDetails>();
 
-/** Clear the in-memory Aquifer resource details cache (used by tests). */
-export function clearAquiferResourceCache(): void {
-  resourceDetailsCache.clear();
+/** Clear tracked in-flight Aquifer resource detail requests (used by tests). */
+export function clearAquiferResourceInFlight(): void {
+  resourceDetailsCoalescer.clear();
 }
 
 /** Secret-bearing fields an upstream might echo back into an error body. */
@@ -92,7 +85,7 @@ function buildUrl(path: string, query?: URLSearchParams): string {
   return `${base}${normalizedPath}${qs}`;
 }
 
-function buildResourceCacheKey(path: string, apiKey: string): string {
+function buildResourceInFlightKey(path: string, apiKey: string): string {
   const normalizedUrl = new URL(buildUrl(path)).href;
   const keyDigest = createHash('sha256').update(apiKey).digest('hex');
   return `${normalizedUrl}\0${keyDigest}`;
@@ -274,16 +267,17 @@ export async function searchResources(
 
 /**
  * Fetch a single Aquifer resource by content id (TipTap body or media URLs).
- * Reuses successful detail fetches across overlapping and concurrent requests
- * within a bounded short-lived cache; errors are never cached.
+ * Coalesces concurrent in-flight requests scoped by content id, normalized
+ * upstream URL, and API key without caching settled results across later
+ * requests, so fresh upstream refusals are never masked by a prior success.
  */
 export async function getResource(contentId: number): Promise<Result<AquiferResourceDetails>> {
   const path = `/resources/${contentId}`;
   const configError = validateAquiferConfig(path);
   if (configError) return configError;
 
-  const cacheKey = buildResourceCacheKey(path, env.AQUIFER_API_KEY!);
-  return resourceDetailsCache.getOrFetch(cacheKey, () =>
+  const inFlightKey = buildResourceInFlightKey(path, env.AQUIFER_API_KEY!);
+  return resourceDetailsCoalescer.getOrFetch(inFlightKey, () =>
     aquiferGet(path, aquiferResourceDetailsSchema)
   );
 }

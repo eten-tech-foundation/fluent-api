@@ -482,6 +482,21 @@ export async function getPrepareOfflineManifest(params: {
   const range: ChapterRange = { bookCode, startChapter, endChapter };
   const items: PrepareOfflineManifestItem[] = [];
   let truncated = false;
+  const manifestDetailsById = new Map<number, Promise<Result<AquiferResourceDetails>>>();
+
+  const fetchManifestResource = (contentId: number): Promise<Result<AquiferResourceDetails>> => {
+    const existing = manifestDetailsById.get(contentId);
+    if (existing) return existing;
+
+    const pending = getResource(contentId).then((result) => {
+      if (!result.ok) {
+        manifestDetailsById.delete(contentId);
+      }
+      return result;
+    });
+    manifestDetailsById.set(contentId, pending);
+    return pending;
+  };
 
   for (const config of MANIFEST_SEARCH_CONFIGS) {
     const search = await searchAllResources({
@@ -520,7 +535,7 @@ export async function getPrepareOfflineManifest(params: {
       search.data.items,
       HYDRATE_CONCURRENCY,
       async (searchItem) => {
-        const details = await getResource(searchItem.id);
+        const details = await fetchManifestResource(searchItem.id);
         if (!details.ok) return details;
         return ok({ searchItem, details: details.data });
       },
