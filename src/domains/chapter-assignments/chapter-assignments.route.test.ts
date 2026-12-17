@@ -69,18 +69,19 @@ vi.mock('./chapter-assignments.service', () => ({
   getChapterAssignmentWithAuthContext: vi.fn(),
   claimChapterAssignment: vi.fn(),
   submitChapterAssignment: vi.fn(),
-  toChapterAssignmentResponse: vi.fn((record) => record),
+  toChapterAssignmentResponse: vi.fn((record, stageEnteredAt = null) => ({
+    ...record,
+    stageEnteredAt,
+  })),
+  buildChapterAssignmentResponse: vi.fn(async (record) => ({
+    ...record,
+    stageEnteredAt: null,
+  })),
 }));
 
 const TRANSLATOR = {
   id: 10,
   email: 'translator@example.com',
-  status: 'verified' as const,
-};
-
-const PM = {
-  id: 20,
-  email: 'pm@example.com',
   status: 'verified' as const,
 };
 
@@ -102,7 +103,7 @@ function claimChapter(chapterAssignmentId: number) {
   });
 }
 
-describe('pOST /chapter-assignments/:id/claim', () => {
+describe('POST /chapter-assignments/:id/claim', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     allowClaimAccess.value = true;
@@ -116,7 +117,7 @@ describe('pOST /chapter-assignments/:id/claim', () => {
 
   it('returns 200 with draft assignment when translator claims successfully', async () => {
     asUser(TRANSLATOR, [PERMISSIONS.CONTENT_UPDATE]);
-    (chapterAssignmentService.claimChapterAssignment as any).mockResolvedValue({
+    vi.mocked(chapterAssignmentService.claimChapterAssignment).mockResolvedValue({
       ok: true,
       data: {
         id: 1,
@@ -129,6 +130,8 @@ describe('pOST /chapter-assignments/:id/claim', () => {
         status: 'draft',
         submittedTime: null,
         hasClaimConflict: false,
+        claimConflictUserId: null,
+        stageEnteredAt: null,
         createdAt: new Date(),
         updatedAt: new Date(),
       },
@@ -145,7 +148,7 @@ describe('pOST /chapter-assignments/:id/claim', () => {
 
   it('returns 200 with hasClaimConflict when another user won the race', async () => {
     asUser(TRANSLATOR, [PERMISSIONS.CONTENT_UPDATE]);
-    (chapterAssignmentService.claimChapterAssignment as any).mockResolvedValue({
+    vi.mocked(chapterAssignmentService.claimChapterAssignment).mockResolvedValue({
       ok: true,
       data: {
         id: 1,
@@ -158,6 +161,8 @@ describe('pOST /chapter-assignments/:id/claim', () => {
         status: 'draft',
         submittedTime: null,
         hasClaimConflict: true,
+        claimConflictUserId: 10,
+        stageEnteredAt: null,
         createdAt: new Date(),
         updatedAt: new Date(),
       },
@@ -167,19 +172,45 @@ describe('pOST /chapter-assignments/:id/claim', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.hasClaimConflict).toBe(true);
+    expect(body.claimConflictUserId).toBe(10);
+    expect(body.assignedUserId).toBe(99);
   });
 
-  it('returns 404 when chapter is already assigned to someone else (policy blocks)', async () => {
+  it('returns 200 with durable conflict when reconnecting after PM assign', async () => {
     asUser(TRANSLATOR, [PERMISSIONS.CONTENT_UPDATE]);
-    allowClaimAccess.value = false;
+    vi.mocked(chapterAssignmentService.claimChapterAssignment).mockResolvedValue({
+      ok: true,
+      data: {
+        id: 1,
+        projectUnitId: 1,
+        bibleId: 1,
+        bookId: 1,
+        chapterNumber: 1,
+        assignedUserId: 99,
+        peerCheckerId: 88,
+        status: 'draft',
+        submittedTime: null,
+        hasClaimConflict: true,
+        claimConflictUserId: 10,
+        stageEnteredAt: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
 
     const res = await claimChapter(1);
-    expect(res.status).toBe(404);
-    expect(chapterAssignmentService.claimChapterAssignment).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.hasClaimConflict).toBe(true);
+    expect(body.claimConflictUserId).toBe(10);
+    expect(body.assignedUserId).toBe(99);
+    expect(body.peerCheckerId).toBe(88);
   });
 
-  it('returns 404 when a PM with content:assign tries to claim', async () => {
-    asUser(PM, [PERMISSIONS.CONTENT_ASSIGN, PERMISSIONS.CONTENT_UPDATE]);
+  // Which status a denied claim gets (403 or 404) is tested on the real middleware in
+  // chapter-assignment-auth.middleware.test.ts; here the middleware is a stub.
+  it('passes the middleware answer through without calling the service', async () => {
+    asUser(TRANSLATOR, [PERMISSIONS.CONTENT_UPDATE]);
     allowClaimAccess.value = false;
 
     const res = await claimChapter(1);
@@ -188,7 +219,7 @@ describe('pOST /chapter-assignments/:id/claim', () => {
   });
 });
 
-describe('pATCH /chapter-assignments/:id/submit', () => {
+describe('PATCH /chapter-assignments/:id/submit', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     allowClaimAccess.value = true;

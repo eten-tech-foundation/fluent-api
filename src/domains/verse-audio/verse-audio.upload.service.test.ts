@@ -5,6 +5,7 @@ import { audioBlobName, uploadVerseAudio } from '@/lib/audio-storage';
 import { err, ErrorCode, ok } from '@/lib/types';
 
 import * as storageRepo from './storage-objects.repository';
+import * as takesRepo from './verse-audio-takes.repository';
 import * as repo from './verse-audio.repository';
 import { uploadRecording } from './verse-audio.service';
 import { hashOf, record, take, uploadInput } from './verse-audio.test-fixtures';
@@ -32,15 +33,25 @@ vi.mock('./verse-audio.repository', () => ({
   createFirstRecordingWithTake: vi.fn(),
   findTakeByContentHash: vi.fn(),
   get: vi.fn(),
+  getBibleTextById: vi.fn(),
   getTakeById: vi.fn(),
   insertTake: vi.fn(),
   listByChapter: vi.fn(),
   listTakesByRecordingIds: vi.fn(),
   listTakesForRecording: vi.fn(),
   markConflictPreservingActive: vi.fn(),
-  pruneSupersededTakes: vi.fn(),
+  markIntersectingCoverageConflicts: vi.fn(),
   remove: vi.fn(),
   updateRecordingStateIfVersion: vi.fn(),
+}));
+
+vi.mock('./verse-audio-takes.repository', () => ({
+  findTakeByContentHash: vi.fn(),
+  getTakeById: vi.fn(),
+  insertTake: vi.fn(),
+  listTakesByRecordingIds: vi.fn(),
+  listTakesForRecording: vi.fn(),
+  pruneSupersededTakes: vi.fn(),
 }));
 
 vi.mock('@/lib/logger', () => ({
@@ -71,8 +82,12 @@ describe('verse-audio service', () => {
     vi.mocked(storageRepo.getByIds).mockResolvedValue(ok([]));
     vi.mocked(storageRepo.markDeleted).mockResolvedValue(ok(undefined));
     vi.mocked(uploadVerseAudio).mockResolvedValue(undefined);
-    vi.mocked(repo.listTakesForRecording).mockResolvedValue(ok([take]));
-    vi.mocked(repo.listTakesByRecordingIds).mockResolvedValue(ok([take]));
+    vi.mocked(takesRepo.listTakesForRecording).mockResolvedValue(ok([take]));
+    vi.mocked(takesRepo.listTakesByRecordingIds).mockResolvedValue(ok([take]));
+    vi.mocked(repo.getBibleTextById).mockResolvedValue(
+      ok({ id: 3401, bookId: 40, chapterNumber: 1, verseNumber: 3 })
+    );
+    vi.mocked(repo.markIntersectingCoverageConflicts).mockResolvedValue(ok({ markedIds: [] }));
   });
 
   describe('uploadRecording', () => {
@@ -116,8 +131,12 @@ describe('verse-audio service', () => {
           sizeBytes: 4,
           storageObjectId: 55,
           uploadedBy: 7,
-        })
+        }),
+        { linkActive: true }
       );
+      if (result.ok) {
+        expect(result.data.takeId).toBe(take.id);
+      }
     });
 
     it('rejects unsupported content types without touching storage', async () => {
@@ -154,7 +173,7 @@ describe('verse-audio service', () => {
           record: { ...unit, activeTakeId: 10, storageObjectId: 55, versionToken: 4 },
         })
       );
-      vi.mocked(repo.listTakesForRecording).mockResolvedValue(ok([prior, active]));
+      vi.mocked(takesRepo.listTakesForRecording).mockResolvedValue(ok([prior, active]));
 
       const result = await uploadRecording({
         ...uploadInput,
@@ -222,7 +241,7 @@ describe('verse-audio service', () => {
           },
         })
       );
-      vi.mocked(repo.listTakesForRecording).mockResolvedValue(ok([take, newTake]));
+      vi.mocked(takesRepo.listTakesForRecording).mockResolvedValue(ok([take, newTake]));
 
       const result = await uploadRecording({
         ...uploadInput,
@@ -274,7 +293,7 @@ describe('verse-audio service', () => {
           },
         })
       );
-      vi.mocked(repo.listTakesForRecording).mockResolvedValue(ok([take, newTake]));
+      vi.mocked(takesRepo.listTakesForRecording).mockResolvedValue(ok([take, newTake]));
 
       const result = await uploadRecording({
         ...uploadInput,
@@ -305,6 +324,162 @@ describe('verse-audio service', () => {
 
       expect(result).toEqual(err(ErrorCode.INTERNAL_ERROR));
       expect(repo.createFirstRecordingWithTake).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('activate=false', () => {
+    const newData = Buffer.from('efgh');
+    const newHash = hashOf(newData);
+    const newTake = { ...take, contentHash: newHash, id: 11, storageObjectId: 56 };
+
+    it('stores a new take without touching activeTakeId or versionToken', async () => {
+      vi.mocked(repo.get).mockResolvedValue(ok(record));
+      vi.mocked(repo.findTakeByContentHash).mockResolvedValue(ok(null));
+      vi.mocked(repo.insertTake).mockResolvedValue(ok(newTake));
+      vi.mocked(takesRepo.listTakesForRecording).mockResolvedValue(ok([take, newTake]));
+
+      const result = await uploadRecording({
+        ...uploadInput,
+        baseVersionToken: 1,
+        data: newData,
+        activate: false,
+      });
+
+      expect(repo.insertTake).toHaveBeenCalledWith(
+        expect.objectContaining({ recordingId: 1, contentHash: newHash })
+      );
+      expect(repo.updateRecordingStateIfVersion).not.toHaveBeenCalled();
+      expect(repo.markConflictPreservingActive).not.toHaveBeenCalled();
+      expect(repo.markIntersectingCoverageConflicts).not.toHaveBeenCalled();
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        expect(result.data.activeTakeId).toBe(10);
+        expect(result.data.versionToken).toBe(1);
+        expect(result.data.takeId).toBe(11);
+      }
+    });
+
+    it('ignores a stale base token instead of flagging conflict', async () => {
+      vi.mocked(repo.get).mockResolvedValue(ok({ ...record, versionToken: 5 }));
+      vi.mocked(repo.findTakeByContentHash).mockResolvedValue(ok(null));
+      vi.mocked(repo.insertTake).mockResolvedValue(ok(newTake));
+
+      const result = await uploadRecording({
+        ...uploadInput,
+        baseVersionToken: 1,
+        data: newData,
+        activate: false,
+      });
+
+      expect(repo.updateRecordingStateIfVersion).not.toHaveBeenCalled();
+      expect(repo.markConflictPreservingActive).not.toHaveBeenCalled();
+      expect(result.ok && result.data.conflictStatus).toBe('clean');
+    });
+
+    it('returns the existing takeId for identical bytes without writing', async () => {
+      vi.mocked(repo.get).mockResolvedValue(ok(record));
+      vi.mocked(repo.findTakeByContentHash).mockResolvedValue(ok(newTake));
+
+      const result = await uploadRecording({ ...uploadInput, data: newData, activate: false });
+
+      expect(uploadVerseAudio).not.toHaveBeenCalled();
+      expect(repo.insertTake).not.toHaveBeenCalled();
+      expect(repo.updateRecordingStateIfVersion).not.toHaveBeenCalled();
+      expect(result.ok && result.data.takeId).toBe(11);
+    });
+
+    it('returns the active takeId when activate=false matches the active take bytes', async () => {
+      vi.mocked(repo.get).mockResolvedValue(ok(record));
+      vi.mocked(repo.findTakeByContentHash).mockResolvedValue(ok(take));
+
+      const result = await uploadRecording({ ...uploadInput, activate: false });
+
+      expect(uploadVerseAudio).not.toHaveBeenCalled();
+      expect(repo.insertTake).not.toHaveBeenCalled();
+      expect(result.ok && result.data.takeId).toBe(take.id);
+      expect(result.ok && result.data.activeTakeId).toBe(take.id);
+    });
+
+    it('creates the first recording without linking an active take', async () => {
+      const unlinked = { ...record, activeTakeId: null };
+      vi.mocked(repo.get)
+        .mockResolvedValueOnce(err(ErrorCode.VERSE_AUDIO_NOT_FOUND))
+        .mockResolvedValue(ok(unlinked));
+      vi.mocked(repo.createFirstRecordingWithTake).mockResolvedValue(
+        ok({ outcome: 'created', record: unlinked, take })
+      );
+
+      const result = await uploadRecording({ ...uploadInput, activate: false });
+
+      expect(repo.createFirstRecordingWithTake).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        { linkActive: false }
+      );
+      expect(repo.markIntersectingCoverageConflicts).not.toHaveBeenCalled();
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        expect(result.data.activeTakeId).toBeNull();
+        expect(result.data.downloadUrl).toBeNull();
+        expect(result.data.takeId).toBe(10);
+      }
+    });
+
+    it('does not conflict a concurrent first-upload winner', async () => {
+      vi.mocked(repo.get)
+        .mockResolvedValueOnce(err(ErrorCode.VERSE_AUDIO_NOT_FOUND))
+        .mockResolvedValue(ok(record));
+      vi.mocked(repo.createFirstRecordingWithTake).mockResolvedValue(
+        ok({ outcome: 'concurrent', record, take: newTake })
+      );
+
+      const result = await uploadRecording({ ...uploadInput, data: newData, activate: false });
+
+      expect(repo.markConflictPreservingActive).not.toHaveBeenCalled();
+      expect(result.ok && result.data.takeId).toBe(11);
+    });
+  });
+
+  describe('concurrent first-upload races', () => {
+    it('retries on the existing-unit path when a concurrent winner left activeTakeId null', async () => {
+      const unlinked = { ...record, activeTakeId: null };
+      const promoted = { ...unlinked, activeTakeId: 11, versionToken: 2 };
+      const newData = Buffer.from('efgh');
+      const newHash = hashOf(newData);
+      const newTake = { ...take, contentHash: newHash, id: 11, storageObjectId: 56 };
+      vi.mocked(repo.get)
+        .mockResolvedValueOnce(err(ErrorCode.VERSE_AUDIO_NOT_FOUND))
+        .mockResolvedValueOnce(ok(unlinked))
+        .mockResolvedValue(ok(promoted));
+      vi.mocked(repo.createFirstRecordingWithTake).mockResolvedValue(
+        ok({ outcome: 'concurrent', record: unlinked, take: newTake })
+      );
+      vi.mocked(repo.findTakeByContentHash).mockResolvedValue(ok(newTake));
+      vi.mocked(repo.updateRecordingStateIfVersion).mockResolvedValue(
+        ok({ applied: true, record: promoted })
+      );
+      vi.mocked(takesRepo.listTakesForRecording).mockResolvedValue(ok([newTake]));
+
+      const result = await uploadRecording({ ...uploadInput, data: newData, activate: true });
+
+      expect(repo.markConflictPreservingActive).not.toHaveBeenCalled();
+      expect(repo.findTakeByContentHash).toHaveBeenCalled();
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        expect(result.data.takeId).toBe(11);
+        expect(result.data.activeTakeId).toBe(11);
+      }
+    });
+  });
+
+  describe('takeId on activating uploads', () => {
+    it('echoes the matched take on an idempotent retry of the active bytes', async () => {
+      vi.mocked(repo.get).mockResolvedValue(ok(record));
+      vi.mocked(repo.findTakeByContentHash).mockResolvedValue(ok(take));
+
+      const result = await uploadRecording({ ...uploadInput, baseVersionToken: 1 });
+
+      expect(result.ok && result.data.takeId).toBe(10);
     });
   });
 

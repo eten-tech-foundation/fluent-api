@@ -75,7 +75,7 @@ function getFeatures() {
   return server.request('/config/features', { method: 'GET' });
 }
 
-describe('gET /config/features', () => {
+describe('GET /config/features', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -142,5 +142,15 @@ describe('gET /config/features', () => {
     // Source audio ships dark: AI wiring alone does not publish the controls.
     expect(json.features).toHaveProperty('sourceAudio');
     expect(json.features.sourceAudio).toBe(false);
+  });
+
+  it('publishes the off-by-default assistant flag (authenticated)', async () => {
+    authenticateAs(USER);
+
+    const res = await getFeatures();
+    const json = await res.json();
+
+    expect(json.features).toHaveProperty('assistant');
+    expect(json.features.assistant).toBe(false);
   });
 });

@@ -1,7 +1,8 @@
 import type { AppPolicyUser, Result } from '@/lib/types';
 
-import * as organizationsRepo from '@/domains/organizations/organizations.repository';
-import { findRoleGrantsByUserIds } from '@/domains/user-roles/user-roles.repository';
+import { runInTransaction } from '@/db/transaction';
+import * as organizationsService from '@/domains/organizations/organizations.service';
+import { getRoleGrantsByUserIds } from '@/domains/user-roles/user-roles.service';
 import { logger } from '@/lib/logger';
 import { PERMISSIONS } from '@/lib/permissions';
 import { err, ErrorCode, ok } from '@/lib/types';
@@ -36,7 +37,7 @@ export function toUserResponse(user: User): UserResponse {
 // ─── Reads ────────────────────────────────────────────────────────────────────
 
 async function attachGrants(user: User): Promise<UserResponse> {
-  const grantsMap = await findRoleGrantsByUserIds([user.id], 'ALL');
+  const grantsMap = await getRoleGrantsByUserIds([user.id], 'ALL');
   const orgGrants = grantsMap.get(user.id) ?? [];
   const response: UserResponse = {
     ...toUserResponse(user),
@@ -51,7 +52,7 @@ async function attachGrants(user: User): Promise<UserResponse> {
   return response;
 }
 
-type RoleGrantsMap = Awaited<ReturnType<typeof findRoleGrantsByUserIds>>;
+type RoleGrantsMap = Awaited<ReturnType<typeof getRoleGrantsByUserIds>>;
 
 function mapUsersWithGrants(userRows: User[], grantsMap: RoleGrantsMap): UserResponse[] {
   return userRows.map((u) => ({
@@ -94,7 +95,7 @@ export async function getUsersForUser(user: AppPolicyUser): Promise<Result<UserR
 
   const userIds = userRows.map((u) => u.id);
   const filter = hasGlobalView ? 'ALL' : orgIdsArray;
-  const grantsMap = await findRoleGrantsByUserIds(userIds, filter);
+  const grantsMap = await getRoleGrantsByUserIds(userIds, filter);
 
   logger.debug(
     { callerId: user.id, count: userRows.length },
@@ -105,15 +106,14 @@ export async function getUsersForUser(user: AppPolicyUser): Promise<Result<UserR
 }
 
 export async function getUsersInOrg(orgId: number): Promise<Result<UserResponse[]>> {
-  const orgResult = await organizationsRepo.findByIdWithCounts(orgId);
+  const orgResult = await organizationsService.getOrganization(orgId);
   if (!orgResult.ok) return orgResult;
-  if (!orgResult.data) return err(ErrorCode.NOT_FOUND);
 
   const result = await repo.findByOrganizations([orgId]);
   if (!result.ok) return result;
 
   const userRows = result.data;
-  const grantsMap = await findRoleGrantsByUserIds(
+  const grantsMap = await getRoleGrantsByUserIds(
     userRows.map((u) => u.id),
     [orgId]
   );
@@ -131,7 +131,7 @@ export async function getUsersByIds(ids: number[]): Promise<Result<UserResponse[
   const result = await repo.findByIds(ids);
   if (!result.ok) return result;
 
-  const grantsMap = await findRoleGrantsByUserIds(ids, 'ALL');
+  const grantsMap = await getRoleGrantsByUserIds(ids, 'ALL');
   return ok(
     result.data.map((u) => ({
       ...toUserResponse(u),
@@ -185,4 +185,28 @@ export async function updateUser(
 
 export async function deleteUser(id: number): Promise<Result<void>> {
   return repo.remove(id);
+}
+
+/**
+ * Sets the active org for this session and saves it as the user's default for new
+ * sessions. Both writes commit or roll back together.
+ */
+export async function setActiveOrg(
+  userId: number,
+  sessionId: string,
+  orgId: number
+): Promise<Result<void>> {
+  try {
+    return await runInTransaction(async (tx) => {
+      await repo.updateActiveOrg(userId, sessionId, orgId, tx);
+      return ok(undefined);
+    });
+  } catch (error) {
+    logger.error({
+      cause: error,
+      message: 'Failed to set active org',
+      context: { userId, orgId },
+    });
+    return err(ErrorCode.INTERNAL_ERROR);
+  }
 }

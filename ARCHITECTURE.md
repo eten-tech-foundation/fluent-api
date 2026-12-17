@@ -241,7 +241,7 @@ export async function createChapterAssignment(data: CreateChapterAssignmentData)
 import * as chapterAssignmentsService from '@/domains/chapter-assignments/chapter-assignments.service';
 
 export async function createProject(input: CreateProjectInput) {
-  return db.transaction(async (tx) => {
+  return runInTransaction(async (tx) => {
     const project = await repo.insert(input, tx);
 
     // Delegate to chapter-assignments domain via its service
@@ -253,7 +253,7 @@ export async function createProject(input: CreateProjectInput) {
     );
 
     // Here the error is err(ErrorCode.INTERNAL_ERROR) from the chapter-assignments service
-    if (!result.ok) return result; // return the appropriate error code
+    if (!result.ok) return result; // rolls the project back; the error passes through unchanged
 
     return ok(project);
   });
@@ -269,13 +269,13 @@ export async function createProject(input: CreateProjectInput) {
 
 ### Decision Matrix
 
-| Scenario                                   | Access Pattern                                  | Example                          |
-| ------------------------------------------ | ----------------------------------------------- | -------------------------------- |
-| Same domain, single repo                   | `import * as repo from './{domain}.repository'` | `repo.findById(id)`              |
-| Same domain, multiple repos in same domain | Still use single repo import per file           | `repo.findX()` + `repo.findY()`  |
-| Cross-domain read                          | Call other domain's service function            | `userService.getUserById(id)`    |
-| Cross-domain write within transaction      | Call service function with `tx` param           | `otherService.updateX(data, tx)` |
-| Complex cross-domain query                 | Service function wrapping repository logic      | `otherService.searchX(criteria)` |
+| Scenario                                   | Access Pattern                                  | Example                                |
+| ------------------------------------------ | ----------------------------------------------- | -------------------------------------- |
+| Same domain, single repo                   | `import * as repo from './{domain}.repository'` | `repo.findById(id)`                    |
+| Same domain, multiple repos in same domain | One namespace import per repository file        | `repo.findX()` + `takesRepo.insertY()` |
+| Cross-domain read                          | Call other domain's service function            | `userService.getUserById(id)`          |
+| Cross-domain write within transaction      | Call service function with `tx` param           | `otherService.updateX(data, tx)`       |
+| Complex cross-domain query                 | Service function wrapping repository logic      | `otherService.searchX(criteria)`       |
 
 ### Anti-Patterns to Avoid
 
@@ -399,6 +399,12 @@ Policies are **pure functions** that evaluate access based on user context and r
 ```typescript
 // chapter-assignments.policy.ts
 export const ChapterAssignmentPolicy = {
+  view(user: PolicyUser, assignment: PolicyAssignment, isProjectMember: boolean): boolean {
+    // Permission scoped to the assignment's organization and project, or project membership
+    const scope = { orgId: assignment.organizationId, projectId: assignment.projectId };
+    return authorize(user, PERMISSIONS.CONTENT_VIEW, scope) || isProjectMember;
+  },
+
   edit(user: PolicyUser, assignment: PolicyAssignment): boolean {
     // Organization isolation check
     if (user.organization !== assignment.organizationId) {
@@ -448,18 +454,35 @@ export function requireChapterAssignmentAccess(action: ChapterAssignmentAction) 
 
     const ctx = result.data;
 
-    // Build policy inputs
-    const policyUser = { id: user.id, roleName: user.roleName, organization: user.organization };
+    // Build policy inputs (grants feed authorize() in the view rule)
+    const policyUser = {
+      id: user.id,
+      roleName: user.roleName,
+      organization: user.organization,
+      grants: user.grants,
+    };
     const policyResource = {
       organizationId: ctx.organizationId,
+      projectId: ctx.projectId,
       assignedUserId: ctx.assignedUserId,
     };
 
-    // Evaluate policy
-    const allowed = ChapterAssignmentPolicy[action](policyUser, policyResource);
+    // Evaluate policy (read is the view rule, which also takes project membership)
+    const allowed =
+      action === 'read'
+        ? ChapterAssignmentPolicy.view(policyUser, policyResource, ctx.isProjectMember)
+        : ChapterAssignmentPolicy[action](policyUser, policyResource);
 
     if (!allowed) {
-      return c.json({ message: 'Forbidden' }, HttpStatusCodes.FORBIDDEN);
+      // 403 only when the caller can still read the record; otherwise the same 404 as a
+      // missing one (FA-R4).
+      if (
+        action !== 'read' &&
+        ChapterAssignmentPolicy.view(policyUser, policyResource, ctx.isProjectMember)
+      ) {
+        return c.json({ message: 'Forbidden' }, HttpStatusCodes.FORBIDDEN);
+      }
+      return c.json({ message: 'Chapter assignment not found' }, HttpStatusCodes.NOT_FOUND);
     }
 
     // Attach resource to context for handler use
@@ -472,7 +495,7 @@ export function requireChapterAssignmentAccess(action: ChapterAssignmentAction) 
 **Middleware Best Practices:**
 
 - Load resource context once — avoid N+1 queries in route handlers
-- Return **404 when the resource doesn't exist or the caller can't read it**, and **403 when the caller can read it but the action is denied** (or for an endpoint-level permission). A failed lookup returns the error's own status, never a blanket 404. See [403 or 404](docs/guides/code-standards.md#403-or-404); older middlewares that don't match yet are in [Follow-up PRs](docs/guides/code-standards.md#follow-up-prs)
+- Return **404 when the resource doesn't exist or the caller can't read it**, and **403 when the caller can read it but the action is denied** (or for an endpoint-level permission). A failed lookup returns the error's own status, never a blanket 404. See [403 or 404](docs/guides/code-standards.md#403-or-404)
 - Attach loaded resource to Hono context so handlers don't re-fetch
 - Keep policy evaluation logic minimal — delegate to policy functions
 

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { auth } from '@/lib/auth';
+import { logger } from '@/lib/logger';
 
 import { server } from './server';
 
@@ -60,6 +61,59 @@ describe('server Route Handlers', () => {
     vi.clearAllMocks();
   });
 
+  it.each([200, 401, 500] as const)(
+    'keeps runtime HTTP logs free of credentials and payloads for status %i',
+    async (status) => {
+      vi.mocked(auth.handler).mockImplementationOnce(async (request) => {
+        expect(await request.json()).toEqual({
+          question: 'private-question',
+          receipt: 'private-receipt',
+        });
+        if (status === 500) {
+          throw Object.assign(new Error('provider-error-secret'), {
+            payload: 'provider-payload-secret',
+          });
+        }
+        return new Response(JSON.stringify({ answer: 'provider-response-secret' }), {
+          status,
+          headers: {
+            'Set-Cookie': 'session=response-cookie-secret; HttpOnly',
+            'X-Receipt': 'response-receipt-secret',
+          },
+        });
+      });
+
+      const response = await server.request('/api/auth/privacy-test?token=query-secret', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: 'session=request-cookie-secret',
+          Authorization: 'Bearer authorization-secret',
+          'X-Request-Id': 'request-id-secret',
+        },
+        body: JSON.stringify({ question: 'private-question', receipt: 'private-receipt' }),
+      });
+
+      expect(response.status).toBe(status);
+      expect(logger.info).toHaveBeenCalledExactlyOnceWith(
+        expect.stringMatching(new RegExp(`^POST /api/auth/privacy-test - ${status} - \\d+ms$`))
+      );
+      if (status === 500) {
+        expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+          { request: { method: 'POST', path: '/api/auth/privacy-test' }, status: 500 },
+          'Request failed'
+        );
+      } else {
+        expect(logger.error).not.toHaveBeenCalled();
+      }
+      const logArguments = [
+        ...vi.mocked(logger.info).mock.calls,
+        ...vi.mocked(logger.error).mock.calls,
+      ];
+      expect(JSON.stringify(logArguments)).not.toMatch(/secret|private-question|private-receipt/);
+    }
+  );
+
   // ─── CORS exposed headers ──────────────────────────────────────────────────
 
   describe('cORS exposed response headers', () => {
@@ -87,7 +141,7 @@ describe('server Route Handlers', () => {
 
   // ─── POST /api/auth/forget-password ────────────────────────────────────────
 
-  describe('pOST /api/auth/forget-password', () => {
+  describe('POST /api/auth/forget-password', () => {
     it('should proxy to auth.handler with path rewritten to /api/auth/request-password-reset', async () => {
       (auth.handler as any).mockResolvedValue(
         new Response(JSON.stringify({ success: true }), {
@@ -127,7 +181,7 @@ describe('server Route Handlers', () => {
 
   // ─── POST /api/auth/password/set ───────────────────────────────────────────
 
-  describe('pOST /api/auth/password/set', () => {
+  describe('POST /api/auth/password/set', () => {
     it('should call auth.api.setPassword, fetch session, and update user status to verified', async () => {
       (auth.api.setPassword as any).mockResolvedValue(undefined);
       (auth.api.getSession as any).mockResolvedValue({
@@ -187,7 +241,7 @@ describe('server Route Handlers', () => {
 
   // ─── POST /api/auth/sign-out ────────────────────────────────────────────────
 
-  describe('pOST /api/auth/sign-out', () => {
+  describe('POST /api/auth/sign-out', () => {
     it('bearer sign-out: deletes session from DB and returns { success: true } without calling auth.handler', async () => {
       const sessionRow = { id: 'sess-abc', userId: 'user-123' };
       mockDb.select.mockReturnValue(mockDbQueryBuilder([sessionRow]));

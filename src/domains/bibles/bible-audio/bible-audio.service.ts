@@ -1,12 +1,12 @@
 import type { Result } from '@/lib/types';
 
+import { getBookById } from '@/domains/books/books.service';
 import { logger } from '@/lib/logger';
 import { dblClient } from '@/lib/services/dbl/dbl.client';
 import { err, ErrorCode, ok } from '@/lib/types';
 
 import type { BibleAudioResponse } from './bible-audio.types';
 
-import * as booksRepo from '../../books/books.repository';
 import * as biblesRepo from '../bibles.repository';
 
 export async function getSourceAudio(
@@ -24,7 +24,7 @@ export async function getSourceAudio(
   }
 
   // 2. Resolve internal Book ID to get the USFM code (e.g. 'GEN')
-  const bookResult = await booksRepo.getById(bookId);
+  const bookResult = await getBookById(bookId);
   if (!bookResult.ok) return bookResult;
   const book = bookResult.data;
 

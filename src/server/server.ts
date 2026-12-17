@@ -25,12 +25,17 @@ export function createServer() {
       return c.json({ message: err.message }, err.status);
     }
 
-    logger.error(`${err.message}`, err, {
-      request: {
-        method: c.req.method,
-        path: c.req.path,
+    // Exceptions can embed credentials or request/provider bodies. Log metadata only.
+    logger.error(
+      {
+        request: {
+          method: c.req.method,
+          path: c.req.path,
+        },
+        status: 500,
       },
-    });
+      'Request failed'
+    );
     return c.json({ message: 'Internal Server Error' }, 500);
   });
   app.use('*', async (c, next) => {
@@ -88,7 +93,16 @@ export function createServer() {
   async function proxyToAuth(c: Context<AppEnv>, betterAuthPath: string): Promise<Response> {
     const url = new URL(c.req.url);
     url.pathname = betterAuthPath;
-    return auth.handler(new Request(url, c.req.raw));
+    const init: RequestInit = {
+      method: c.req.method,
+      headers: c.req.raw.headers,
+    };
+    if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && c.req.raw.body) {
+      init.body = c.req.raw.body;
+      // @ts-expect-error duplex is required by Fetch in Node for streaming request bodies
+      init.duplex = 'half';
+    }
+    return auth.handler(new Request(url, init));
   }
 
   app.post('/api/auth/password/set', async (c) => {

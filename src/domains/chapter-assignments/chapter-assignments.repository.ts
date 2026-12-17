@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 
 import type { DbTransaction, Result, USJDocument } from '@/lib/types';
 import type { VerseData } from '@/lib/usfm-converter';
@@ -21,6 +21,7 @@ import { err, ErrorCode, ok } from '@/lib/types';
 import { convertUSFMToUSJ, generateUSFMText } from '@/lib/usfm-converter';
 
 import type { PolicyChapterAssignment } from './chapter-assignments.policy';
+import type { StatusHistoryRow } from './chapter-assignments.stage-entered-at';
 import type {
   ChapterAssignmentRecord,
   ChapterAssignmentRecordWithOrg,
@@ -134,6 +135,15 @@ export async function findByIdWithAuthContext(
   }
 }
 
+/**
+ * Resolve the chapter assignment that owns a verse.
+ *
+ * Invariant (#295): `bible_id` is part of the chapter key. Matching
+ * unit + book + chapter alone is wrong — a unit whose assignment bible
+ * differs from the verse's bible must not authorize. Returns
+ * `CHAPTER_ASSIGNMENT_NOT_FOUND` for that divergent state (same as a
+ * missing assignment), not a silent book/chapter match.
+ */
 export async function findForVerse(
   projectUnitId: number,
   bibleTextId: number
@@ -165,6 +175,7 @@ export async function findForVerse(
       .where(
         and(
           eq(chapter_assignments.projectUnitId, projectUnitId),
+          // #295 — bible_id is required; do not drop this predicate
           eq(chapter_assignments.bibleId, bibleText.bibleId),
           eq(chapter_assignments.bookId, bibleText.bookId),
           eq(chapter_assignments.chapterNumber, bibleText.chapterNumber)
@@ -365,6 +376,16 @@ export async function submitPeerCheckIfEligible(
   return updated ?? null;
 }
 
+/**
+ * Marks a durable claim conflict for the losing claimant.
+ * CAS: eligible when the row exists, is assigned to someone other than the
+ * caller, and is not terminal (`complete`). On match, sets `hasClaimConflict`
+ * and latches `claimConflictUserId` to the first loser (COALESCE — later
+ * claimants do not overwrite). Does not change `assignedUserId` or
+ * `peerCheckerId`. Returns null when the row is gone, unassigned, assigned to
+ * the caller, or complete — callers must not treat that as durable conflict
+ * success.
+ */
 export async function flagClaimConflict(
   id: number,
   claimConflictUserId: number,
@@ -372,8 +393,18 @@ export async function flagClaimConflict(
 ): Promise<ChapterAssignmentRecord | null> {
   const [updated] = await tx
     .update(chapter_assignments)
-    .set({ hasClaimConflict: true, claimConflictUserId })
-    .where(eq(chapter_assignments.id, id))
+    .set({
+      hasClaimConflict: true,
+      claimConflictUserId: sql`COALESCE(${chapter_assignments.claimConflictUserId}, ${claimConflictUserId})`,
+    })
+    .where(
+      and(
+        eq(chapter_assignments.id, id),
+        isNotNull(chapter_assignments.assignedUserId),
+        ne(chapter_assignments.assignedUserId, claimConflictUserId),
+        ne(chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.COMPLETE)
+      )
+    )
     .returning();
   return updated ?? null;
 }
@@ -407,6 +438,41 @@ export async function deleteByProjectUnitAndBooks(
         inArray(chapter_assignments.bookId, bookIds)
       )
     );
+}
+
+/** Batch status history (createdAt ASC NULLS LAST, id ASC). Resolver rejects any null createdAt. */
+export async function findStatusHistoryByAssignmentIds(
+  assignmentIds: number[],
+  tx?: DbTransaction
+): Promise<Map<number, StatusHistoryRow[]>> {
+  const result = new Map<number, StatusHistoryRow[]>();
+  if (assignmentIds.length === 0) return result;
+
+  const conn = tx ?? db;
+  const rows = await conn
+    .select({
+      id: chapter_assignment_status_history.id,
+      chapterAssignmentId: chapter_assignment_status_history.chapterAssignmentId,
+      status: chapter_assignment_status_history.status,
+      createdAt: chapter_assignment_status_history.createdAt,
+    })
+    .from(chapter_assignment_status_history)
+    .where(inArray(chapter_assignment_status_history.chapterAssignmentId, assignmentIds))
+    .orderBy(
+      chapter_assignment_status_history.chapterAssignmentId,
+      sql`${chapter_assignment_status_history.createdAt} ASC NULLS LAST`,
+      asc(chapter_assignment_status_history.id)
+    );
+
+  for (const id of assignmentIds) result.set(id, []);
+  for (const row of rows) {
+    result.get(row.chapterAssignmentId)?.push({
+      id: row.id,
+      status: row.status,
+      createdAt: row.createdAt,
+    });
+  }
+  return result;
 }
 
 export async function insertStatusHistory(

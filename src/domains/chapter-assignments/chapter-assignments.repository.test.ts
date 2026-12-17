@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { db } from '@/db';
 import { chapter_assignments } from '@/db/schema';
+import { err, ErrorCode } from '@/lib/types';
 
 import * as repo from './chapter-assignments.repository';
 import { CHAPTER_ASSIGNMENT_STATUS } from './chapter-assignments.types';
@@ -36,6 +37,7 @@ vi.mock('drizzle-orm', async (importOriginal) => {
     and: vi.fn((...args) => args),
     or: vi.fn((...args) => args),
     isNull: vi.fn((col) => col),
+    isNotNull: vi.fn((col) => ['isNotNull', col]),
   };
 });
 
@@ -77,6 +79,21 @@ describe('chapter-assignments.repository claim helpers', () => {
 
       expect(result).toEqual({ ok: true, data: assignment });
       expect(eq).toHaveBeenCalledWith(chapter_assignments.bibleId, 9);
+    });
+
+    it('returns NOT_FOUND when no assignment matches the verse Bible (book/chapter alone is not enough)', async () => {
+      // Verse is bible 9 / book 1 / ch 4. An assignment on the same unit
+      // for book 1 / ch 4 under a *different* bible must not match (#295).
+      mockSelectChain.limit
+        .mockResolvedValueOnce([{ bibleId: 9, bookId: 1, chapterNumber: 4 }])
+        .mockResolvedValueOnce([]);
+
+      const result = await repo.findForVerse(12, 3401);
+
+      expect(result).toEqual(err(ErrorCode.CHAPTER_ASSIGNMENT_NOT_FOUND));
+      expect(eq).toHaveBeenCalledWith(chapter_assignments.bibleId, 9);
+      expect(eq).toHaveBeenCalledWith(chapter_assignments.bookId, 1);
+      expect(eq).toHaveBeenCalledWith(chapter_assignments.chapterNumber, 4);
     });
   });
 
@@ -175,17 +192,70 @@ describe('chapter-assignments.repository claim helpers', () => {
   });
 
   describe('flagClaimConflict', () => {
-    it('sets hasClaimConflict and claimConflictUserId', async () => {
+    it('sets hasClaimConflict and latches claimConflictUserId under rival non-complete CAS', async () => {
       const record = { id: 1, hasClaimConflict: true, claimConflictUserId: 5 };
       mockUpdateChain.returning.mockResolvedValueOnce([record]);
 
       const result = await repo.flagClaimConflict(1, 5, mockTx());
 
       expect(result).toEqual(record);
-      expect(mockUpdateChain.set).toHaveBeenCalledWith({
-        hasClaimConflict: true,
-        claimConflictUserId: 5,
-      });
+      expect(mockUpdateChain.set).toHaveBeenCalledWith(
+        expect.objectContaining({ hasClaimConflict: true })
+      );
+      expect(mockUpdateChain.where).toHaveBeenCalledWith([
+        [chapter_assignments.id, 1],
+        ['isNotNull', chapter_assignments.assignedUserId],
+        [chapter_assignments.assignedUserId, 5],
+        [chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.COMPLETE],
+      ]);
+      expect(ne).toHaveBeenCalledWith(chapter_assignments.assignedUserId, 5);
+      expect(ne).toHaveBeenCalledWith(
+        chapter_assignments.status,
+        CHAPTER_ASSIGNMENT_STATUS.COMPLETE
+      );
+    });
+
+    it('uses COALESCE so a later claimant does not overwrite claimConflictUserId', async () => {
+      mockUpdateChain.returning
+        .mockResolvedValueOnce([{ id: 1, hasClaimConflict: true, claimConflictUserId: 5 }])
+        .mockResolvedValueOnce([{ id: 1, hasClaimConflict: true, claimConflictUserId: 5 }]);
+
+      await repo.flagClaimConflict(1, 5, mockTx());
+      await repo.flagClaimConflict(1, 11, mockTx());
+
+      const firstSet = mockUpdateChain.set.mock.calls[0]?.[0] as {
+        hasClaimConflict: boolean;
+        claimConflictUserId: unknown;
+      };
+      const secondSet = mockUpdateChain.set.mock.calls[1]?.[0] as {
+        hasClaimConflict: boolean;
+        claimConflictUserId: unknown;
+      };
+      expect(firstSet.hasClaimConflict).toBe(true);
+      expect(secondSet.hasClaimConflict).toBe(true);
+      // Both writes use SQL COALESCE rather than a bare scalar overwrite.
+      expect(firstSet.claimConflictUserId).not.toBe(5);
+      expect(secondSet.claimConflictUserId).not.toBe(11);
+      expect(mockUpdateChain.where).toHaveBeenNthCalledWith(1, [
+        [chapter_assignments.id, 1],
+        ['isNotNull', chapter_assignments.assignedUserId],
+        [chapter_assignments.assignedUserId, 5],
+        [chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.COMPLETE],
+      ]);
+      expect(mockUpdateChain.where).toHaveBeenNthCalledWith(2, [
+        [chapter_assignments.id, 1],
+        ['isNotNull', chapter_assignments.assignedUserId],
+        [chapter_assignments.assignedUserId, 11],
+        [chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.COMPLETE],
+      ]);
+    });
+
+    it('returns null when the rival-assignee CAS misses', async () => {
+      mockUpdateChain.returning.mockResolvedValueOnce([]);
+
+      const result = await repo.flagClaimConflict(1, 5, mockTx());
+
+      expect(result).toBeNull();
     });
   });
 });

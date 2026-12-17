@@ -1,6 +1,7 @@
 import type { DbTransaction, Result } from '@/lib/types';
 
 import { db } from '@/db';
+import { runInTransaction } from '@/db/transaction';
 import * as aiSuggestionsService from '@/domains/ai-suggestions/ai-suggestions.service';
 import * as projectsService from '@/domains/projects/projects.service';
 import {
@@ -13,13 +14,14 @@ import { err, ErrorCode, ok } from '@/lib/types';
 import type { ChapterAssignmentWithAuthContext } from './chapter-assignments.repository';
 import type {
   ChapterAssignmentRecord,
-  ChapterAssignmentResponse,
   ChapterAssignmentStatus,
   CreateChapterAssignmentRequestData,
   UpdateChapterAssignmentRequestData,
 } from './chapter-assignments.types';
 
+import { isIdempotentSelfClaim } from './chapter-assignments.policy';
 import * as repo from './chapter-assignments.repository';
+import { buildChapterAssignmentResponse } from './chapter-assignments.response';
 import {
   applyAutoTransition,
   recordStatusChange,
@@ -27,42 +29,46 @@ import {
 } from './chapter-assignments.transitions';
 import { CHAPTER_ASSIGNMENT_STATUS } from './chapter-assignments.types';
 
-export function toChapterAssignmentResponse(
-  record: ChapterAssignmentRecord
-): ChapterAssignmentResponse {
-  return {
-    id: record.id,
-    projectUnitId: record.projectUnitId,
-    bibleId: record.bibleId,
-    bookId: record.bookId,
-    chapterNumber: record.chapterNumber,
-    assignedUserId: record.assignedUserId,
-    peerCheckerId: record.peerCheckerId,
-    status: record.status,
-    submittedTime: record.submittedTime,
-    hasClaimConflict: record.hasClaimConflict,
-    claimConflictUserId: record.claimConflictUserId,
-    createdAt: record.createdAt,
-    updatedAt: record.updatedAt,
-  };
-}
-
+export {
+  buildChapterAssignmentResponse,
+  buildChapterAssignmentResponses,
+  toChapterAssignmentResponse,
+} from './chapter-assignments.response';
+export { getStageEnteredAtByAssignmentIds } from './chapter-assignments.stage-entered-at.lookup';
 export function getChapterAssignment(id: number) {
   return repo.findByIdWithOrg(id);
 }
 
-// Fetch a chapter assignment with auth context for middleware policy evaluation.
+/** Auth-context load for middleware policy evaluation. */
 export function getChapterAssignmentWithAuthContext(
   id: number,
   userId: number
 ): Promise<Result<ChapterAssignmentWithAuthContext>> {
   return repo.findByIdWithAuthContext(id, userId);
 }
-
 export { getAssignmentsProgress } from './progress/chapter-assignments-progress.service';
-
 export function getAssignmentForVerse(projectUnitId: number, bibleTextId: number) {
   return repo.findForVerse(projectUnitId, bibleTextId);
+}
+
+/** History for a status change another domain makes in its own transaction (FA-R6). */
+export function recordStatusHistory(
+  tx: DbTransaction,
+  chapterAssignmentId: number,
+  status: ChapterAssignmentStatus
+) {
+  return repo.insertStatusHistory(tx, chapterAssignmentId, status);
+}
+
+/** History for an assignee change another domain makes in its own transaction (FA-R6). */
+export function recordUserAssignmentHistory(
+  tx: DbTransaction,
+  chapterAssignmentId: number,
+  assignedUserId: number,
+  role: 'drafter' | 'peer_checker',
+  status: ChapterAssignmentStatus
+) {
+  return repo.insertUserAssignmentHistory(tx, chapterAssignmentId, assignedUserId, role, status);
 }
 
 export async function createChapterAssignment(data: CreateChapterAssignmentRequestData) {
@@ -94,7 +100,7 @@ export async function createChapterAssignment(data: CreateChapterAssignmentReque
       }
 
       return ok({
-        response: toChapterAssignmentResponse(assignment),
+        response: await buildChapterAssignmentResponse(assignment, tx),
         shouldTriggerAi,
       });
     } catch (error) {
@@ -227,10 +233,11 @@ export async function updateChapterAssignment(
     await recordStatusChange(tx, current, updated);
     const shouldTriggerAi = await recordUserAssignmentChanges(tx, current, updated, data);
 
-    await projectsService.touchProjectActivity(updated.projectUnitId, tx);
+    const touched = await projectsService.touchProjectActivity(updated.projectUnitId, tx);
+    if (!touched.ok) return touched;
 
     return ok({
-      response: toChapterAssignmentResponse(updated),
+      response: await buildChapterAssignmentResponse(updated, tx),
       shouldTriggerAi,
     });
   };
@@ -240,7 +247,7 @@ export async function updateChapterAssignment(
     result = await exec(externalTx);
   } else {
     try {
-      result = await db.transaction(exec);
+      result = await runInTransaction(exec);
     } catch (error) {
       logger.error({
         cause: error,
@@ -327,7 +334,7 @@ export async function submitChapterAssignment(chapterAssignmentId: number, userI
       if (!updated) {
         const latest = await repo.findById(chapterAssignmentId, tx);
         if (!latest) return err(ErrorCode.CHAPTER_ASSIGNMENT_NOT_FOUND);
-        return ok(toChapterAssignmentResponse(latest));
+        return ok(await buildChapterAssignmentResponse(latest, tx));
       }
 
       await repo.insertSnapshot(tx, {
@@ -342,8 +349,9 @@ export async function submitChapterAssignment(chapterAssignmentId: number, userI
         status: nextStatus,
         submittedTime,
       });
-      await projectsService.touchProjectActivity(updated.projectUnitId, tx);
-      return ok(toChapterAssignmentResponse(updated));
+      const touched = await projectsService.touchProjectActivity(updated.projectUnitId, tx);
+      if (!touched.ok) return touched;
+      return ok(await buildChapterAssignmentResponse(updated, tx));
     }
 
     await repo.insertSnapshot(tx, {
@@ -361,7 +369,7 @@ export async function submitChapterAssignment(chapterAssignmentId: number, userI
   };
 
   try {
-    return await db.transaction(exec);
+    return await runInTransaction(exec);
   } catch (error) {
     logger.error({
       cause: error,
@@ -378,7 +386,7 @@ export function deleteChapterAssignment(id: number) {
 
 export async function claimChapterAssignment(id: number, userId: number) {
   try {
-    const result = await db.transaction(async (tx) => {
+    const result = await runInTransaction(async (tx) => {
       const { claimed, record } = await repo.claimIfUnassigned(id, userId, tx);
 
       if (claimed && record) {
@@ -390,9 +398,13 @@ export async function claimChapterAssignment(id: number, userId: number) {
           'drafter',
           CHAPTER_ASSIGNMENT_STATUS.DRAFT
         );
-        await projectsService.recordProjectAssignmentActivity(record.projectUnitId, tx);
+        const activity = await projectsService.recordProjectAssignmentActivity(
+          record.projectUnitId,
+          tx
+        );
+        if (!activity.ok) return activity;
         return ok({
-          response: toChapterAssignmentResponse(record),
+          response: await buildChapterAssignmentResponse(record, tx),
           shouldTriggerAi: true,
         });
       }
@@ -400,18 +412,55 @@ export async function claimChapterAssignment(id: number, userId: number) {
       const current = await repo.findById(id, tx);
       if (!current) return err(ErrorCode.CHAPTER_ASSIGNMENT_NOT_FOUND);
 
-      if (current.assignedUserId === userId) {
+      // Same-user idempotency matches policy.claim (DRAFT only).
+      if (isIdempotentSelfClaim(current, userId)) {
         return ok({
-          response: toChapterAssignmentResponse(current),
+          response: await buildChapterAssignmentResponse(current, tx),
+          shouldTriggerAi: false,
+        });
+      }
+      if (current.assignedUserId === userId) {
+        return err(ErrorCode.CHAPTER_ASSIGNMENT_NOT_FOUND);
+      }
+
+      const flagged = await repo.flagClaimConflict(id, userId, tx);
+      if (flagged) {
+        return ok({
+          response: await buildChapterAssignmentResponse(flagged, tx),
           shouldTriggerAi: false,
         });
       }
 
-      const flagged = await repo.flagClaimConflict(id, userId, tx);
-      return ok({
-        response: toChapterAssignmentResponse(flagged ?? current),
-        shouldTriggerAi: false,
-      });
+      // CAS miss: deleted, reassigned to the caller, terminal, or raced under us.
+      // Never return a conflict-shaped 200 for a write that did not happen.
+      const latest = await repo.findById(id, tx);
+      if (!latest) return err(ErrorCode.CHAPTER_ASSIGNMENT_NOT_FOUND);
+      if (isIdempotentSelfClaim(latest, userId)) {
+        return ok({
+          response: await buildChapterAssignmentResponse(latest, tx),
+          shouldTriggerAi: false,
+        });
+      }
+      if (latest.assignedUserId === userId) {
+        return err(ErrorCode.CHAPTER_ASSIGNMENT_NOT_FOUND);
+      }
+      // Never synthesize a conflict from a CAS miss — only return what was
+      // persisted. Retry once under READ COMMITTED if a rival assignee is still
+      // visible; otherwise the durable write did not happen.
+      if (latest.assignedUserId != null) {
+        const retried = await repo.flagClaimConflict(id, userId, tx);
+        if (retried) {
+          return ok({
+            response: await buildChapterAssignmentResponse(retried, tx),
+            shouldTriggerAi: false,
+          });
+        }
+        logger.warn({
+          message: 'Claim conflict CAS missed twice with rival assignee still visible',
+          context: { id, userId, assignedUserId: latest.assignedUserId, status: latest.status },
+        });
+      }
+      return err(ErrorCode.CHAPTER_ASSIGNMENT_NOT_FOUND);
     });
 
     if (!result.ok) {
@@ -457,57 +506,39 @@ export async function updateChapterAssignmentAiStatus(
   isAiEnabled: boolean
 ): Promise<Result<void>> {
   try {
-    let assignmentProjectUnitId = 0;
-    let assignmentBibleId = 0;
-    let assignmentBookId = 0;
-    let assignmentChapterNumber = 0;
-
-    await db.transaction(async (tx) => {
+    const result = await runInTransaction(async (tx) => {
       const assignment = await repo.findById(assignmentId, tx);
-      if (!assignment) {
-        throw new Error(ErrorCode.CHAPTER_ASSIGNMENT_NOT_FOUND);
-      }
+      if (!assignment) return err(ErrorCode.CHAPTER_ASSIGNMENT_NOT_FOUND);
 
-      assignmentProjectUnitId = assignment.projectUnitId;
-      assignmentBibleId = assignment.bibleId;
-      assignmentBookId = assignment.bookId;
-      assignmentChapterNumber = assignment.chapterNumber;
-
-      if (assignment.isAiEnabled === isAiEnabled) {
-        return;
+      if (assignment.isAiEnabled !== isAiEnabled) {
+        await repo.update(assignmentId, { isAiEnabled }, tx);
       }
-      await repo.update(assignmentId, { isAiEnabled }, tx);
+      return ok(assignment);
     });
+    if (!result.ok) return result;
 
     if (isAiEnabled) {
+      const { projectUnitId, bibleId, bookId, chapterNumber } = result.data;
       try {
         // Runs after the isAiEnabled update has committed (not inside a transaction);
         // catch errors so a failed AI trigger doesn't affect the already-saved status.
         await aiSuggestionsService.handleChapterAssigned(
-          assignmentProjectUnitId,
-          assignmentBibleId,
-          assignmentBookId,
-          assignmentChapterNumber
+          projectUnitId,
+          bibleId,
+          bookId,
+          chapterNumber
         );
       } catch (error) {
         logger.error({
           cause: error,
           message: 'Failed to enqueue AI suggestions after toggling AI status',
-          context: {
-            projectUnitId: assignmentProjectUnitId,
-            bibleId: assignmentBibleId,
-            bookId: assignmentBookId,
-            chapterNumber: assignmentChapterNumber,
-          },
+          context: { projectUnitId, bibleId, bookId, chapterNumber },
         });
       }
     }
 
     return ok(undefined);
   } catch (error) {
-    if (error instanceof Error && error.message === ErrorCode.CHAPTER_ASSIGNMENT_NOT_FOUND) {
-      return err(ErrorCode.CHAPTER_ASSIGNMENT_NOT_FOUND);
-    }
     logger.error({
       cause: error,
       message: 'Failed to toggle AI status for chapter assignment',

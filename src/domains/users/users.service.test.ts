@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { db } from '@/db';
-import * as organizationsRepo from '@/domains/organizations/organizations.repository';
-import { findRoleGrantsByUserIds } from '@/domains/user-roles/user-roles.repository';
-import { ErrorMessages } from '@/lib/types';
+import * as organizationsService from '@/domains/organizations/organizations.service';
+import { getRoleGrantsByUserIds } from '@/domains/user-roles/user-roles.service';
+import { err, ErrorCode, ErrorMessages, ok } from '@/lib/types';
 import { resetAllMocks, sampleUsers } from '@/test/utils/test-helpers';
 
 import {
@@ -38,12 +38,12 @@ vi.mock('@/lib/logger', () => ({
   },
 }));
 
-vi.mock('@/domains/user-roles/user-roles.repository', () => ({
-  findRoleGrantsByUserIds: vi.fn().mockResolvedValue(new Map()),
+vi.mock('@/domains/user-roles/user-roles.service', () => ({
+  getRoleGrantsByUserIds: vi.fn().mockResolvedValue(new Map()),
 }));
 
-vi.mock('@/domains/organizations/organizations.repository', () => ({
-  findByIdWithCounts: vi.fn(),
+vi.mock('@/domains/organizations/organizations.service', () => ({
+  getOrganization: vi.fn(),
 }));
 
 describe('user Service Functions', () => {
@@ -333,11 +333,9 @@ describe('user Service Functions', () => {
   describe('getUsersInOrg', () => {
     it('returns org members with grants filtered to that org only', async () => {
       const ORG = 1;
-      const orgRow = { id: ORG, name: 'Alpha Org', createdAt: new Date(), orgManagerCount: 1 };
-      vi.mocked(organizationsRepo.findByIdWithCounts).mockResolvedValue({
-        ok: true,
-        data: orgRow,
-      });
+      vi.mocked(organizationsService.getOrganization).mockResolvedValue(
+        ok({ id: ORG, name: 'Alpha Org', createdAt: null, orgManagerCount: 1 })
+      );
 
       (db.selectDistinct as any).mockReturnValue({
         from: vi.fn().mockReturnValue({
@@ -359,12 +357,12 @@ describe('user Service Functions', () => {
           orgName: 'Alpha Org',
         },
       ];
-      vi.mocked(findRoleGrantsByUserIds).mockResolvedValue(new Map([[mockUser.id, org1Grants]]));
+      vi.mocked(getRoleGrantsByUserIds).mockResolvedValue(new Map([[mockUser.id, org1Grants]]));
 
       const result = await getUsersInOrg(ORG);
 
-      expect(organizationsRepo.findByIdWithCounts).toHaveBeenCalledWith(ORG);
-      expect(findRoleGrantsByUserIds).toHaveBeenCalledWith([mockUser.id], [ORG]);
+      expect(organizationsService.getOrganization).toHaveBeenCalledWith(ORG);
+      expect(getRoleGrantsByUserIds).toHaveBeenCalledWith([mockUser.id], [ORG]);
       expect(result).toEqual({
         ok: true,
         data: [{ ...toUserResponse(mockUser), orgGrants: org1Grants }],
@@ -374,7 +372,7 @@ describe('user Service Functions', () => {
     });
 
     it('returns NOT_FOUND when the org does not exist', async () => {
-      vi.mocked(organizationsRepo.findByIdWithCounts).mockResolvedValue({ ok: true, data: null });
+      vi.mocked(organizationsService.getOrganization).mockResolvedValue(err(ErrorCode.NOT_FOUND));
 
       const result = await getUsersInOrg(999);
 
@@ -382,6 +380,7 @@ describe('user Service Functions', () => {
       if (!result.ok) {
         expect(result.error.code).toBe('NOT_FOUND');
       }
+      expect(db.selectDistinct).not.toHaveBeenCalled();
     });
   });
 
