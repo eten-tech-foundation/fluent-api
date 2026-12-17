@@ -229,7 +229,7 @@ describe('project-users service', () => {
     });
 
     it.each([
-      ['non-project role name', 99, 'Org Manager'],
+      ['non-project role name', ROLE_IDS[ROLES.PROJECT_TRANSLATOR], 'Org Manager'],
       ['non-project roleId with valid project roleName', 99, ROLES.PROJECT_TRANSLATOR],
     ])('returns NOT_FOUND for %s', async (_label, badRoleId, badRoleName) => {
       vi.mocked(usersService.getUsersByIds).mockResolvedValue(ok(mockUsers as any));
@@ -403,7 +403,7 @@ describe('project-users service', () => {
     });
 
     it.each([
-      ['non-project role name', 99, 'Org Manager'],
+      ['non-project role name', ROLE_IDS[ROLES.PROJECT_TRANSLATOR], 'Org Manager'],
       ['non-project roleId with valid project roleName', 99, ROLES.PROJECT_TRANSLATOR],
     ])('returns NOT_FOUND for %s', async (_label, rid, rname) => {
       vi.mocked(usersService.getUsersByIds).mockResolvedValue(ok([userResponse(userId, 'alice')]));
