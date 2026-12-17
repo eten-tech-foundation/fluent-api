@@ -6,6 +6,7 @@ import type { AppBindings, Grant } from '@/lib/types';
 
 import { PERMISSIONS } from '@/lib/permissions';
 import { closeQueueDashboard } from '@/lib/queue-dashboard';
+import { QUEUE_NAMES } from '@/lib/queue-names';
 import { server } from '@/server/server';
 
 import './admin-queues.route';
@@ -90,7 +91,7 @@ describe('queue admin dashboard routes', () => {
       ['/admin/queues', 'GET'],
       ['/admin/queues.data', 'GET'],
       ['/admin/queues/jobs', 'GET'],
-      ['/admin/queues/send', 'POST'],
+      ['/admin/queues/send', 'GET'],
     ]) {
       const response = await server.request(path, {
         method,
@@ -101,6 +102,60 @@ describe('queue admin dashboard routes', () => {
     }
 
     expect(mocks.dashboard).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([
+    ['send', 'queueName', QUEUE_NAMES.USFM_EXPORT],
+    ['send.data?db=default', 'queueName', '  usfm-export  '],
+    ['%73end.data', 'queueName', QUEUE_NAMES.USFM_EXPORT],
+    ['schedules/new.data', 'name', QUEUE_NAMES.USFM_EXPORT],
+    ['send.data', 'queueName', '__pgboss__send-it'],
+    ['schedules/new', 'name', '__pgboss__send-it'],
+    ['queues/create', 'deadLetter', QUEUE_NAMES.USFM_EXPORT],
+    ['queues/create.data', 'deadLetter', '__pgboss__send-it'],
+  ])('denies raw delivery via %s even to a SuperAdmin', async (path, key, queue) => {
+    const body = new FormData();
+    body.append(key, queue);
+    body.append('data', JSON.stringify({ requestedBy: 99, projectUnitId: 1 }));
+    const response = await server.request(`/admin/queues/${path}`, {
+      method: 'POST',
+      headers: { 'x-test-identity': 'superadmin' },
+      body,
+    });
+    expect(response.status).toBe(403);
+    expect(mocks.dashboard).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'not a form',
+    new URLSearchParams([
+      ['queueName', QUEUE_NAMES.AI_SUGGESTIONS],
+      ['queueName', QUEUE_NAMES.USFM_EXPORT],
+    ]),
+  ])('rejects unreadable or ambiguous submissions', async (body) => {
+    const response = await server.request('/admin/queues/send.data', {
+      method: 'POST',
+      headers: { 'x-test-identity': 'superadmin' },
+      body,
+    });
+    expect(response.status).toBe(403);
+    expect(mocks.dashboard).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['send.data', new URLSearchParams({ queueName: QUEUE_NAMES.AI_SUGGESTIONS, data: '{}' })],
+    ['queues/create', new URLSearchParams({ queueName: 'custom', deadLetter: 'custom-dlq' })],
+    ['send', new URLSearchParams({ queueName: 'custom', data: '{}' })],
+    ['schedules/new.data', new URLSearchParams({ name: 'custom', cron: '0 * * * *' })],
+    ['queues/usfm-export/jobs/123.data', new URLSearchParams({ intent: 'retry' })],
+  ] as const)('preserves the request body on allowed %s actions', async (path, body) => {
+    const response = await server.request(`/admin/queues/${path}`, {
+      method: 'POST',
+      headers: { 'x-test-identity': 'superadmin' },
+      body,
+    });
+    expect(response.status).toBe(200);
+    expect(await mocks.dashboard.mock.calls[0][0].text()).toBe(body.toString());
   });
 
   it('closes the dashboard connection pool during shutdown', async () => {

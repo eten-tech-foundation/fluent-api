@@ -217,15 +217,13 @@ The provisioning script reassigns pg-boss objects for dev and QA; production
 ownership must be checked against the actual database. The current migration
 script does not perform this full object-level preflight itself.
 
-The upgrade is an out-of-band maintenance operation: inspect first, check and
-complete any required schema-26-only `queue:migrate-policy` operation, stop all
-API and worker processes, then apply the schema migration. Deploy the matching
-application build only after migration, start API and worker together, and
-verify health, a completed job, and `/admin/queues`. The deploy workflow does
-not apply pg-boss migrations and no new permanent Azure app setting is needed;
-the dedicated schema-owner URL is supplied only to the one-off command. Take a
-database backup first because reverting to pg-boss 12.1.1 requires restoring
-the pre-upgrade schema.
+Follow the [schema cutover](runbooks/worker-dead-letter-queues.md#schema-cutover)
+in each environment. Complete any [legacy policy migration](runbooks/worker-dead-letter-queues.md#migrate-a-legacy-exclusive-policy)
+while still on schema 26. Keep live work paused through validation. The Azure
+workflow applies Drizzle migrations and checks API liveness. Operators must
+verify the target queue schema before deployment and a completed job separately.
+See [schema rollback](runbooks/worker-dead-letter-queues.md#schema-rollback)
+before restoring a backup.
 
 If an index build fails after the schema version advances, keep the processes
 stopped. Because `migrate` exits before running `doctor` when a post-commit
@@ -379,36 +377,33 @@ DEV_PM_PASSWORD=<pm_password>
 DEV_SEED_PASSWORD=<seed_translator_password>
 ```
 
-Execute in terminal:
+For an existing schema-26 database, follow the [cutover](runbooks/worker-dead-letter-queues.md#schema-cutover)
+and complete any [policy migration](runbooks/worker-dead-letter-queues.md#migrate-a-legacy-exclusive-policy)
+before upgrading. For a fresh database, run the following commands.
 
 ```bash
 # 1. Provision roles and schemas (One-time superuser step; pgboss starts empty)
 npm run db:provision:dev
 
-# 2. Existing schema-26 databases only (skip on a fresh database):
-#    Before upgrading, complete the lifecycle prerequisites (see #pg-boss-schema-lifecycle):
-#    ownership preflight, npm run queue:migrate-policy (if usfm-export or ai-suggestions
-#    still uses the standard policy), stop all API and worker processes, and take a
-#    database backup. Then inspect and upgrade pg-boss to schema 46 as pgboss owner api_user:
-#    WORKER_QUEUE_MIGRATION_DATABASE_URL="postgres://api_user:<password>@<dev-host>:5432/<dbname>?sslmode=require" \
-#      npm run queue:migrate-schema
-#    WORKER_QUEUE_MIGRATION_DATABASE_URL="postgres://api_user:<password>@<dev-host>:5432/<dbname>?sslmode=require" \
-#      npm run queue:migrate-schema -- --apply
-
-# 3. Run Drizzle migrations, install pg-boss schema on fresh DBs, and seed data
+# 2. Run Drizzle migrations, install pg-boss, and seed data
 npm run db:setup:dev
 
-# 4. Start API app server
+# 3. Start API app server
 npm run dev
 ```
 
 ##### Option B: Via Inline CLI (CI/CD / One-off Execution)
 
+These commands provision a fresh database. For schema 26, follow the
+[cutover](runbooks/worker-dead-letter-queues.md#schema-cutover), including the
+[policy migration](runbooks/worker-dead-letter-queues.md#migrate-a-legacy-exclusive-policy)
+if either worker queue still uses the standard policy.
+
 ```bash
 # 1. Provisioning (Superuser step)
 BOOTSTRAP_DATABASE_URL="..." API_MIGRATOR_PASSWORD="..." API_USER_PASSWORD="..." AI_MIGRATOR_PASSWORD="..." AI_USER_PASSWORD="..." npm run db:provision:dev
 
-# 2. Setup (Drizzle Migrations, fresh pg-boss schema install & Seeding; on existing schema-26 DBs complete ownership preflight, queue:migrate-policy if needed, stop API/worker, back up DB, and run queue:migrate-schema -- --apply with WORKER_QUEUE_MIGRATION_DATABASE_URL first — see #pg-boss-schema-lifecycle)
+# 2. Run Drizzle migrations, install pg-boss, and seed data
 DEV_DATABASE_URL="..." MIGRATIONS_DATABASE_URL="..." DEV_PM_EMAIL="..." DEV_PM_PASSWORD="..." DEV_SEED_PASSWORD="..." npm run db:setup:dev
 ```
 
@@ -435,36 +430,33 @@ QA_DATABASE_URL=postgres://api_user:<api_user_password>@<qa-host>:5432/<dbname>?
 MIGRATIONS_DATABASE_URL=postgres://api_migrator:<api_migrator_password>@<qa-host>:5432/<dbname>?sslmode=require
 ```
 
-Execute in terminal:
+For an existing schema-26 database, follow the [cutover](runbooks/worker-dead-letter-queues.md#schema-cutover)
+and complete any [policy migration](runbooks/worker-dead-letter-queues.md#migrate-a-legacy-exclusive-policy)
+before upgrading. For a fresh database, run the following commands.
 
 ```bash
 # 1. Provision roles and schemas (One-time superuser step; pgboss starts empty)
 npm run db:provision:qa
 
-# 2. Existing schema-26 databases only (skip on a fresh database):
-#    Before upgrading, complete the lifecycle prerequisites (see #pg-boss-schema-lifecycle):
-#    ownership preflight, npm run queue:migrate-policy (if usfm-export or ai-suggestions
-#    still uses the standard policy), stop all API and worker processes, and take a
-#    database backup. Then inspect and upgrade pg-boss to schema 46 as pgboss owner api_user:
-#    WORKER_QUEUE_MIGRATION_DATABASE_URL="postgres://api_user:<password>@<qa-host>:5432/<dbname>?sslmode=require" \
-#      npm run queue:migrate-schema
-#    WORKER_QUEUE_MIGRATION_DATABASE_URL="postgres://api_user:<password>@<qa-host>:5432/<dbname>?sslmode=require" \
-#      npm run queue:migrate-schema -- --apply
-
-# 3. Run Drizzle migrations, install pg-boss schema on fresh DBs, and seed data
+# 2. Run Drizzle migrations, install pg-boss, and seed data
 npm run db:setup:qa
 
-# 4. Start API app server
+# 3. Start API app server
 npm run start
 ```
 
 ##### Option B: Via Inline CLI (CI/CD / One-off Execution)
 
+These commands provision a fresh database. For schema 26, follow the
+[cutover](runbooks/worker-dead-letter-queues.md#schema-cutover), including the
+[policy migration](runbooks/worker-dead-letter-queues.md#migrate-a-legacy-exclusive-policy)
+if either worker queue still uses the standard policy.
+
 ```bash
 # 1. Provisioning (Superuser step)
 BOOTSTRAP_DATABASE_URL="..." API_MIGRATOR_PASSWORD="..." API_USER_PASSWORD="..." AI_MIGRATOR_PASSWORD="..." AI_USER_PASSWORD="..." npm run db:provision:qa
 
-# 2. Setup (Drizzle Migrations, fresh pg-boss schema install & Seeding; on existing schema-26 DBs complete ownership preflight, queue:migrate-policy if needed, stop API/worker, back up DB, and run queue:migrate-schema -- --apply with WORKER_QUEUE_MIGRATION_DATABASE_URL first — see #pg-boss-schema-lifecycle)
+# 2. Run Drizzle migrations, install pg-boss, and seed data
 QA_DATABASE_URL="..." MIGRATIONS_DATABASE_URL="..." npm run db:setup:qa
 ```
 

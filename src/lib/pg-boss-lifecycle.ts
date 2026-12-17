@@ -66,7 +66,7 @@ async function withInstallAdvisoryLock<T>(
       await session
         .query(`SELECT pg_advisory_unlock(${PG_BOSS_INSTALL_LOCK_ARGS})`)
         .catch((error) => {
-          // A failed plan can leave the session in an aborted transaction. Keep the original error.
+          // Preserve the original setup error if cleanup also fails.
           if (completed) throw error;
         });
     }
@@ -163,7 +163,17 @@ export async function ensurePgBossSchemaInstalled(
       );
     }
 
-    await lockedSql.unsafe(getConstructionPlans(PG_BOSS_SCHEMA, { createSchema: false }));
+    const plan = getConstructionPlans(PG_BOSS_SCHEMA, { createSchema: false });
+    try {
+      await lockedSql.unsafe(plan);
+    } catch (error) {
+      // The plan starts a transaction. An aborted transaction rejects the
+      // session-level unlock in finally until we roll it back on this connection.
+      await lockedSql.query('ROLLBACK').catch(() => {
+        // Preserve the construction error if the connection was lost.
+      });
+      throw error;
+    }
 
     const createdVersion = await readPgBossSchemaVersion(lockedSql);
     if (createdVersion !== PG_BOSS_RUNTIME_SCHEMA_VERSION) {

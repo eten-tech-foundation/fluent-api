@@ -103,7 +103,7 @@ The following table summarizes the five scheduled-query alert rules provisioned 
        LIMIT 10;
        ```
   4. Identify the root cause (e.g. invalid USFM structure, external API timeout, schema mismatch).
-  5. After remediation, retry the failed source job (or enqueue a reviewed payload via **Send** if the source row is gone), verify completion, and **Delete** the retained DLQ entry via `/admin/queues` as described in [Worker dead-letter queues](worker-dead-letter-queues.md#investigate-and-recover).
+  5. After remediation, retry the failed source job. For a missing source, follow the [replacement rules](worker-dead-letter-queues.md#investigate-and-recover). USFM exports require a fresh request by the authorized user. Verify completion before deleting the retained DLQ entry via `/admin/queues`.
 
 ### 3. DLQ monitor error
 

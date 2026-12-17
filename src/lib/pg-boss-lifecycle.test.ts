@@ -190,6 +190,28 @@ describe('pg-boss schema lifecycle helpers', () => {
     expect(query.mock.calls[2][0]).toContain('pg_advisory_unlock');
   });
 
+  it('rolls back failed construction before unlocking and allows a clean retry', async () => {
+    await db.exec(`CREATE SCHEMA ${PG_BOSS_SCHEMA}`);
+    const trace: string[] = [];
+    const sql = toPgliteLifecycleSql(db, trace);
+    const install = sql.unsafe;
+    // Fail after the DDL, inside the vendor plan's explicit transaction.
+    sql.unsafe = (plan) => install(plan.replace('COMMIT;', 'SELECT 1/0; COMMIT;'));
+
+    await expect(ensurePgBossSchemaInstalled(sql)).rejects.toMatchObject({ code: '22012' });
+    expect(trace.slice(-2)).toEqual([
+      'ROLLBACK',
+      expect.stringMatching(/^SELECT pg_advisory_unlock/),
+    ]);
+    const locks = await db.query(
+      "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()"
+    );
+    expect(locks.rows).toHaveLength(0);
+    await expect(ensurePgBossSchemaInstalled(toPgliteLifecycleSql(db))).resolves.toMatchObject({
+      status: 'installed',
+    });
+  });
+
   it('releases the advisory lock when refusing partial unversioned objects', async () => {
     await db.exec(
       `CREATE SCHEMA ${PG_BOSS_SCHEMA}; CREATE TABLE ${PG_BOSS_SCHEMA}.orphan (id int);`

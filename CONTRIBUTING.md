@@ -191,8 +191,9 @@ validate ownership of every existing object or enforce the role name itself.
 Before applying, verify that the schema and all existing pg-boss relations,
 partitions, sequences, types, and routines are owned by `api_user` so the
 runtime can maintain objects and queue-stat partitions created by the migration.
-Stop API and worker processes before applying, then deploy and start both with
-the matching package versions.
+Follow the [queue cutover procedure](docs/runbooks/worker-dead-letter-queues.md#schema-cutover).
+Stop API and worker processes before applying and keep live traffic paused
+until controlled validation succeeds.
 
 Set `WORKER_QUEUE_MIGRATION_DATABASE_URL` explicitly for the maintenance
 command; the script never loads `.env` or falls back to `DATABASE_URL`.
@@ -238,6 +239,7 @@ The dashboard has no login page or link in fluent-web.
    - **401 JSON** — There is no valid session for this host. Check the hostname
      and sign in again. The API does not redirect to a login page.
    - **403** — Check that the account is active and has the global SuperAdmin role.
+     Submissions to restricted queues also return 403, even for SuperAdmins.
    - **Page loads but actions fail** — Check that the origin matches
      `BETTER_AUTH_URL` exactly. Form submissions from an alternate origin
      (such as the default Azure host instead of the custom domain) can fail.
@@ -245,6 +247,14 @@ The dashboard has no login page or link in fluent-web.
 Every dashboard request, including assets, data requests and form actions,
 passes through `authenticateUser` and `requireSuperAdmin`. The API embeds the
 dashboard without basic auth or a standalone deployment.
+
+The dashboard still displays Send for USFM exports. The API blocks raw
+submissions, schedules and dead-letter routing to `usfm-export` and the
+internal scheduler queue that can forward jobs to it.
+An existing failed source job can be retried with its original payload.
+For a new USFM export the recipient must use
+`POST /project-units/{projectUnitId}/usfm/async`. That route checks project
+access and binds the request to the signed-in user.
 
 ### ⚠️ Rules
 

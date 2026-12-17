@@ -147,24 +147,70 @@ it through the approved provisioning process before migration so runtime
 queue-stat partition maintenance succeeds. The detailed ownership query is in
 the [database setup guide](../db-provisioning-and-setup.md#pg-boss-schema-lifecycle).
 Do not rely on ambient config or fall back to `DATABASE_URL`; use the dedicated
-variable only for the controlled migration command. Inspect the existing
-exclusive-policy state first. If `worker_queue_policy_mismatch` requires
-`queue:migrate-policy`, complete that schema-26-only migration before upgrading
-pg-boss; that script remains pinned to schema 26 and refuses schema 46. Then
-inspect and apply the schema upgrade explicitly:
+variable only for the controlled migration command.
 
-```sh
-npm run queue:migrate-schema
-npm run queue:migrate-schema -- --apply
-```
+#### Schema cutover
 
-Stop all API and worker processes before applying: the previous 12.1.1 runtime
-cannot start against schema 46. After the migration and clean `doctor` output,
-deploy the application version carrying pg-boss 12.38.2 and start API and worker
-together. Do not roll back to an application build that carries pg-boss 12.1.1;
-restore the pre-upgrade database backup if a schema rollback is required. Verify
-the API, worker, a completed job, and `/admin/queues` before moving to the next
-environment.
+1. Coordinate the maintenance window before merging to Development, cutting
+   a QA tag or promoting to Production. Confirm the owner URL points to the
+   target API and WebJob database. Run the [ownership preflight](../db-provisioning-and-setup.md#pg-boss-schema-lifecycle)
+   and inspect the policies of any existing `usfm-export` and `ai-suggestions`
+   queues. Hold deployments until the database is ready. The workflow does
+   not enforce this check.
+2. Block live traffic on every replica and hostname. Pause other producers,
+   schedules, callbacks and dashboard writes. Drain queued, active, deferred
+   and retrying business jobs and resolve pending imports. Stop all API, worker
+   and maintenance processes. Record job IDs, states, acknowledgments and
+   downstream activity, then take a restorable snapshot of the application
+   and queue data together. Keep live admission closed through acceptance.
+3. Complete any [legacy policy migration](#migrate-a-legacy-exclusive-policy)
+   on schema 26. Keep processes stopped. With the owner URL exported as
+   `WORKER_QUEUE_MIGRATION_DATABASE_URL`, inspect and apply the upgrade.
+   Require a clean doctor report on the target before deployment.
+
+   ```sh
+   npm run queue:migrate-schema
+   npm run queue:migrate-schema -- --apply
+   npm run queue:migrate-schema
+   ```
+
+4. Validate the matching API and worker with disposable data, a test account
+   and isolated storage. Startup enables scheduling, import recovery and
+   cleanup even with HTTP traffic blocked. If live work or external effects
+   cannot be excluded, run this validation on an isolated copy with production
+   integrations disconnected and keep the target processes stopped.
+   Check `/health`, open `/admin/queues` and follow one authorized test job
+   from submission to completion by ID. A heartbeat alone cannot prove this.
+5. Compare the inventory and external effects with the snapshot. Record
+   acceptance and the UTC time before enabling live processing. Treat any
+   startup with access to live work as reopening, even behind closed ingress.
+   Start the matching build, verify both processes on the target, then
+   restore traffic and producers. Confirm an authorized job completes on
+   the target before promoting to another environment.
+
+#### Schema rollback
+
+Never run pg-boss 12.1.1 against schema 46. **If validation fails before
+reopening**, stop both processes and verify that only disposable validation
+work occurred. Remove test artifacts, restore the snapshot, verify schema 26
+and start the previous build under the traffic freeze. If any live activity
+is possible, use the procedure below.
+
+**After reopening or if uncertain**, prefer a schema-46-compatible hotfix.
+If reverting the schema is unavoidable, keep traffic blocked until reconciled.
+
+1. Freeze producers again, stop processing and preserve a second snapshot,
+   job history and provider receipts. Restore the original snapshot in
+   isolation with workers disabled. Never overwrite the live database.
+2. Compare application writes, source and DLQ jobs by ID, business key and
+   attempt across the interval. Suppress restored jobs already completed or
+   cancelled. Recover missing pending work once through authorized producers.
+   Quarantine uncertain outcomes instead of blindly replaying them.
+3. Match R2 objects (`export-<jobId>.zip`), issued download links and provider
+   calls to authorized requests, including uploads before acknowledgment.
+   A restore cannot undo them. Restrict orphaned objects, review cleanup and
+   confirm downstream effects before retrying. Require operator sign-off on
+   the reconciled database and a compatible build before reopening.
 
 See [Accessing the queue dashboard](../../CONTRIBUTING.md#accessing-the-queue-dashboard)
 for the sign-in steps and canonical URL. Check cookies, proxy headers, client
@@ -189,8 +235,8 @@ Complete the following checks on hosted Dev before QA or Prod.
 - [ ] Sign in to fluent-web as a SuperAdmin and navigate directly to
       `/admin/queues` on the canonical API origin. Verify the `.fluent.bible`
       cookie crosses subdomains. Check assets, data requests, history and form actions.
-- [ ] Exhaust retries on a safe test job. Check source and root lineage, then
-      retry the failed source or send a reviewed replacement to the source
+- [ ] Exhaust retries on a disposable non-export job. Check source and root
+      lineage, then retry the failed source or send a reviewed replacement to the source
       queue. Verify completion before deleting the retained DLQ entry and
       confirm the next depth sample returns to baseline.
 
@@ -244,8 +290,8 @@ rollback requires a build compatible with the installed schema.
 
 ### Migrate a legacy exclusive policy
 
-Run this separately from deployment only when `worker_queue_policy_mismatch`
-identifies `usfm-export` or `ai-suggestions`. The script is pinned to pg-boss
+Inspect existing queues during cutover or when `worker_queue_policy_mismatch`
+is reported. Apply only to queues still using `standard`. The script is pinned to pg-boss
 **schema 26** (the schema used by pg-boss 12.1.1) and refuses another schema
 version or queue name. It is a raw-SQL one-time migration and does not depend on
 the installed pg-boss package version. It must run before upgrading schema 26
@@ -254,8 +300,9 @@ the application's `DATABASE_URL`. Use the approved environment connection and
 pg-boss schema owner.
 Do not paste the connection string into logs or commit it.
 
-1. Inspect without changing queue or job data:
-   `npm run queue:migrate-policy -- usfm-export`.
+1. With the owner URL exported as `WORKER_QUEUE_MIGRATION_DATABASE_URL`,
+   inspect each existing queue with `npm run queue:migrate-policy -- usfm-export`
+   or `npm run queue:migrate-policy -- ai-suggestions`.
    The result contains only the policy and retained/pending counts, not payloads.
 2. Pause producers, including API replicas, scheduled producers and administrative
    scripts. Let queued, deferred and active jobs finish, or have an operator review
@@ -263,7 +310,9 @@ Do not paste the connection string into logs or commit it.
    maintenance processes for the maintenance window. Keep producers stopped.
 3. Run `npm run queue:migrate-policy -- usfm-export --apply`.
    Repeat for `ai-suggestions` if its inspection showed a mismatch.
-4. Inspect again, confirm `exclusive`, then restart workers and API replicas.
+4. Inspect again and confirm `exclusive`. During a [schema cutover](#schema-cutover),
+   keep all processes stopped and continue with the schema upgrade. For a
+   standalone policy migration, restart workers and API replicas.
    Restarting clears pg-boss's cached policy. Verify a normal request completes
    and the mismatch warning no longer appears.
 
@@ -305,18 +354,19 @@ application rollback; older binaries already expect exclusive dedupe.
    **Via the admin dashboard (SuperAdmin):** open `/admin/queues`, inspect the
    retained DLQ job and follow **"Open source job"** / its lineage chain to
    confirm business state and idempotency before acting. Fix the underlying
-   cause, then click **Retry job** on the failed source job (or, if the source
-   job no longer exists, use the dashboard’s **Send** form to enqueue a reviewed payload
-   to the source queue). Verify that the retried or sent job completes, then
-   click **Delete** on the retained DLQ entry to resolve it. Retry acts
-   within the selected queue. Never retry the DLQ entry itself. If the source
-   is already active or complete, reconcile the business outcome before
-   considering any new send.
+   cause, then click **Retry job** on the failed source job. Retry preserves
+   the original payload within that queue. Never retry the DLQ entry itself.
+   If the source is already active or complete, reconcile the outcome first.
 
-   **Manual fallback:** select specific failed source jobs for an
-   operator-controlled retry, or explicitly enqueue a reviewed payload if the
-   source row is gone. Confirm completion before deleting the corresponding
-   retained DLQ entry.
+   If the source is gone, use **Send** for a reviewed replacement on the
+   source queue, **except for USFM exports**. The authorized recipient must
+   request a new export in their own session through
+   `POST /project-units/{projectUnitId}/usfm/async`. Never supply `requestedBy`
+   manually. Dashboard Send, schedules and dead-letter routing to the export
+   queue or the internal scheduler are blocked even for SuperAdmins.
+
+   The same rules apply to a manual retry or replacement. Verify completion
+   before using **Delete** on the retained DLQ entry.
 
    No bulk drain/purge command is part of this runbook. Recovery is per-job and
    selective. Retained evidence continues to count until an operator resolves it
