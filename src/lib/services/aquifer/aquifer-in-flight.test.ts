@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import env from '@/env';
 import { err, ErrorCode, ok } from '@/lib/types';
 
-import { createInFlightResourceCoalescer } from './aquifer-resource-cache';
+import { createInFlightResourceCoalescer } from './aquifer-in-flight';
 import { clearAquiferResourceInFlight, getResource } from './aquifer.client';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -119,7 +119,6 @@ describe('aquifer.client getResource in-flight coalescing', () => {
   });
 
   afterEach(() => {
-    vi.useRealTimers();
     clearAquiferResourceInFlight();
   });
 
@@ -297,7 +296,9 @@ describe('aquifer.client getResource in-flight coalescing', () => {
       expect(second.ok).toBe(false);
       if (!second.ok) {
         expect(second.error.code).toBe(ErrorCode.AQUIFER_SERVICE_UNAVAILABLE);
-        expect(second.error.message).toContain('AQUIFER_API_KEY is not configured');
+        expect(second.error.message).toContain(
+          'GET /resources/101 — AQUIFER_API_KEY is not configured'
+        );
       }
       expect(fetchSpy).toHaveBeenCalledTimes(1);
     } finally {
@@ -318,7 +319,9 @@ describe('aquifer.client getResource in-flight coalescing', () => {
       expect(second.ok).toBe(false);
       if (!second.ok) {
         expect(second.error.code).toBe(ErrorCode.AQUIFER_SERVICE_UNAVAILABLE);
-        expect(second.error.message).toContain('must use HTTPS');
+        expect(second.error.message).toContain(
+          'GET /resources/101 — AQUIFER_API_URL must use HTTPS'
+        );
       }
     } finally {
       env.AQUIFER_API_URL = originalUrl;

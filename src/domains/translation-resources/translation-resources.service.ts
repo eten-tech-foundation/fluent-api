@@ -207,13 +207,20 @@ async function mapWithConcurrency<T, R>(
 
   const slots: Array<Result<R> | undefined> = Array.from({ length: items.length });
   let nextIndex = 0;
+  let aborted = false;
 
   async function worker(): Promise<void> {
     while (true) {
+      if (aborted) return;
       const current = nextIndex;
       nextIndex += 1;
       if (current >= items.length) return;
-      slots[current] = await mapper(items[current]!);
+      const result = await mapper(items[current]!);
+      slots[current] = result;
+      if (!result.ok && failurePolicy === 'fail') {
+        aborted = true;
+        return;
+      }
     }
   }
 
@@ -482,18 +489,20 @@ export async function getPrepareOfflineManifest(params: {
   const range: ChapterRange = { bookCode, startChapter, endChapter };
   const items: PrepareOfflineManifestItem[] = [];
   let truncated = false;
+  // Request-scoped reuse of detail fetches within this single manifest call.
+  // Aquifer search results can repeat the same content id across verse hits
+  // (beyond HYDRATE_CONCURRENCY) and across sequential MANIFEST_SEARCH_CONFIGS;
+  // the client-level in-flight coalescer only shares concurrent requests, so
+  // keeping settled promises in this local Map avoids re-fetching the same id
+  // later in the same manifest (and avoids re-attempting a failed id within an
+  // already-failed request) without caching anything across requests.
   const manifestDetailsById = new Map<number, Promise<Result<AquiferResourceDetails>>>();
 
   const fetchManifestResource = (contentId: number): Promise<Result<AquiferResourceDetails>> => {
     const existing = manifestDetailsById.get(contentId);
     if (existing) return existing;
 
-    const pending = getResource(contentId).then((result) => {
-      if (!result.ok) {
-        manifestDetailsById.delete(contentId);
-      }
-      return result;
-    });
+    const pending = getResource(contentId);
     manifestDetailsById.set(contentId, pending);
     return pending;
   };

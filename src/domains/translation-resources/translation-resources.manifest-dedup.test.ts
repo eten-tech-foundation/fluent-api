@@ -61,7 +61,6 @@ describe('translation-resources manifest Aquifer detail deduplication (#536)', (
   });
 
   afterEach(() => {
-    vi.useRealTimers();
     clearAquiferResourceInFlight();
   });
 
@@ -336,6 +335,79 @@ describe('translation-resources manifest Aquifer detail deduplication (#536)', (
     if (!retried.ok) return;
     expect(retried.data.items).toHaveLength(1);
     expect(detailAttempts).toBe(2);
+  });
+
+  it('stops pointless repeated upstream attempts within one already-failed manifest without caching failures across requests', async () => {
+    const detailCalls = new Map<number, number>();
+    let shouldFail101 = true;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/resources/search')) {
+        const collection = url.searchParams.get('ResourceCollectionCode');
+        // Repeat failing id 101 beyond HYDRATE_CONCURRENCY=5, followed by trailing distinct ids.
+        const items =
+          collection === 'UWTranslationNotes'
+            ? [
+                ...Array.from({ length: 8 }, () =>
+                  makeSearchHit(101, 'Faith', 'UWTranslationNotes')
+                ),
+                makeSearchHit(102, 'Grace', 'UWTranslationNotes'),
+                makeSearchHit(103, 'Mercy', 'UWTranslationNotes'),
+              ]
+            : [];
+        return jsonResponse({
+          totalItemCount: items.length,
+          returnedItemCount: items.length,
+          offset: 0,
+          items,
+        });
+      }
+      const id = parseDetailId(url.pathname);
+      if (id !== undefined) {
+        detailCalls.set(id, (detailCalls.get(id) ?? 0) + 1);
+        if (id === 101 && shouldFail101) {
+          return jsonResponse({ message: 'Too Many Requests' }, 429);
+        }
+        return jsonResponse(makeResourceDetails(id, `Item ${id}`, `Body ${id}`));
+      }
+      return jsonResponse({ message: 'unexpected' }, 404);
+    });
+
+    const failed = await getPrepareOfflineManifest({
+      projectId: 10,
+      languageCode: 'eng',
+      bookCode: 'MRK',
+      startChapter: 1,
+      endChapter: 1,
+      includeContent: false,
+    });
+    expect(failed.ok).toBe(false);
+    if (!failed.ok) {
+      expect(failed.error.code).toBe(ErrorCode.AQUIFER_SERVICE_UNAVAILABLE);
+      expect(failed.error.message).toContain('HTTP 429');
+    }
+    // Failed id 101 was attempted once (not repeated for later hits) and trailing items were not started.
+    expect(detailCalls.get(101)).toBe(1);
+    expect(detailCalls.get(102)).toBeUndefined();
+    expect(detailCalls.get(103)).toBeUndefined();
+
+    // Next request is unaffected by the prior failure and recovers cleanly.
+    shouldFail101 = false;
+    const recovered = await getPrepareOfflineManifest({
+      projectId: 10,
+      languageCode: 'eng',
+      bookCode: 'MRK',
+      startChapter: 1,
+      endChapter: 1,
+      includeContent: false,
+    });
+    expect(recovered.ok).toBe(true);
+    if (!recovered.ok) return;
+    expect(recovered.data.items).toHaveLength(10);
+    expect(detailCalls.get(101)).toBe(2);
+    expect(detailCalls.get(102)).toBe(1);
+    expect(detailCalls.get(103)).toBe(1);
   });
 
   it('preserves fail-closed truncated manifests without caching manifest state while deduplicating repeated ids per manifest', async () => {

@@ -112,7 +112,7 @@ describe('aquifer.client', () => {
         expect(result.ok).toBe(false);
         if (!result.ok) {
           expect(result.error.code).toBe(ErrorCode.AQUIFER_SERVICE_UNAVAILABLE);
-          expect(result.error.message).toContain('must use HTTPS');
+          expect(result.error.message).toContain('— AQUIFER_API_URL must use HTTPS');
         }
         expect(fetchSpy).not.toHaveBeenCalled();
       } finally {
