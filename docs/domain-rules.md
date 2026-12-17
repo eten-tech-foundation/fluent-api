@@ -253,10 +253,12 @@ these bullets are the invariants a change must keep.
   the human translations it gets back come only from projects of the same organization
   (`src/domains/ai-suggestions/ai-suggestions.repository.ts`). BT-Servant gets the source passage,
   the prompt and the conversation with memory turned off. Aquifer, YouVersion and DBL are only
-  read, their keys never reach the browser, and a key is sent only over HTTPS. **Grandfathered:**
-  only the Aquifer and YouVersion clients refuse a base URL that isn't HTTPS. The DBL client sends
-  its key to whatever `DBL_API_BASE_URL` says (`src/lib/services/dbl/dbl.client.ts`). fluent-web
-  reads Aquifer and YouVersion through the `/aquifer` and `/youversion` proxies, as its
+  read. Their keys never reach the browser and are sent only over HTTPS. **Grandfathered:** only
+  the Aquifer and YouVersion clients refuse a base URL that isn't HTTPS. The DBL client sends its
+  key to whatever `DBL_API_BASE_URL` says (`src/lib/services/dbl/dbl.client.ts`). All three follow
+  redirects and `fetch` keeps the key header, so a redirect to HTTP would send the key without
+  HTTPS. fluent-web reads Aquifer and YouVersion through the `/aquifer` and `/youversion`
+  proxies, as its
   [Permissions](https://github.com/eten-tech-foundation/fluent-web/blob/main/docs/domain-rules.md#permissions)
   rules say. Tests:
   `src/domains/ai-tools/ai-tools.service.test.ts` › "sends fluent-ai the resolved project id (as a
@@ -264,18 +266,24 @@ these bullets are the invariants a change must keep.
   `src/lib/services/aquifer/aquifer.client.test.ts` › "rejects a non-HTTPS base URL before sending
   the API key" and "redacts credentials echoed back in an upstream error body";
   `src/lib/services/youversion/youversion.client.test.ts` › "rejects non-HTTPS base URL before
-  sending the API key". No test covers the organization filter on the suggestion context.
+  sending the API key". No test covers a redirect or the organization filter on the suggestion
+  context.
 - Logs go to Application Insights, so they never carry verse text, prompts, keys or email
   addresses. The error handler logs only the method, path and status. Tests:
   `src/server/server.test.ts` › "keeps runtime HTTP logs free of credentials and payloads for
   status %i". **Grandfathered:** some logs still carry an email address (`src/server/server.ts`,
   `src/domains/users/users.repository.ts`, `src/middlewares/authenticate.ts`), a failed verse save
   logs the whole request, text included (`src/domains/translated-verses/translated-verses.repository.ts`),
-  USFM the grammar refuses is logged with the text of each error (`src/lib/usfm-converter.ts`), and
-  the DBL client logs the whole body of a failed response (`src/lib/services/dbl/dbl.client.ts`).
-  A test pins the last one (`src/lib/services/dbl/dbl.client.test.ts` › "logs the HTTP status and
+  a failed editor state save logs its whole input, and the `checkOccurrenceRules` keys in it hold
+  the repeated words (`src/domains/chapter-assignments/editor-state/user-chapter-assignment-editor-state.repository.ts`),
+  USFM the grammar refuses is logged with the text of each error (`src/lib/usfm-converter.ts`), the
+  DBL client logs the whole body of a failed response (`src/lib/services/dbl/dbl.client.ts`), and
+  when an Aquifer or YouVersion response doesn't parse, the logged error carries up to 300
+  characters of it, which can be verse text (`src/lib/services/aquifer/aquifer.client.ts`,
+  `src/lib/services/youversion/youversion.client.ts`).
+  A test pins the DBL one (`src/lib/services/dbl/dbl.client.test.ts` › "logs the HTTP status and
   body on a non-2xx response, so 401s and 404s stay distinguishable in logs"), and none covers the
-  other three.
+  others.
 - **Exception:** `POST /bibles/:bibleId/bulk-texts` serves source text without a session, so the
   mobile app can cache it before sign-in (decided in review on 2026-06-26). It is rate limited
   (`src/middlewares/rate-limit.ts`). Every other Bible read needs a session. Tests:
@@ -513,10 +521,12 @@ each job is one verse, and the worker sends five jobs at a time.
   API boot" and "parses fine when R2 is not configured at all".
 - `NODE_ENV=production` turns on Application Insights, makes the auth cookies cross-subdomain on
   `BETTER_AUTH_COOKIE_DOMAIN` and makes better-auth trust `https://*.fluent.bible`
-  (`src/lib/auth.ts`, `src/lib/logger.ts`). CORS doesn't depend on it: any `*.fluent.bible` origin
-  is allowed in every environment (`src/server/server.ts`). Tests: `src/lib/logger.test.ts` ›
-  "turns off only the pg instrumentation before starting". No test covers the trusted origins or
-  which origins CORS allows.
+  (`src/lib/auth.ts`, `src/lib/logger.ts`). CORS doesn't depend on it: in every environment it
+  allows `FRONTEND_URL` and any origin that ends in `.fluent.bible` (`src/server/server.ts`). An
+  origin with a port, such as `https://app.fluent.bible:8443`, doesn't end that way, so it passes
+  only when it is `FRONTEND_URL`. Tests: `src/lib/logger.test.ts` › "turns off only the pg
+  instrumentation before starting". No test covers the trusted origins or which origins CORS
+  allows.
 - Nothing migrates the database or creates a schema at boot. pg-boss runs with
   `createSchema: false`, `src/db/scripts/bootstrap.ts` and `src/db/scripts/provision-db.ts` create
   the schemas and roles, and migrations run with `npm run db:migrate`
