@@ -88,7 +88,10 @@ async function grantProjectRole(
       return err(ErrorCode.USER_NOT_FOUND);
     }
 
-    // Validate that the provided roleId is one of the three project-level roles
+    // Validate that the provided role is one of the three project-level roles
+    if (!isProjectRole(roleName)) {
+      return err(ErrorCode.NOT_FOUND);
+    }
     const [pmId, ptId, poId] = await Promise.all([
       getRoleId(ROLES.PROJECT_MANAGER),
       getRoleId(ROLES.PROJECT_TRANSLATOR),
@@ -229,7 +232,10 @@ async function changeProjectUserRole(
   roleName: string
 ) {
   try {
-    // Validate that the provided roleId is one of the three project-level roles
+    // Validate that the provided role is one of the three project-level roles
+    if (!isProjectRole(roleName)) {
+      return err(ErrorCode.NOT_FOUND);
+    }
     const [pmId, ptId, poId] = await Promise.all([
       getRoleId(ROLES.PROJECT_MANAGER),
       getRoleId(ROLES.PROJECT_TRANSLATOR),

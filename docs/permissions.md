@@ -341,7 +341,7 @@ export function canAssignRole(
 | `Project Translator` | `role:assign:project`                                               | `projectId` must not be null                                        |
 | `Project Observer`   | `role:assign:project`                                               | `projectId` must not be null                                        |
 
-`canAssignRole` takes `orgId` and `projectId` as given. On `POST /users` and `POST /users/invite`, `requireUserAccess(CREATE)` first checks that a given `projectId` belongs to `orgId`; a missing project and a project of another organization both return `404 Project not found`. When `canAssignRole` then refuses the role (for example `Org Member` with a `projectId`), the request returns `403 Forbidden: Insufficient privileges to assign this role.` Both checks run before any user or grant is written.
+`canAssignRole` takes `orgId` and `projectId` as given. On `POST /users` and `POST /users/invite`, `requireUserAccess(CREATE)` first checks that a given `projectId` belongs to `orgId`; a missing project and a project of another organization both return `404 Project not found`. `POST /projects/{projectId}/users` and `PATCH /projects/{projectId}/users/{userId}` also call `canAssignRole` after validating that `roleName` is a project role. When `canAssignRole` refuses the role (for example `Org Member` with a `projectId`, or a caller without `role:assign:project`), the request returns `403 Forbidden: Insufficient privileges to assign this role.` These checks run before any user or grant is written.
 
 ---
 

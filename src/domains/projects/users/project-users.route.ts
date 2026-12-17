@@ -8,6 +8,8 @@ import { requireProjectAccess } from '@/domains/projects/project-auth.middleware
 import { PROJECT_ACTIONS } from '@/domains/projects/projects.types';
 import { getRoleId } from '@/domains/user-roles/user-roles.service';
 import { PERMISSIONS } from '@/lib/permissions';
+import { isProjectRole } from '@/lib/roles';
+import { canAssignRole } from '@/lib/services/permissions/authorize';
 import { getHttpStatus } from '@/lib/types';
 import { authenticateUser, requirePermission } from '@/middlewares/role-auth';
 import { server } from '@/server/server';
@@ -88,6 +90,10 @@ const addProjectUsersRoute = createRoute({
       projectUserResponseSchema.array().openapi('ProjectUsersAdded'),
       'User(s) successfully added to project'
     ),
+    [HttpStatusCodes.BAD_REQUEST]: jsonContent(
+      createMessageObjectSchema('Bad Request'),
+      'Invalid input or role'
+    ),
     [HttpStatusCodes.CONFLICT]: jsonContent(
       createMessageObjectSchema('Conflict'),
       'User already in project'
@@ -102,7 +108,7 @@ const addProjectUsersRoute = createRoute({
     ),
     [HttpStatusCodes.FORBIDDEN]: jsonContent(
       createMessageObjectSchema('Forbidden'),
-      'Manager access required'
+      'Manager access required or insufficient privileges to assign this role'
     ),
     [HttpStatusCodes.INTERNAL_SERVER_ERROR]: jsonContent(
       createMessageObjectSchema(HttpStatusPhrases.INTERNAL_SERVER_ERROR),
@@ -117,6 +123,22 @@ server.openapi(addProjectUsersRoute, async (c) => {
   const { projectId } = c.req.valid('param');
   const { userIds, roleName } = c.req.valid('json');
   const caller = c.get('user')!;
+  const project = c.get('project')!;
+
+  if (!isProjectRole(roleName)) {
+    return c.json(
+      { message: 'Invalid role: only project roles can be assigned to a project.' },
+      HttpStatusCodes.BAD_REQUEST
+    );
+  }
+
+  const policyUser = { id: caller.id, grants: caller.grants };
+  if (!canAssignRole(policyUser, roleName, project.organization, projectId)) {
+    return c.json(
+      { message: 'Forbidden: Insufficient privileges to assign this role.' },
+      HttpStatusCodes.FORBIDDEN
+    );
+  }
 
   const roleId = await getRoleId(roleName);
   const result = await projectUsersService.addProjectUsers(
@@ -207,7 +229,7 @@ const updateProjectUserRoleRoute = createRoute({
     ),
     [HttpStatusCodes.FORBIDDEN]: jsonContent(
       createMessageObjectSchema('Forbidden'),
-      'Manager access required or self-update attempted'
+      'Manager access required, insufficient privileges to assign this role, or self-update attempted'
     ),
     [HttpStatusCodes.NOT_FOUND]: jsonContent(
       createMessageObjectSchema(HttpStatusPhrases.NOT_FOUND),
@@ -227,6 +249,22 @@ server.openapi(updateProjectUserRoleRoute, async (c) => {
   const { projectId, userId } = c.req.valid('param');
   const { roleName } = c.req.valid('json');
   const caller = c.get('user')!;
+  const project = c.get('project')!;
+
+  if (!isProjectRole(roleName)) {
+    return c.json(
+      { message: 'Invalid role: only project roles can be assigned to a project.' },
+      HttpStatusCodes.BAD_REQUEST
+    );
+  }
+
+  const policyUser = { id: caller.id, grants: caller.grants };
+  if (!canAssignRole(policyUser, roleName, project.organization, projectId)) {
+    return c.json(
+      { message: 'Forbidden: Insufficient privileges to assign this role.' },
+      HttpStatusCodes.FORBIDDEN
+    );
+  }
 
   const roleId = await getRoleId(roleName);
   const result = await projectUsersService.updateProjectUserRole(
