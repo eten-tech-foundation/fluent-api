@@ -27,7 +27,7 @@ describe('translation-resources manifest derived summary contract (#537)', () =>
   });
 
   it.each([false, true])(
-    'reuses one detail fetch across text, image, and audio rows while preserving per-row kind, labels, fallbacks, and includeContent=%s',
+    'reuses per-kind compact summaries across text, image, and audio rows while deferring media inspection until needed and preserving parity (includeContent=%s)',
     async (includeContent) => {
       const detailCalls = new Map<number, number>();
       const details201 = {
@@ -202,8 +202,10 @@ describe('translation-resources manifest derived summary contract (#537)', () =>
       expect(manifest.ok).toBe(true);
       if (!manifest.ok) return;
 
-      // Each unique content id was fetched once even across different search-row kinds/configs.
-      expect(detailCalls.get(201)).toBe(1);
+      // Text rows (TN + StudyNotes) share one text-only fetch without media traversal;
+      // the later synthetic Images row for id 201 performs a single media fallback.
+      // Same-kind media rows (202 Audio + Image, 203 Image) each fetch once.
+      expect(detailCalls.get(201)).toBe(2);
       expect(detailCalls.get(202)).toBe(1);
       expect(detailCalls.get(203)).toBe(1);
 

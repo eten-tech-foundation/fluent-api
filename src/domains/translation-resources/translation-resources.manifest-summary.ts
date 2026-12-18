@@ -36,10 +36,10 @@ interface ExtractedAquiferAsset {
  * Compact per-manifest summary derived from an Aquifer details payload so
  * request-scoped deduplication does not retain parsed `details.content` graphs
  * across later manifest configs (nor serialized text bodies on metadata-only
- * requests). Media metadata is always extracted first; text serialization is
- * computed only when a text row genuinely needs `bytesTotal` / `serializedContent`.
+ * requests). Text summaries serialize without walking the parsed tree for media;
+ * media summaries extract asset metadata without JSON-serializing unrelated content.
  */
-export interface ManifestResourceSummary {
+interface ManifestResourceSummary {
   textBytes?: number;
   serializedContent?: string;
   assetUrl?: string;
@@ -168,35 +168,115 @@ function mediaFallbackExt(mediaType: AquiferResourceMediaType): string {
   return 'json';
 }
 
-export function summarizeManifestResource(
+interface CachedManifestResource {
+  textPromise?: Promise<Result<ManifestResourceSummary>>;
+  mediaPromise?: Promise<Result<ManifestResourceSummary>>;
+  inFlightDetails?: Promise<Result<AquiferResourceDetails>>;
+  fetchFailure?: Extract<Result<never>, { ok: false }>;
+}
+
+function summarizeManifestResource(
   details: AquiferResourceDetails,
-  options: { includeText: boolean; includeContent: boolean }
+  options: { includeText: boolean; includeMedia: boolean; includeContent: boolean }
 ): Result<ManifestResourceSummary> {
-  // Always extract media metadata before any text serialization so media-only
-  // items never depend on serializing unrelated content fields.
-  const asset = extractAquiferAsset(details.content);
-  const baseSummary: ManifestResourceSummary = {
-    ...(asset ? { assetUrl: asset.url } : {}),
-    ...(asset?.size !== undefined ? { assetSize: asset.size } : {}),
+  const summary: ManifestResourceSummary = {
     ...(details.grouping.licenseInfo !== undefined
       ? { licenseInfo: details.grouping.licenseInfo }
       : {}),
   };
 
-  if (!options.includeText) {
-    return ok(baseSummary);
+  if (options.includeMedia) {
+    const asset = extractAquiferAsset(details.content);
+    if (asset) {
+      summary.assetUrl = asset.url;
+      if (asset.size !== undefined) {
+        summary.assetSize = asset.size;
+      }
+    }
   }
 
-  const serialized = tryJsonByteLength(details.content, details.id);
-  if (!serialized.ok) return serialized;
+  if (options.includeText) {
+    const serialized = tryJsonByteLength(details.content, details.id);
+    if (!serialized.ok) return serialized;
 
-  return ok({
-    ...baseSummary,
-    textBytes: serialized.data.bytes,
-    ...(options.includeContent && serialized.data.json !== undefined
-      ? { serializedContent: serialized.data.json }
-      : {}),
-  });
+    summary.textBytes = serialized.data.bytes;
+    if (options.includeContent && serialized.data.json !== undefined) {
+      summary.serializedContent = serialized.data.json;
+    }
+  }
+
+  return ok(summary);
+}
+
+/**
+ * Request-scoped fetcher that deduplicates compact manifest summaries within
+ * one manifest call. Text lookups skip media tree traversal; media lookups skip
+ * JSON serialization; raw details are shared only while in-flight and cleared
+ * on settle so parsed content graphs are never retained across configs.
+ */
+export function createManifestResourceFetcher(
+  fetchDetails: (contentId: number) => Promise<Result<AquiferResourceDetails>>,
+  includeContent: boolean
+): (contentId: number, needsText: boolean) => Promise<Result<ManifestResourceSummary>> {
+  const resourcesById = new Map<number, CachedManifestResource>();
+
+  const getOrStartDetails = (
+    contentId: number,
+    entry: CachedManifestResource
+  ): Promise<Result<AquiferResourceDetails>> => {
+    if (entry.fetchFailure) {
+      return Promise.resolve(entry.fetchFailure);
+    }
+    if (entry.inFlightDetails) {
+      return entry.inFlightDetails;
+    }
+
+    const detailsPromise = fetchDetails(contentId).then((details) => {
+      if (!details.ok) {
+        entry.fetchFailure = details;
+      }
+      if (entry.inFlightDetails === detailsPromise) {
+        entry.inFlightDetails = undefined;
+      }
+      return details;
+    });
+    entry.inFlightDetails = detailsPromise;
+    return detailsPromise;
+  };
+
+  return (contentId, needsText) => {
+    let entry = resourcesById.get(contentId);
+    if (!entry) {
+      entry = {};
+      resourcesById.set(contentId, entry);
+    }
+
+    if (needsText) {
+      if (entry.textPromise) return entry.textPromise;
+      const textPromise = getOrStartDetails(contentId, entry).then((details) => {
+        if (!details.ok) return details;
+        return summarizeManifestResource(details.data, {
+          includeText: true,
+          includeMedia: false,
+          includeContent,
+        });
+      });
+      entry.textPromise = textPromise;
+      return textPromise;
+    }
+
+    if (entry.mediaPromise) return entry.mediaPromise;
+    const mediaPromise = getOrStartDetails(contentId, entry).then((details) => {
+      if (!details.ok) return details;
+      return summarizeManifestResource(details.data, {
+        includeText: false,
+        includeMedia: true,
+        includeContent,
+      });
+    });
+    entry.mediaPromise = mediaPromise;
+    return mediaPromise;
+  };
 }
 
 export function buildManifestItem(params: {

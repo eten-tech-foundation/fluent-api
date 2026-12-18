@@ -5,11 +5,7 @@ import { logger } from '@/lib/logger';
 import { getResource, searchAllResources } from '@/lib/services/aquifer/aquifer.client';
 import { ok } from '@/lib/types';
 
-import type {
-  ChapterRange,
-  ManifestResourceSummary,
-  ResourceSearchConfig,
-} from './translation-resources.manifest-summary';
+import type { ChapterRange, ResourceSearchConfig } from './translation-resources.manifest-summary';
 import type {
   PrepareOfflineManifestItem,
   PrepareOfflineManifestResponse,
@@ -20,9 +16,9 @@ import type {
 
 import {
   buildManifestItem,
+  createManifestResourceFetcher,
   extractAquiferAsset,
   kindForMediaType,
-  summarizeManifestResource,
 } from './translation-resources.manifest-summary';
 
 export const AQUIFER_RESOURCE_COLLECTIONS = {
@@ -339,11 +335,6 @@ export async function getTranslationImages(
   return getTranslationImagesForRange(asSingleVerseRange(ref));
 }
 
-interface CachedManifestResource {
-  includesText: boolean;
-  promise: Promise<Result<ManifestResourceSummary>>;
-}
-
 /**
  * Full Prepare Offline resource manifest for a book chapter range.
  * Includes TN, TW, TQ, StudyNotes, and Images (mobile Aquifer offline catalog).
@@ -367,42 +358,7 @@ export async function getPrepareOfflineManifest(params: {
   const range: ChapterRange = { bookCode, startChapter, endChapter };
   const items: PrepareOfflineManifestItem[] = [];
   let truncated = false;
-  // Request-scoped reuse of derived manifest summaries within this single call.
-  // Aquifer search results can repeat the same content id across verse hits
-  // (beyond HYDRATE_CONCURRENCY) and across sequential MANIFEST_SEARCH_CONFIGS;
-  // the client-level in-flight coalescer only shares concurrent requests, so
-  // keeping settled compact summaries in this local Map avoids re-fetching the
-  // same id later in the same manifest (and avoids re-attempting a failed id
-  // within an already-failed request) without retaining parsed Aquifer content
-  // graphs or caching anything across requests.
-  //
-  // Media-only lookups skip JSON serialization so image/audio items never depend
-  // on serializing unrelated content. Text-first lookups extract both text and
-  // media metadata in one pass (matching MANIFEST_SEARCH_CONFIGS order, where
-  // text configs precede Images). If a media-only lookup settles first and a
-  // later text row in the same manifest needs the same id, we explicitly fall
-  // back to re-fetching that id once to compute its text summary.
-  const manifestResourcesById = new Map<number, CachedManifestResource>();
-
-  const fetchManifestResource = (
-    contentId: number,
-    needsText: boolean
-  ): Promise<Result<ManifestResourceSummary>> => {
-    const existing = manifestResourcesById.get(contentId);
-    if (existing && (!needsText || existing.includesText)) {
-      return existing.promise;
-    }
-
-    const pending = getResource(contentId).then((details) => {
-      if (!details.ok) return details;
-      return summarizeManifestResource(details.data, {
-        includeText: needsText,
-        includeContent,
-      });
-    });
-    manifestResourcesById.set(contentId, { includesText: needsText, promise: pending });
-    return pending;
-  };
+  const fetchManifestResource = createManifestResourceFetcher(getResource, includeContent);
 
   for (const config of MANIFEST_SEARCH_CONFIGS) {
     const search = await searchAllResources({
