@@ -1,7 +1,7 @@
 import type postgres from 'postgres';
 
-import { PG_BOSS_SCHEMA_VERSION } from '@/lib/pg-boss-schema';
-import { QUEUE_NAMES } from '@/lib/queue';
+import { PG_BOSS_POLICY_MIGRATION_SCHEMA_VERSION, PG_BOSS_SCHEMA } from '@/lib/pg-boss-schema';
+import { QUEUE_NAMES } from '@/lib/queue-names';
 
 const MIGRATABLE_QUEUES: string[] = [QUEUE_NAMES.USFM_EXPORT, QUEUE_NAMES.AI_SUGGESTIONS];
 
@@ -18,22 +18,23 @@ export async function migrateExclusiveWorkerQueue(
   return sql.begin(async (tx) => {
     await tx`SET LOCAL lock_timeout = '5s'`;
     await tx`SET LOCAL statement_timeout = '30s'`;
+    const schema = tx(PG_BOSS_SCHEMA);
     const readQueueState = async () => {
-      const [version] = await tx`SELECT version FROM pgboss.version`;
-      if (version?.version !== PG_BOSS_SCHEMA_VERSION) {
+      const [version] = await tx`SELECT version FROM ${schema}.version`;
+      if (version?.version !== PG_BOSS_POLICY_MIGRATION_SCHEMA_VERSION) {
         throw new Error(
-          `Migration requires the pg-boss 12.1.1 schema version ${PG_BOSS_SCHEMA_VERSION}`
+          `Migration requires the pg-boss 12.1.1 schema version ${PG_BOSS_POLICY_MIGRATION_SCHEMA_VERSION}`
         );
       }
       const [queue] = await tx`
-        SELECT policy, partition, table_name FROM pgboss.queue WHERE name = ${queueName}
+        SELECT policy, partition, table_name FROM ${schema}.queue WHERE name = ${queueName}
       `;
       if (!queue) throw new Error(`Queue ${queueName} does not exist`);
 
       const [stats] = await tx`
         SELECT count(*)::int AS retained,
                count(*) FILTER (WHERE state <= 'active')::int AS pending
-          FROM pgboss.job WHERE name = ${queueName}
+          FROM ${schema}.job WHERE name = ${queueName}
       `;
       return {
         queue,
@@ -55,7 +56,7 @@ export async function migrateExclusiveWorkerQueue(
 
     // Includes all partitions. No sender, worker or maintenance process can
     // change jobs between the pending-work check and the policy update.
-    await tx`LOCK TABLE pgboss.queue, pgboss.job IN ACCESS EXCLUSIVE MODE`;
+    await tx`LOCK TABLE ${schema}.queue, ${schema}.job IN ACCESS EXCLUSIVE MODE`;
     // The unlocked pre-check can race another migration, so decide again on the
     // state this lock now protects.
     const { queue, result } = await readQueueState();
@@ -71,22 +72,22 @@ export async function migrateExclusiveWorkerQueue(
       // Match pg-boss 12.1.1's exclusive index; identifiers are quoted by postgres.
       await tx`
         CREATE UNIQUE INDEX ${tx(`${queue.table_name}_i6`)}
-          ON ${tx(`pgboss.${queue.table_name}`)} (name, COALESCE(singleton_key, ''))
+          ON ${tx(`${PG_BOSS_SCHEMA}.${queue.table_name}`)} (name, COALESCE(singleton_key, ''))
           WHERE state <= 'active' AND policy = 'exclusive'
       `;
     } else {
       // The shared partition already has every policy index in schema 26.
       const [index] = await tx`
         SELECT indisvalid AND indisunique AS valid FROM pg_index
-        WHERE indexrelid = to_regclass('pgboss.job_i6')
-          AND indrelid = to_regclass('pgboss.job_common')
+        WHERE indexrelid = to_regclass(${`${PG_BOSS_SCHEMA}.job_i6`})
+          AND indrelid = to_regclass(${`${PG_BOSS_SCHEMA}.job_common`})
       `;
       if (!index?.valid) throw new Error('The pg-boss exclusive index is missing or invalid');
     }
-    await tx`UPDATE pgboss.queue SET policy = 'exclusive' WHERE name = ${queueName}`;
+    await tx`UPDATE ${schema}.queue SET policy = 'exclusive' WHERE name = ${queueName}`;
     // Keep IDs, payloads, errors, states, retry counters, routing and deadlines.
     // Updating historical policy also enforces dedupe if a job is later retried.
-    await tx`UPDATE pgboss.job SET policy = 'exclusive' WHERE name = ${queueName}`;
+    await tx`UPDATE ${schema}.job SET policy = 'exclusive' WHERE name = ${queueName}`;
     return { ...result, changed: true };
   });
 }

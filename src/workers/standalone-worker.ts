@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { existsSync, unwatchFile, watchFile } from 'node:fs';
 
 import {
   deleteExpiredExports,
@@ -12,6 +13,7 @@ import {
   initializeQueue,
   stopQueue,
 } from '@/lib/queue';
+import { stopQueueWithTimeout } from '@/lib/queue-shutdown';
 
 import type { WorkerMetricsSnapshot } from './queue-heartbeat';
 import type { WorkerMetricsHooks } from './usfm-export.worker';
@@ -95,30 +97,27 @@ async function startWorker() {
       5 * 60 * 1000
     );
 
+    const shutdownFile = process.env.WEBJOBS_SHUTDOWN_FILE;
+    let shuttingDown = false;
     const shutdown = async (signal: string) => {
+      if (shuttingDown) return;
+      shuttingDown = true;
       logger.info(`${signal} received, shutting down worker`);
+      if (shutdownFile) unwatchFile(shutdownFile);
       clearInterval(heartbeatInterval);
       clearInterval(cleanupInterval);
 
       try {
         await stopUsfmImportRecovery();
-        const maxWait = 30000;
-        const checkInterval = 1000;
-        let waited = 0;
-
-        while (workerMetrics.activeJobs > 0 && waited < maxWait) {
-          logger.info(
-            `Waiting for ${workerMetrics.activeJobs} active job(s) to complete before shutdown`
-          );
-          await new Promise((resolve) => setTimeout(resolve, checkInterval));
-          waited += checkInterval;
+        // pg-boss stops polling and drains active handlers during graceful stop.
+        // Waiting on the metrics first would keep accepting work during shutdown.
+        if (workerMetrics.activeJobs > 0) {
+          logger.info(`Draining ${workerMetrics.activeJobs} active job(s) during shutdown`);
         }
-
+        await stopQueueWithTimeout();
         if (workerMetrics.activeJobs > 0) {
           logger.warn(`Force shutdown with ${workerMetrics.activeJobs} active job(s)`);
         }
-
-        await stopQueue();
         logger.info('Worker shut down');
         process.exit(0);
       } catch (error) {
@@ -133,6 +132,13 @@ async function startWorker() {
     process.on('SIGINT', () => {
       void shutdown('SIGINT');
     });
+    // Kudu signals continuous WebJobs by creating a file, including during startup.
+    if (shutdownFile) {
+      watchFile(shutdownFile, { interval: 1_000, persistent: false }, (current) => {
+        if (current.nlink > 0) void shutdown('WEBJOBS_SHUTDOWN_FILE');
+      });
+      if (existsSync(shutdownFile)) void shutdown('WEBJOBS_SHUTDOWN_FILE');
+    }
 
     process.on('uncaughtException', (error) => {
       logger.error('Uncaught exception in worker', {

@@ -7,6 +7,11 @@ import type { DbTransaction } from '@/lib/types';
 
 import { ensureWorkerQueue } from '@/lib/dead-letter-queues';
 import { logger } from '@/lib/logger';
+import { PG_BOSS_SCHEMA } from '@/lib/pg-boss-schema';
+import { QUEUE_NAMES } from '@/lib/queue-names';
+import { withTimeout } from '@/lib/with-timeout';
+
+export { QUEUE_NAMES };
 
 let boss: PgBoss | null = null;
 let initPromise: Promise<PgBoss> | null = null;
@@ -20,16 +25,6 @@ const QUEUE_INIT_RETRY_DELAY_MS = 5_000;
 
 /** How long shutdown waits for an in-flight queue start to settle before giving up. */
 const QUEUE_INIT_SHUTDOWN_GRACE_MS = 10_000;
-
-// Dead-letter destinations are not listed here: deadLetterQueueName() derives
-// them from the source name, so there is a single spelling of each.
-export const QUEUE_NAMES = {
-  USFM_EXPORT: 'usfm-export',
-  AI_SUGGESTIONS: 'ai-suggestions',
-  DBL_INGEST_TEXT: 'dbl-ingest-text',
-  DBL_INGEST_TEXT_PRIORITY: 'dbl-ingest-text-priority',
-  USFM_IMPORT_MATERIALIZE: 'usfm-import-materialize',
-} as const;
 
 export type DblIngestTextJob = {
   bibleId: number;
@@ -83,13 +78,22 @@ export async function initializeQueue(): Promise<PgBoss> {
 
     const instance = new PgBoss({
       connectionString,
-      schema: 'pgboss',
+      schema: PG_BOSS_SCHEMA,
       // provision-db.ts (dev/qa) and bootstrap.ts (local) create the pgboss
       // schema as a superuser before the API starts, so the runtime role
       // (api_user) never needs CREATE ON DATABASE.
       createSchema: false,
+      // Schema install runs in db:setup and upgrades run via queue:migrate-schema,
+      // both as the pgboss owner, so upgrade timing is operator-controlled.
+      // API/WebJob startup never changes the schema.
+      migrate: false,
       max: 10,
       application_name: 'fluent-server-queue',
+      // The admin dashboard reads persisted history for queue sparklines and warnings.
+      persistQueueStats: true,
+      queueStatRetentionDays: 30,
+      persistWarnings: true,
+      warningRetentionDays: 30,
       superviseIntervalSeconds: 60,
       maintenanceIntervalSeconds: 86400,
       monitorIntervalSeconds: 60,
@@ -223,11 +227,11 @@ export async function stopQueue(): Promise<void> {
   // is stopped rather than orphaned. Past the grace period the exiting process
   // reaps it anyway.
   if (!boss && initPromise) {
-    const pending = initPromise;
-    await Promise.race([
-      pending.catch(() => undefined),
-      new Promise((resolve) => setTimeout(resolve, QUEUE_INIT_SHUTDOWN_GRACE_MS)),
-    ]);
+    await withTimeout(
+      initPromise.catch(() => undefined),
+      QUEUE_INIT_SHUTDOWN_GRACE_MS,
+      () => undefined
+    );
   }
 
   if (boss) {
