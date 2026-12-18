@@ -29,6 +29,21 @@ _Avoid_: stage, step (the enum value is the status; the Phase is the UI grouping
 A row in `user_roles` giving a user a Role at a scope: global (no org/project — SuperAdmin), org-scoped (`orgId` set — Org Member, Org Manager), or project-scoped (`orgId` + `projectId` set — Project Manager, Project Translator, Project Observer).
 _Avoid_: permission, membership (Org Member is one specific Role Grant, not a synonym for all of them)
 
+**Admin**:
+Any role whose Role Grant is global — not tied to one Organization — and so reaches every Organization. SuperAdmin is the only Admin role today; more may follow. Org Manager is not an Admin.
+_Avoid_: "admin" for an Org Manager or Project Manager
+
+**Org Membership**:
+A user's association with an Organization, recorded by an org-scoped Role Grant (the Org Member anchor). Every user who takes part in an Organization in any capacity — including on just one of its Projects — holds one. Removing it removes the user from all of that Organization's Projects and Chapter Assignments.
+_Avoid_: "team", "seat"
+
+**Org Role**:
+What a member is within an Organization: Org Member or Org Manager. Distinct from a Project Role (Project Manager, Project Translator, Project Observer), of which a user holds at most one per Project.
+
+**Deactivated User**:
+A user who can no longer sign in and holds no Role Grants, but whose record and work history are kept. The normal way to "delete" a user who has accepted an invite. Only a user who never accepted their invite — and so has no data beyond their basic details — may be erased outright.
+_Avoid_: "deleted user" for this state
+
 **Seed User**:
 An account created by the seed pipeline from an environment's spec — a `users` row plus its better-auth `auth_user`/`auth_account` credential rows and Role Grants.
 _Avoid_: test user, fixture user
