@@ -11,7 +11,7 @@
 - [`ai-tools-integration-status.md`](ai-tools-integration-status.md) — **Implementation status.** What is already implemented in the tree (file-by-file) versus what remains to be done. Start here if you are an agent or developer picking this work up.
 - [`ai-tools-integration-summary.md`](ai-tools-integration-summary.md) — short reviewer orientation.
 
-**Predecessors on the fluent-ai side:** [`fluent-ai/greek-room-integration-summary.md`](../../../../fluent-ai/greek-room-integration-summary.md), [`fluent-ai/greek-room-integration-suggestion.md`](../../../../fluent-ai/greek-room-integration-suggestion.md), [`fluent-ai/greek-room-integration-decisions.md`](../../../../fluent-ai/greek-room-integration-decisions.md).
+**Predecessors on the fluent-ai side:** [`fluent-ai/docs/features/greek-room-integration/greek-room-integration-summary.md`](https://github.com/eten-tech-foundation/fluent-ai/blob/main/docs/features/greek-room-integration/greek-room-integration-summary.md), [`fluent-ai/docs/features/greek-room-integration/greek-room-integration-suggestion.md`](https://github.com/eten-tech-foundation/fluent-ai/blob/main/docs/features/greek-room-integration/greek-room-integration-suggestion.md), [`fluent-ai/docs/features/greek-room-integration/greek-room-integration-decisions.md`](https://github.com/eten-tech-foundation/fluent-ai/blob/main/docs/features/greek-room-integration/greek-room-integration-decisions.md).
 
 > **Note on document split.** This proposal was split into two files at the §10/§11 boundary so each stays under the repo's markdown line-count lint limit. Sections are numbered continuously across both files (Part 1 ends at §10; Part 2 begins at §11), so all internal "see §N" references remain valid across the pair. Relative paths in this document (e.g. `../src/...`, `../../fluent-platform/...`) assume the standard side-by-side repo layout that fluent-platform's setup script produces.
 
@@ -422,7 +422,7 @@ Currently `callFluentAi` does not retry on network errors. If experience shows t
 
 ### 14.8 MCP facade
 
-A future Model Context Protocol facade (referenced as out-of-scope in [`fluent-ai/greek-room-integration-summary.md`](../../../../fluent-ai/greek-room-integration-summary.md)) could be layered over fluent-ai. fluent-api would call it via `callFluentAi` exactly as today — the only difference is the base URL.
+A future Model Context Protocol facade (referenced as out-of-scope in [`fluent-ai/docs/features/greek-room-integration/greek-room-integration-summary.md`](https://github.com/eten-tech-foundation/fluent-ai/blob/main/docs/features/greek-room-integration/greek-room-integration-summary.md)) could be layered over fluent-ai. fluent-api would call it via `callFluentAi` exactly as today — the only difference is the base URL.
 
 ### 14.9 fluent-platform refinements
 
@@ -449,7 +449,7 @@ These are the items the spec discussion landed on but where reviewer pushback wo
 
 - `POST /checks/repeated-words` — closer to the verbiage we use elsewhere ("checks" rather than "tools"). Downside: hides the network-bound, possibly-async nature of these endpoints.
 - `POST /chapter-assignments/{id}/checks/repeated-words` — nests the check under the resource it operates on. Rejected because it requires fluent-api to enrich the request body from `chapter_assignment_id` → verses + language metadata, which couples fluent-api to fluent-ai's input schema (rejected by **D8**).
-- `POST /tools/dispatch` with `{tool: "...", params: {...}}` — collapses the type system at the wire boundary. Same reason fluent-ai rejected this (see [`fluent-ai/greek-room-integration-summary.md`](../../../../fluent-ai/greek-room-integration-summary.md) §1).
+- `POST /tools/dispatch` with `{tool: "...", params: {...}}` — collapses the type system at the wire boundary. Same reason fluent-ai rejected this (see [`fluent-ai/docs/features/greek-room-integration/greek-room-integration-summary.md`](https://github.com/eten-tech-foundation/fluent-ai/blob/main/docs/features/greek-room-integration/greek-room-integration-summary.md) §1).
 
 **Decision needed from reviewer:** confirm `/ai/tools/{family}/{tool}` or push back with a preference.
 
@@ -494,6 +494,6 @@ These are the items the spec discussion landed on but where reviewer pushback wo
 
 ### 15.5 Anything else the reviewer wants surfaced
 
-If reviewers identify a concern not captured above, please raise it as a comment on the PR. The relevant pre-decisions are summarized in §3 and the rationale is in the predecessor docs ([`fluent-ai/greek-room-integration-summary.md`](../../../../fluent-ai/greek-room-integration-summary.md), [`fluent-ai/greek-room-integration-suggestion.md`](../../../../fluent-ai/greek-room-integration-suggestion.md), [`fluent-ai/greek-room-integration-decisions.md`](../../../../fluent-ai/greek-room-integration-decisions.md)).
+If reviewers identify a concern not captured above, please raise it as a comment on the PR. The relevant pre-decisions are summarized in §3 and the rationale is in the predecessor docs ([`fluent-ai/docs/features/greek-room-integration/greek-room-integration-summary.md`](https://github.com/eten-tech-foundation/fluent-ai/blob/main/docs/features/greek-room-integration/greek-room-integration-summary.md), [`fluent-ai/docs/features/greek-room-integration/greek-room-integration-suggestion.md`](https://github.com/eten-tech-foundation/fluent-ai/blob/main/docs/features/greek-room-integration/greek-room-integration-suggestion.md), [`fluent-ai/docs/features/greek-room-integration/greek-room-integration-decisions.md`](https://github.com/eten-tech-foundation/fluent-ai/blob/main/docs/features/greek-room-integration/greek-room-integration-decisions.md)).
 
 ---
