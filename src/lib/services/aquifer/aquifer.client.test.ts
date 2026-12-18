@@ -6,6 +6,7 @@ import { err, ErrorCode } from '@/lib/types';
 
 import {
   AQUIFER_MAX_SEARCH_PAGES,
+  clearAquiferResourceInFlight,
   getBibles,
   getBibleText,
   getResource,
@@ -54,10 +55,12 @@ const detailsBody = {
 describe('aquifer.client', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    clearAquiferResourceInFlight();
   });
 
   afterEach(() => {
     vi.useRealTimers();
+    clearAquiferResourceInFlight();
   });
 
   describe('searchResources', () => {
@@ -109,7 +112,7 @@ describe('aquifer.client', () => {
         expect(result.ok).toBe(false);
         if (!result.ok) {
           expect(result.error.code).toBe(ErrorCode.AQUIFER_SERVICE_UNAVAILABLE);
-          expect(result.error.message).toContain('must use HTTPS');
+          expect(result.error.message).toContain('— AQUIFER_API_URL must use HTTPS');
         }
         expect(fetchSpy).not.toHaveBeenCalled();
       } finally {
