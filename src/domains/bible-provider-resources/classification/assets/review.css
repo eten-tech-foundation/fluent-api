@@ -1,0 +1,130 @@
+#ai-key {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  background: #991b1b;
+  color: white;
+  font-size: 1.125rem;
+  font-weight: 700;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.review-chip {
+  display: inline-block;
+  border-radius: 1em;
+  padding: 0.2em 0.7em;
+  background: #e8e8e8;
+  color: #272727;
+}
+.review-chip.llm_reviewed {
+  background: #d9ebff;
+  color: #163e70;
+}
+.review-chip.human_reviewed {
+  background: #f0e3ff;
+  color: #522578;
+}
+#review-filtered {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  background: #fff1af;
+  color: #422f00;
+  overflow-wrap: anywhere;
+}
+#clear-review-filters {
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 1.5rem;
+}
+#clear-review-filters:hover {
+  background: #0001;
+}
+.review-editor > a,
+.review-editor > button {
+  margin: 0.25rem;
+}
+
+[data-go-to-ai] {
+  align-self: center;
+  color: #164f6e;
+  text-decoration: underline;
+  font-weight: 650;
+}
+
+.review-pager a[aria-disabled='true'] {
+  color: #526573;
+  text-decoration: none;
+}
+
+.review-evidence {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-block: 1rem;
+}
+.evidence-opener {
+  background: transparent;
+  color: #164b78;
+  border: 1px solid currentColor;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.evidence-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(38rem, 90vw);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid #aebac4;
+  overflow: hidden;
+  color: inherit;
+}
+.evidence-drawer[open] {
+  display: flex;
+  flex-direction: column;
+}
+.evidence-drawer::backdrop {
+  background: rgb(14 27 39 / 48%);
+}
+.evidence-drawer > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem;
+  border-bottom: 1px solid #aebac4;
+}
+.evidence-drawer h3 {
+  margin: 0;
+}
+.drawer-content {
+  padding: 1rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.drawer-content pre,
+.drawer-content dd {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.drawer-content summary {
+  cursor: pointer;
+  padding: 0.45rem;
+}
+@media (max-width: 600px) {
+  .evidence-drawer {
+    width: 100vw;
+    border: 0;
+  }
+}
