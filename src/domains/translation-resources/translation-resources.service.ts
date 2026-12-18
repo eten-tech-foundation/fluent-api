@@ -167,9 +167,9 @@ function utf8ByteLength(value: string): number {
   return new TextEncoder().encode(value).byteLength;
 }
 
-function jsonByteLength(value: unknown): { json: string; bytes: number } {
+function jsonByteLength(value: unknown): { json: string | undefined; bytes: number } {
   const json = JSON.stringify(value);
-  return { json, bytes: utf8ByteLength(json) };
+  return { json, bytes: json === undefined ? 0 : utf8ByteLength(json) };
 }
 
 function fileExtFromUrl(url: string, fallback: string): string {
@@ -425,20 +425,50 @@ export async function getTranslationImages(
   return getTranslationImagesForRange(asSingleVerseRange(ref));
 }
 
+/**
+ * Compact per-manifest summary derived from an Aquifer details payload so
+ * request-scoped deduplication does not retain parsed `details.content` graphs
+ * across later manifest configs (nor serialized text bodies on metadata-only
+ * requests). Both text metrics and media asset fields are extracted once so a
+ * content id reused across different search-row kinds needs no second fetch.
+ */
+interface ManifestResourceSummary {
+  textBytes: number;
+  serializedContent?: string;
+  assetUrl?: string;
+  assetSize?: number;
+  licenseInfo?: AquiferResourceDetails['grouping']['licenseInfo'];
+}
+
+function summarizeManifestResource(
+  details: AquiferResourceDetails,
+  includeContent: boolean
+): ManifestResourceSummary {
+  const { json, bytes } = jsonByteLength(details.content);
+  const asset = extractAquiferAsset(details.content);
+  return {
+    textBytes: bytes,
+    ...(includeContent && json !== undefined ? { serializedContent: json } : {}),
+    ...(asset ? { assetUrl: asset.url } : {}),
+    ...(asset?.size !== undefined ? { assetSize: asset.size } : {}),
+    ...(details.grouping.licenseInfo !== undefined
+      ? { licenseInfo: details.grouping.licenseInfo }
+      : {}),
+  };
+}
+
 function buildManifestItem(params: {
   config: ResourceSearchConfig;
   searchItem: AquiferResourceSearchItem;
-  details: AquiferResourceDetails;
+  summary: ManifestResourceSummary;
   languageCode: string;
   range: ChapterRange;
   includeContent: boolean;
 }): PrepareOfflineManifestItem {
-  const { config, searchItem, details, languageCode, range, includeContent } = params;
+  const { config, searchItem, summary, languageCode, range, includeContent } = params;
   const kind = kindForMediaType(searchItem.mediaType);
-  const asset = kind === 'text' ? undefined : extractAquiferAsset(details.content);
-  const sourceUrl = asset?.url;
-  const serialized = kind === 'text' ? jsonByteLength(details.content) : undefined;
-  const bytesTotal = kind === 'text' ? (serialized?.bytes ?? 0) : (asset?.size ?? 0);
+  const sourceUrl = kind === 'text' ? undefined : summary.assetUrl;
+  const bytesTotal = kind === 'text' ? summary.textBytes : (summary.assetSize ?? 0);
 
   return {
     id: `aquifer-${searchItem.id}-${kind}`,
@@ -458,11 +488,11 @@ function buildManifestItem(params: {
     endChapter: range.endChapter,
     collectionCode: config.collectionCode ?? searchItem.grouping.collectionCode,
     resourceType: config.resourceType ?? searchItem.grouping.type,
-    ...(includeContent && serialized ? { serializedContent: serialized.json } : {}),
-    // The offline consumer owes attribution too, even when content bodies are omitted.
-    ...(details.grouping.licenseInfo !== undefined
-      ? { licenseInfo: details.grouping.licenseInfo }
+    ...(includeContent && kind === 'text' && summary.serializedContent !== undefined
+      ? { serializedContent: summary.serializedContent }
       : {}),
+    // The offline consumer owes attribution too, even when content bodies are omitted.
+    ...(summary.licenseInfo !== undefined ? { licenseInfo: summary.licenseInfo } : {}),
   };
 }
 
@@ -489,21 +519,25 @@ export async function getPrepareOfflineManifest(params: {
   const range: ChapterRange = { bookCode, startChapter, endChapter };
   const items: PrepareOfflineManifestItem[] = [];
   let truncated = false;
-  // Request-scoped reuse of detail fetches within this single manifest call.
+  // Request-scoped reuse of derived manifest summaries within this single call.
   // Aquifer search results can repeat the same content id across verse hits
   // (beyond HYDRATE_CONCURRENCY) and across sequential MANIFEST_SEARCH_CONFIGS;
   // the client-level in-flight coalescer only shares concurrent requests, so
-  // keeping settled promises in this local Map avoids re-fetching the same id
-  // later in the same manifest (and avoids re-attempting a failed id within an
-  // already-failed request) without caching anything across requests.
-  const manifestDetailsById = new Map<number, Promise<Result<AquiferResourceDetails>>>();
+  // keeping settled compact summaries in this local Map avoids re-fetching the
+  // same id later in the same manifest (and avoids re-attempting a failed id
+  // within an already-failed request) without retaining parsed Aquifer content
+  // graphs or caching anything across requests.
+  const manifestResourcesById = new Map<number, Promise<Result<ManifestResourceSummary>>>();
 
-  const fetchManifestResource = (contentId: number): Promise<Result<AquiferResourceDetails>> => {
-    const existing = manifestDetailsById.get(contentId);
+  const fetchManifestResource = (contentId: number): Promise<Result<ManifestResourceSummary>> => {
+    const existing = manifestResourcesById.get(contentId);
     if (existing) return existing;
 
-    const pending = getResource(contentId);
-    manifestDetailsById.set(contentId, pending);
+    const pending = getResource(contentId).then((details) => {
+      if (!details.ok) return details;
+      return ok(summarizeManifestResource(details.data, includeContent));
+    });
+    manifestResourcesById.set(contentId, pending);
     return pending;
   };
 
@@ -544,25 +578,25 @@ export async function getPrepareOfflineManifest(params: {
       search.data.items,
       HYDRATE_CONCURRENCY,
       async (searchItem) => {
-        const details = await fetchManifestResource(searchItem.id);
-        if (!details.ok) return details;
-        return ok({ searchItem, details: details.data });
+        const summary = await fetchManifestResource(searchItem.id);
+        if (!summary.ok) return summary;
+        return ok(
+          buildManifestItem({
+            config,
+            searchItem,
+            summary: summary.data,
+            languageCode,
+            range,
+            includeContent,
+          })
+        );
       },
       'fail'
     );
     if (!hydrated.ok) return hydrated;
 
-    for (const { searchItem, details } of hydrated.data) {
-      items.push(
-        buildManifestItem({
-          config,
-          searchItem,
-          details,
-          languageCode,
-          range,
-          includeContent,
-        })
-      );
+    for (const item of hydrated.data) {
+      items.push(item);
     }
   }
 
