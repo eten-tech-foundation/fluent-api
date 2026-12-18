@@ -34,6 +34,7 @@ interface Person {
 let orgId: number;
 let projectId: number;
 let projectManager: Person;
+let orgManager: Person;
 let superAdmin: Person;
 let updateOnlyCaller: Person;
 let existingMember: Person;
@@ -41,12 +42,25 @@ let existingMember: Person;
 let memberRoleId: number;
 let ptRoleId: number;
 
+const INVALID_ROLE_RESPONSE = {
+  message: 'Invalid role: only project roles can be assigned to a project.',
+};
+const DENIED_ROLES = [ROLES.ORG_MEMBER, ROLES.ORG_MANAGER, ROLES.SUPER_ADMIN, 'Unknown Role'];
+
 async function insertPerson(username: string): Promise<Person> {
   const [row] = await database
     .insert(schema.users)
     .values({ username, email: `${username}@example.com`, status: 'verified' })
     .returning();
   return { id: row.id, email: row.email, username: row.username };
+}
+
+async function insertOrgMember(username: string): Promise<Person> {
+  const person = await insertPerson(username);
+  await database
+    .insert(schema.user_roles)
+    .values({ userId: person.id, orgId, projectId: null, roleId: memberRoleId });
+  return person;
 }
 
 function allGrantsOf(userId: number) {
@@ -106,6 +120,7 @@ describe('project-users routes role scope enforcement (PGlite integration)', () 
     memberRoleId = roleIdByName.get(ROLES.ORG_MEMBER)!;
     ptRoleId = roleIdByName.get(ROLES.PROJECT_TRANSLATOR)!;
     const pmRoleId = roleIdByName.get(ROLES.PROJECT_MANAGER)!;
+    const omRoleId = roleIdByName.get(ROLES.ORG_MANAGER)!;
     const suRoleId = roleIdByName.get(ROLES.SUPER_ADMIN)!;
 
     // Custom role with project:update + project:view, but without role:assign:project
@@ -132,6 +147,7 @@ describe('project-users routes role scope enforcement (PGlite integration)', () 
     projectId = project.id;
 
     projectManager = await insertPerson('pm_caller');
+    orgManager = await insertPerson('om_caller');
     superAdmin = await insertPerson('su_caller');
     updateOnlyCaller = await insertPerson('updater_only');
     existingMember = await insertPerson('existing_member');
@@ -139,6 +155,8 @@ describe('project-users routes role scope enforcement (PGlite integration)', () 
     await database.insert(schema.user_roles).values([
       { userId: projectManager.id, orgId, projectId: null, roleId: memberRoleId },
       { userId: projectManager.id, orgId, projectId, roleId: pmRoleId },
+      { userId: orgManager.id, orgId, projectId: null, roleId: memberRoleId },
+      { userId: orgManager.id, orgId, projectId: null, roleId: omRoleId },
       { userId: superAdmin.id, orgId: null, projectId: null, roleId: suRoleId },
       { userId: updateOnlyCaller.id, orgId, projectId: null, roleId: memberRoleId },
       { userId: updateOnlyCaller.id, orgId, projectId, roleId: updateOnlyRole.id },
@@ -157,17 +175,12 @@ describe('project-users routes role scope enforcement (PGlite integration)', () 
   });
 
   describe('POST /projects/{projectId}/users', () => {
-    const deniedRoles = [ROLES.ORG_MEMBER, ROLES.ORG_MANAGER, ROLES.SUPER_ADMIN, 'Unknown Role'];
-
-    it.each(deniedRoles)(
+    it.each(DENIED_ROLES)(
       'rejects %s with 400 and persists no grant for Project Manager',
       async (roleName) => {
-        const candidate = await insertPerson(
+        const candidate = await insertOrgMember(
           `add_pm_${roleName.replace(/\W+/g, '_').toLowerCase()}`
         );
-        await database
-          .insert(schema.user_roles)
-          .values({ userId: candidate.id, orgId, projectId: null, roleId: memberRoleId });
         const before = await allGrantsOf(candidate.id);
 
         const res = await requestJson('POST', `/projects/${projectId}/users`, {
@@ -176,20 +189,18 @@ describe('project-users routes role scope enforcement (PGlite integration)', () 
         });
 
         expect(res.status).toBe(400);
+        expect(await res.json()).toEqual(INVALID_ROLE_RESPONSE);
         expect(await allGrantsOf(candidate.id)).toEqual(before);
       }
     );
 
-    it.each([ROLES.ORG_MEMBER, ROLES.ORG_MANAGER, ROLES.SUPER_ADMIN])(
+    it.each(DENIED_ROLES)(
       'rejects %s with 400 and persists no grant even for SuperAdmin',
       async (roleName) => {
         signInAs(superAdmin);
-        const candidate = await insertPerson(
+        const candidate = await insertOrgMember(
           `add_su_${roleName.replace(/\W+/g, '_').toLowerCase()}`
         );
-        await database
-          .insert(schema.user_roles)
-          .values({ userId: candidate.id, orgId, projectId: null, roleId: memberRoleId });
         const before = await allGrantsOf(candidate.id);
 
         const res = await requestJson('POST', `/projects/${projectId}/users`, {
@@ -198,16 +209,14 @@ describe('project-users routes role scope enforcement (PGlite integration)', () 
         });
 
         expect(res.status).toBe(400);
+        expect(await res.json()).toEqual(INVALID_ROLE_RESPONSE);
         expect(await allGrantsOf(candidate.id)).toEqual(before);
       }
     );
 
     it('rejects a caller without role:assign:project with 403 and persists nothing', async () => {
       signInAs(updateOnlyCaller);
-      const candidate = await insertPerson('add_denied_perm');
-      await database
-        .insert(schema.user_roles)
-        .values({ userId: candidate.id, orgId, projectId: null, roleId: memberRoleId });
+      const candidate = await insertOrgMember('add_denied_perm');
       const before = await allGrantsOf(candidate.id);
 
       const res = await requestJson('POST', `/projects/${projectId}/users`, {
@@ -222,12 +231,9 @@ describe('project-users routes role scope enforcement (PGlite integration)', () 
     it.each(PROJECT_ROLES)(
       'allows adding a member with supported project role %s',
       async (roleName) => {
-        const candidate = await insertPerson(
+        const candidate = await insertOrgMember(
           `add_ok_${roleName.replace(/\W+/g, '_').toLowerCase()}`
         );
-        await database
-          .insert(schema.user_roles)
-          .values({ userId: candidate.id, orgId, projectId: null, roleId: memberRoleId });
 
         const res = await requestJson('POST', `/projects/${projectId}/users`, {
           userIds: [candidate.id],
@@ -238,12 +244,25 @@ describe('project-users routes role scope enforcement (PGlite integration)', () 
         expect(await projectGrantsOf(candidate.id)).toEqual([{ orgId, projectId, role: roleName }]);
       }
     );
+
+    it('allows an Org Manager to add a member with a project role', async () => {
+      signInAs(orgManager);
+      const candidate = await insertOrgMember('add_om_ok');
+
+      const res = await requestJson('POST', `/projects/${projectId}/users`, {
+        userIds: [candidate.id],
+        roleName: ROLES.PROJECT_MANAGER,
+      });
+
+      expect(res.status).toBe(201);
+      expect(await projectGrantsOf(candidate.id)).toEqual([
+        { orgId, projectId, role: ROLES.PROJECT_MANAGER },
+      ]);
+    });
   });
 
   describe('PATCH /projects/{projectId}/users/{userId}', () => {
-    const deniedRoles = [ROLES.ORG_MEMBER, ROLES.ORG_MANAGER, ROLES.SUPER_ADMIN, 'Unknown Role'];
-
-    it.each(deniedRoles)(
+    it.each(DENIED_ROLES)(
       'rejects %s with 400 and leaves existing grants unchanged for Project Manager',
       async (roleName) => {
         const before = await allGrantsOf(existingMember.id);
@@ -255,11 +274,12 @@ describe('project-users routes role scope enforcement (PGlite integration)', () 
         );
 
         expect(res.status).toBe(400);
+        expect(await res.json()).toEqual(INVALID_ROLE_RESPONSE);
         expect(await allGrantsOf(existingMember.id)).toEqual(before);
       }
     );
 
-    it.each([ROLES.ORG_MEMBER, ROLES.ORG_MANAGER, ROLES.SUPER_ADMIN])(
+    it.each(DENIED_ROLES)(
       'rejects %s with 400 and leaves existing grants unchanged even for SuperAdmin',
       async (roleName) => {
         signInAs(superAdmin);
@@ -272,6 +292,7 @@ describe('project-users routes role scope enforcement (PGlite integration)', () 
         );
 
         expect(res.status).toBe(400);
+        expect(await res.json()).toEqual(INVALID_ROLE_RESPONSE);
         expect(await allGrantsOf(existingMember.id)).toEqual(before);
       }
     );
@@ -303,5 +324,18 @@ describe('project-users routes role scope enforcement (PGlite integration)', () 
         ]);
       }
     );
+
+    it('allows an Org Manager to update a member to a project role', async () => {
+      signInAs(orgManager);
+
+      const res = await requestJson('PATCH', `/projects/${projectId}/users/${existingMember.id}`, {
+        roleName: ROLES.PROJECT_TRANSLATOR,
+      });
+
+      expect(res.status).toBe(200);
+      expect(await projectGrantsOf(existingMember.id)).toEqual([
+        { orgId, projectId, role: ROLES.PROJECT_TRANSLATOR },
+      ]);
+    });
   });
 });

@@ -88,7 +88,7 @@ async function grantProjectRole(
       return err(ErrorCode.USER_NOT_FOUND);
     }
 
-    // Validate that the provided role is one of the three project-level roles
+    // Defense-in-depth: routes normalize non-project roles to 400, but keep this guard for direct service callers.
     if (!isProjectRole(roleName)) {
       return err(ErrorCode.NOT_FOUND);
     }
@@ -232,7 +232,7 @@ async function changeProjectUserRole(
   roleName: string
 ) {
   try {
-    // Validate that the provided role is one of the three project-level roles
+    // Defense-in-depth: routes normalize non-project roles to 400, but keep this guard for direct service callers.
     if (!isProjectRole(roleName)) {
       return err(ErrorCode.NOT_FOUND);
     }

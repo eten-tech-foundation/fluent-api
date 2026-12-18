@@ -341,7 +341,7 @@ export function canAssignRole(
 | `Project Translator` | `role:assign:project`                                               | `projectId` must not be null                                        |
 | `Project Observer`   | `role:assign:project`                                               | `projectId` must not be null                                        |
 
-`canAssignRole` takes `orgId` and `projectId` as given. On `POST /users` and `POST /users/invite`, `requireUserAccess(CREATE)` first checks that a given `projectId` belongs to `orgId`; a missing project and a project of another organization both return `404 Project not found`. `POST /projects/{projectId}/users` and `PATCH /projects/{projectId}/users/{userId}` also call `canAssignRole` after validating that `roleName` is a project role. When `canAssignRole` refuses the role (for example `Org Member` with a `projectId`, or a caller without `role:assign:project`), the request returns `403 Forbidden: Insufficient privileges to assign this role.` These checks run before any user or grant is written.
+`canAssignRole` takes `orgId` and `projectId` as given. On `POST /users` and `POST /users/invite`, `requireUserAccess(CREATE)` first checks that a given `projectId` belongs to `orgId`; a missing project and a project of another organization both return `404 Project not found`. On `POST /projects/{projectId}/users` and `PATCH /projects/{projectId}/users/{userId}`, the route normalizes non-project and unknown `roleName` values to `400 Bad Request` (rather than relying on the service's `404` or `getRoleId`'s `500`) and calls `canAssignRole` as defense in depth before any grant is written. When `canAssignRole` refuses the role (for example `Org Member` with a `projectId`, or a caller without `role:assign:project`), the request returns `403 Forbidden: Insufficient privileges to assign this role.` These checks run before any user or grant is written.
 
 ---
 
@@ -530,11 +530,11 @@ No user records are created or rolled back. The `grantRole` call uses `onConflic
 
 The inviter can only assign roles they are authorized to grant, as enforced by `canAssignRole()` (see [Role Assignment Rules](#role-assignment-rules-canassignrole)). In practice:
 
-| Inviter Role      | Can Assign                                                                |
-| ----------------- | ------------------------------------------------------------------------- |
-| `SuperAdmin`      | Any role                                                                  |
-| `Org Manager`     | `Org Member`, `Project Manager`, `Project Translator`, `Project Observer` |
-| `Project Manager` | `Project Translator`, `Project Observer` (within their project)           |
+| Inviter Role      | Can Assign                                                                         |
+| ----------------- | ---------------------------------------------------------------------------------- |
+| `SuperAdmin`      | Any role                                                                           |
+| `Org Manager`     | `Org Member`, `Project Manager`, `Project Translator`, `Project Observer`          |
+| `Project Manager` | `Project Manager`, `Project Translator`, `Project Observer` (within their project) |
 
 `Org Member` is granted only without a `projectId`, by any inviter. A request that pins it to a project gets `403` and writes nothing.
 
