@@ -102,6 +102,8 @@ export const ErrorCode = {
   AQUIFER_SERVICE_UNAVAILABLE: 'AQUIFER_SERVICE_UNAVAILABLE',
   // YouVersion (Bible text for the Reference column) upstream errors → HTTP 502
   YOUVERSION_SERVICE_UNAVAILABLE: 'YOUVERSION_SERVICE_UNAVAILABLE',
+  // ProgressBible (authoritative organization list) upstream errors → HTTP 502
+  PROGRESSBIBLE_SERVICE_UNAVAILABLE: 'PROGRESSBIBLE_SERVICE_UNAVAILABLE',
   // DBL upstream errors
   DBL_SERVICE_UNAVAILABLE: 'DBL_SERVICE_UNAVAILABLE',
   DBL_NOT_CONFIGURED: 'DBL_NOT_CONFIGURED',
@@ -163,6 +165,7 @@ export const ErrorMessages: Record<ErrorCode, string> = {
   AI_TOOL_EXECUTION_FAILED: 'AI tool execution failed',
   AQUIFER_SERVICE_UNAVAILABLE: 'Aquifer service is unavailable',
   YOUVERSION_SERVICE_UNAVAILABLE: 'YouVersion service is unavailable',
+  PROGRESSBIBLE_SERVICE_UNAVAILABLE: 'ProgressBible service is unavailable',
   DBL_SERVICE_UNAVAILABLE: 'DBL API is unavailable',
   DBL_NOT_CONFIGURED: 'DBL API key is not configured',
   DBL_AUDIO_CHAPTER_NOT_FOUND: 'DBL audio chapter not found',
@@ -191,6 +194,7 @@ export const ErrorHttpStatus: Record<ErrorCode, number> = {
   AI_TOOL_EXECUTION_FAILED: 502,
   AQUIFER_SERVICE_UNAVAILABLE: 502,
   YOUVERSION_SERVICE_UNAVAILABLE: 502,
+  PROGRESSBIBLE_SERVICE_UNAVAILABLE: 502,
   DBL_SERVICE_UNAVAILABLE: 502,
   DBL_NOT_CONFIGURED: 503,
   DBL_AUDIO_CHAPTER_NOT_FOUND: 404,
