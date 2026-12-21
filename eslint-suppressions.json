@@ -239,14 +239,6 @@
       "count": 1
     }
   },
-  "src/domains/organizations/users/org-users.route.ts": {
-    "fluent-standards/repository-namespace-import": {
-      "count": 1
-    },
-    "no-restricted-imports": {
-      "count": 1
-    }
-  },
   "src/domains/pericopes/pericopes.test.ts": {
     "no-restricted-syntax": {
       "count": 1
@@ -294,11 +286,6 @@
   "src/domains/projects/projects.service.usfm-import.test.ts": {
     "no-restricted-syntax": {
       "count": 1
-    }
-  },
-  "src/domains/projects/users/project-users.service.test.ts": {
-    "ts/no-explicit-any": {
-      "count": 6
     }
   },
   "src/domains/projects/workflow-stages/workflow-stages.route.test.ts": {
@@ -411,7 +398,7 @@
       "count": 1
     },
     "ts/no-explicit-any": {
-      "count": 22
+      "count": 21
     }
   },
   "src/domains/verse-audio/storage-objects.repository.test.ts": {

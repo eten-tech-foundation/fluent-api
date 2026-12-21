@@ -9,12 +9,11 @@ import * as usersService from '@/domains/users/users.service';
 import { userResponseSchema } from '@/domains/users/users.types';
 import { PERMISSIONS } from '@/lib/permissions';
 import { canAssignRole } from '@/lib/services/permissions/authorize';
-import { getHttpStatus } from '@/lib/types';
+import { ErrorMessages, getHttpStatus } from '@/lib/types';
 import { authenticateUser, requirePermission } from '@/middlewares/role-auth';
 import { server } from '@/server/server';
 
-import { removeOrgUser } from './org-users.repository';
-import { updateOrgUserRole } from './org-users.service';
+import { removeOrgUser, updateOrgUserRole } from './org-users.service';
 import { updateOrgUserRoleBodySchema } from './org-users.types';
 
 // ── Shared param schema ────────────────────────────────────────────────────────
@@ -138,6 +137,10 @@ const removeOrgUserRoute = createRoute({
       createMessageObjectSchema('Forbidden'),
       'Org Manager access required'
     ),
+    [HttpStatusCodes.CONFLICT]: jsonContent(
+      createMessageObjectSchema(ErrorMessages.ACCESS_USER_NOT_REMOVABLE),
+      'A Project-Level User cannot be removed'
+    ),
     [HttpStatusCodes.INTERNAL_SERVER_ERROR]: jsonContent(
       createMessageObjectSchema(HttpStatusPhrases.INTERNAL_SERVER_ERROR),
       'Internal server error'
@@ -145,7 +148,7 @@ const removeOrgUserRoute = createRoute({
   },
   summary: 'Remove user from org',
   description:
-    "Removes a user from the org entirely. Clears all their chapter assignments across every project in the org, then deletes all their role grants (anchor + project-scoped + org-scoped). Org Manager only. The user's account and grants in other orgs are unaffected.",
+    "Removes a user from the org entirely. Clears all their chapter assignments across every project in the org, then deletes all their role grants (anchor + project-scoped + org-scoped). Org Manager only. The user's account and grants in other orgs are unaffected. A Project-Level User cannot be removed: revoke their access instead.",
 });
 
 server.openapi(removeOrgUserRoute, async (c) => {

@@ -516,9 +516,14 @@ const deleteUserRoute = createRoute({
       createMessageObjectSchema('Forbidden'),
       'Insufficient permissions'
     ),
+    [HttpStatusCodes.CONFLICT]: jsonContent(
+      createMessageObjectSchema(ErrorMessages.ACCESS_USER_NOT_REMOVABLE),
+      'A Project-Level User cannot be deleted'
+    ),
   },
   summary: 'Delete a user',
-  description: 'Manager only. Can only delete users in their own organisation.',
+  description:
+    'Manager only. Can only delete users in their own organisation. A Project-Level User cannot be deleted: revoke their access instead.',
 });
 
 server.openapi(deleteUserRoute, async (c) => {

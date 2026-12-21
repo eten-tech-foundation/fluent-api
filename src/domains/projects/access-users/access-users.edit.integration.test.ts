@@ -1,0 +1,277 @@
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { AccessUsersWorld } from '@/domains/projects/access-users/access-users.test-fixtures';
+
+import * as schema from '@/db/schema';
+import { createTestSchema } from '@/db/testing/create-catalogue-schema';
+import {
+  assignChapterTo,
+  callRoute,
+  CLIENT_HEADERS,
+  makeAccessUser,
+  projectRoleOf,
+  REVOKE_ROUTE,
+  seedAccessUsersWorld,
+  withoutTable,
+} from '@/domains/projects/access-users/access-users.test-fixtures';
+import { ROLES } from '@/lib/roles';
+import { server } from '@/server/server';
+import { signInAs } from '@/test/utils/session';
+import '@/domains/projects/access-users/access-users.route';
+import '@/domains/projects/users/project-users.route';
+
+const { client, database } = await vi.hoisted(async () => {
+  const { PGlite } = await import('@electric-sql/pglite');
+  const { drizzle } = await import('drizzle-orm/pglite');
+  const client = new PGlite();
+  return { client, database: drizzle(client) };
+});
+
+// Only the session lookup and the logger are replaced. Users, grants, projects and BetterAuth
+// rows come from real queries.
+vi.mock('@/db', () => ({ db: database }));
+vi.mock('@/lib/auth', () => ({
+  auth: { api: { getSession: vi.fn() }, handler: vi.fn() },
+}));
+vi.mock('@/lib/logger', () => ({
+  logger: { info: vi.fn(), error: vi.fn(), debug: vi.fn(), warn: vi.fn() },
+}));
+
+let world: AccessUsersWorld;
+
+describe('editing a Project-Level User', () => {
+  beforeAll(async () => {
+    await createTestSchema(client, schema);
+    world = await seedAccessUsersWorld(database);
+  }, 60_000);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    signInAs(world.people.projectManager);
+  });
+
+  afterAll(async () => {
+    await client.close();
+  });
+
+  function edit(userId: number, body: object, projectId = world.ownProjectId) {
+    return server.request(`/projects/${projectId}/access-users/${userId}`, {
+      method: 'PATCH',
+      headers: CLIENT_HEADERS,
+      body: JSON.stringify(body),
+    });
+  }
+
+  async function nameOf(userId: number) {
+    const [row] = await database
+      .select({ firstName: schema.users.firstName, authName: schema.authUser.name })
+      .from(schema.users)
+      .innerJoin(schema.authUser, eq(schema.authUser.id, schema.users.authUserId))
+      .where(eq(schema.users.id, userId));
+    return row;
+  }
+
+  async function drafterOf(assignmentId: number) {
+    const [row] = await database
+      .select({ assignedUserId: schema.chapter_assignments.assignedUserId })
+      .from(schema.chapter_assignments)
+      .where(eq(schema.chapter_assignments.id, assignmentId));
+    return row.assignedUserId;
+  }
+
+  function drafterHistoryOf(assignmentId: number) {
+    return database
+      .select()
+      .from(schema.chapter_assignment_assigned_user_history)
+      .where(eq(schema.chapter_assignment_assigned_user_history.chapterAssignmentId, assignmentId));
+  }
+
+  it('renames the user and the name BetterAuth shows', async () => {
+    const accessUser = await makeAccessUser(world, world.ownProjectId);
+
+    const res = await edit(accessUser.id, { displayName: 'Musa K' });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      user: { id: accessUser.id, firstName: 'Musa K', kind: 'project_level' },
+      role: 'Project Translator',
+    });
+    expect(await nameOf(accessUser.id)).toEqual({ firstName: 'Musa K', authName: 'Musa K' });
+  });
+
+  it('accepts the same name of the same user in another case', async () => {
+    const accessUser = await makeAccessUser(world, world.ownProjectId, {
+      displayName: 'Lena P',
+    });
+
+    const res = await edit(accessUser.id, { displayName: 'lena p' });
+
+    expect(res.status).toBe(200);
+    expect((await nameOf(accessUser.id)).firstName).toBe('lena p');
+  });
+
+  it('trims the name and checks the trimmed one', async () => {
+    const first = await makeAccessUser(world, world.ownProjectId);
+    const second = await makeAccessUser(world, world.ownProjectId);
+
+    const renamed = await edit(first.id, { displayName: '  Amina  ' });
+    const clash = await edit(second.id, { displayName: '  amina  ' });
+
+    expect(renamed.status).toBe(200);
+    expect((await nameOf(first.id)).firstName).toBe('Amina');
+    expect(clash.status).toBe(409);
+  });
+
+  it('answers 409 for a name another Project-Level User of the project has, in any case', async () => {
+    await makeAccessUser(world, world.ownProjectId, { displayName: 'Taken Name' });
+    const accessUser = await makeAccessUser(world, world.ownProjectId, {
+      displayName: 'Free Name',
+    });
+
+    const res = await edit(accessUser.id, { displayName: 'TAKEN name' });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ message: 'Display name is already taken in this project' });
+    expect(await nameOf(accessUser.id)).toEqual({ firstName: 'Free Name', authName: 'Free Name' });
+  });
+
+  it('accepts a name a Project-Level User of another project has, and the name of a standard member', async () => {
+    await makeAccessUser(world, world.siblingProjectId, { displayName: 'Sibling Name' });
+    const accessUser = await makeAccessUser(world, world.ownProjectId);
+
+    const sameAsOtherProject = await edit(accessUser.id, { displayName: 'Sibling Name' });
+    const sameAsMember = await edit(accessUser.id, { displayName: 'Grace' });
+
+    expect(sameAsOtherProject.status).toBe(200);
+    expect(sameAsMember.status).toBe(200);
+    expect((await nameOf(accessUser.id)).firstName).toBe('Grace');
+  });
+
+  it('changes the role between Translator and Observer', async () => {
+    const accessUser = await makeAccessUser(world, world.ownProjectId, {
+      displayName: 'Role Changer',
+    });
+
+    const toObserver = await edit(accessUser.id, { role: ROLES.PROJECT_OBSERVER });
+
+    expect(toObserver.status).toBe(200);
+    expect(await toObserver.json()).toMatchObject({
+      user: { firstName: 'Role Changer' },
+      role: ROLES.PROJECT_OBSERVER,
+    });
+    expect(await projectRoleOf(database, accessUser.id, world.ownProjectId)).toEqual([
+      ROLES.PROJECT_OBSERVER,
+    ]);
+
+    const toTranslator = await edit(accessUser.id, { role: ROLES.PROJECT_TRANSLATOR });
+
+    expect(toTranslator.status).toBe(200);
+    expect(await toTranslator.json()).toMatchObject({ role: ROLES.PROJECT_TRANSLATOR });
+    expect(await projectRoleOf(database, accessUser.id, world.ownProjectId)).toEqual([
+      ROLES.PROJECT_TRANSLATOR,
+    ]);
+    expect((await nameOf(accessUser.id)).firstName).toBe('Role Changer');
+  });
+
+  it('takes a new Observer off the chapters they draft, with history', async () => {
+    const accessUser = await makeAccessUser(world, world.ownProjectId);
+    const assignmentId = await assignChapterTo(database, world.ownProjectId, accessUser.id);
+
+    const res = await edit(accessUser.id, { role: ROLES.PROJECT_OBSERVER });
+
+    expect(res.status).toBe(200);
+    expect(await drafterOf(assignmentId)).toBeNull();
+    expect(await drafterHistoryOf(assignmentId)).toMatchObject([
+      { assignedUserId: accessUser.id, role: 'drafter' },
+    ]);
+  });
+
+  it('keeps the chapters of an Observer given the role they already have', async () => {
+    const accessUser = await makeAccessUser(world, world.ownProjectId, {
+      role: ROLES.PROJECT_OBSERVER,
+    });
+    const assignmentId = await assignChapterTo(database, world.ownProjectId, accessUser.id);
+
+    const res = await edit(accessUser.id, { role: ROLES.PROJECT_OBSERVER });
+
+    expect(res.status).toBe(200);
+    expect(await drafterOf(assignmentId)).toBe(accessUser.id);
+    expect(await drafterHistoryOf(assignmentId)).toEqual([]);
+  });
+
+  it('changes nothing when the change fails in the middle', async () => {
+    const accessUser = await makeAccessUser(world, world.ownProjectId, {
+      displayName: 'Before Failure',
+    });
+    const assignmentId = await assignChapterTo(database, world.ownProjectId, accessUser.id);
+
+    const res = await withoutTable(client, 'chapter_assignment_assigned_user_history', async () =>
+      edit(accessUser.id, { displayName: 'After Failure', role: ROLES.PROJECT_OBSERVER })
+    );
+
+    expect(res.status).toBe(500);
+    expect(await nameOf(accessUser.id)).toEqual({
+      firstName: 'Before Failure',
+      authName: 'Before Failure',
+    });
+    expect(await projectRoleOf(database, accessUser.id, world.ownProjectId)).toEqual([
+      ROLES.PROJECT_TRANSLATOR,
+    ]);
+    expect(await drafterOf(assignmentId)).toBe(accessUser.id);
+  });
+
+  it('renames and changes the role in one request', async () => {
+    const accessUser = await makeAccessUser(world, world.ownProjectId);
+
+    const res = await edit(accessUser.id, {
+      displayName: 'Both Changed',
+      role: ROLES.PROJECT_OBSERVER,
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      user: { firstName: 'Both Changed' },
+      role: ROLES.PROJECT_OBSERVER,
+    });
+    expect(await nameOf(accessUser.id)).toEqual({
+      firstName: 'Both Changed',
+      authName: 'Both Changed',
+    });
+    expect(await projectRoleOf(database, accessUser.id, world.ownProjectId)).toEqual([
+      ROLES.PROJECT_OBSERVER,
+    ]);
+  });
+
+  it.each([
+    {},
+    { displayName: '   ' },
+    { displayName: 'x'.repeat(101) },
+    { role: 'Project Manager' },
+    { role: 'Org Manager' },
+  ])('answers 400 to %o', async (body) => {
+    const accessUser = await makeAccessUser(world, world.ownProjectId);
+
+    const res = await edit(accessUser.id, body);
+
+    expect(res.status).toBe(400);
+  });
+
+  it('lists a Project-Level User by name, with status', async () => {
+    const accessUser = await makeAccessUser(world, world.ownProjectId, {
+      displayName: 'Listed name',
+    });
+    await callRoute(REVOKE_ROUTE, world.ownProjectId, accessUser.id);
+
+    const res = await server.request(`/projects/${world.ownProjectId}/users`);
+
+    expect(res.status).toBe(200);
+    const users = (await res.json()) as { userId: number }[];
+    expect(users.find((u) => u.userId === accessUser.id)).toMatchObject({
+      userId: accessUser.id,
+      displayName: 'Listed name',
+      status: 'inactive',
+      roleName: ROLES.PROJECT_TRANSLATOR,
+    });
+  });
+});

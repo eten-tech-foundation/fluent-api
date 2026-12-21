@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 
+import type { UserResponse } from '@/domains/users/users.types';
 import type { DbTransaction, Result } from '@/lib/types';
 
 import { db } from '@/db';
@@ -23,6 +24,9 @@ import { err, ErrorCode, ok } from '@/lib/types';
 export interface ProjectUserGrantRow {
   userId: number;
   username: string;
+  firstName: string | null;
+  kind: UserResponse['kind'];
+  status: UserResponse['status'];
   roleId: number;
   roleName: string;
   createdAt: Date | null;
@@ -47,6 +51,9 @@ export async function getProjectUsers(projectId: number): Promise<Result<Project
       .select({
         userId: user_roles.userId,
         username: users.username,
+        firstName: users.firstName,
+        kind: users.kind,
+        status: users.status,
         roleId: user_roles.roleId,
         roleName: roles.name,
         createdAt: user_roles.createdAt,

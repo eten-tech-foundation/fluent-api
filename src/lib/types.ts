@@ -66,6 +66,7 @@ export const ErrorCode = {
   USERNAME_CONFLICT: 'USERNAME_CONFLICT',
   EMAIL_CONFLICT: 'EMAIL_CONFLICT',
   DISPLAY_NAME_CONFLICT: 'DISPLAY_NAME_CONFLICT',
+  ACCESS_USER_NOT_REMOVABLE: 'ACCESS_USER_NOT_REMOVABLE',
   DUPLICATE: 'DUPLICATE',
   USER_ALREADY_IN_PROJECT: 'USER_ALREADY_IN_PROJECT',
   // Business rule violations
@@ -110,6 +111,9 @@ export const ErrorCode = {
   // Access Links (Project-Level Users)
   INVALID_ACCESS_LINK: 'INVALID_ACCESS_LINK',
   ACCESS_LINKS_NOT_CONFIGURED: 'ACCESS_LINKS_NOT_CONFIGURED',
+  ACCESS_USER_NOT_FOUND: 'ACCESS_USER_NOT_FOUND',
+  ACCESS_USER_REVOKED: 'ACCESS_USER_REVOKED',
+  ACCESS_USER_NOT_REVOKED: 'ACCESS_USER_NOT_REVOKED',
   // Feature domain errors
   LANGUAGE_NOT_FOUND: 'LANGUAGE_NOT_FOUND',
   PERICOPE_SET_NOT_FOUND: 'PERICOPE_SET_NOT_FOUND',
@@ -148,6 +152,8 @@ export const ErrorMessages: Record<ErrorCode, string> = {
   USERNAME_CONFLICT: 'Username is already taken',
   EMAIL_CONFLICT: 'Email is already in use',
   DISPLAY_NAME_CONFLICT: 'Display name is already taken in this project',
+  ACCESS_USER_NOT_REMOVABLE:
+    'A Project-Level User cannot be removed or deleted. Revoke their access instead',
   DUPLICATE: 'Resource already exists',
   USER_ALREADY_IN_PROJECT: 'User is already assigned to this project',
   INVALID_STATUS_TRANSITION: 'Invalid status transition',
@@ -173,6 +179,9 @@ export const ErrorMessages: Record<ErrorCode, string> = {
   DBL_AUDIO_CHAPTER_NOT_FOUND: 'DBL audio chapter not found',
   INVALID_ACCESS_LINK: 'Invalid access link',
   ACCESS_LINKS_NOT_CONFIGURED: 'Access links are not configured',
+  ACCESS_USER_NOT_FOUND: 'Project-Level User not found in this project',
+  ACCESS_USER_REVOKED: 'This Project-Level User is revoked. Restore them first',
+  ACCESS_USER_NOT_REVOKED: 'This Project-Level User is not revoked',
   LANGUAGE_NOT_FOUND: 'Language not found',
   PERICOPE_SET_NOT_FOUND: 'Pericope set not found',
   // Workflow stage errors
@@ -203,6 +212,9 @@ export const ErrorHttpStatus: Record<ErrorCode, number> = {
   DBL_AUDIO_CHAPTER_NOT_FOUND: 404,
   INVALID_ACCESS_LINK: 401,
   ACCESS_LINKS_NOT_CONFIGURED: 503,
+  ACCESS_USER_NOT_FOUND: 404,
+  ACCESS_USER_REVOKED: 409,
+  ACCESS_USER_NOT_REVOKED: 409,
   LANGUAGE_NOT_FOUND: 404,
   PERICOPE_SET_NOT_FOUND: 404,
   UNAUTHORIZED: 401,
@@ -211,6 +223,7 @@ export const ErrorHttpStatus: Record<ErrorCode, number> = {
   USERNAME_CONFLICT: 409,
   EMAIL_CONFLICT: 409,
   DISPLAY_NAME_CONFLICT: 409,
+  ACCESS_USER_NOT_REMOVABLE: 409,
   DUPLICATE: 409,
   USER_ALREADY_IN_PROJECT: 409,
   VALIDATION_ERROR: 422,

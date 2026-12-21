@@ -1,9 +1,12 @@
 import { z } from '@hono/zod-openapi';
 
+import { userResponseSchema } from '@/domains/users/users.types';
+
 export const projectUserResponseSchema = z.object({
   projectId: z.number().int(),
   userId: z.number().int(),
   displayName: z.string(),
+  status: userResponseSchema.shape.status,
   roleID: z.number().int(),
   roleName: z.string(),
   createdAt: z.union([z.date(), z.string()]).nullable(),
@@ -19,7 +22,7 @@ export const projectIdParamSchema = z.object({
     }),
 });
 
-export const removeProjectUserParamSchema = z.object({
+export const projectUserParamSchema = z.object({
   projectId: z.coerce
     .number()
     .int()

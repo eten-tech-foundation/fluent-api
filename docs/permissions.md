@@ -274,10 +274,11 @@ Responsibilities:
 - Loads all grants through the user-roles service (`getGrantsByUserId()`) and sets them on the request context.
 - Resolves and sets `activeOrgId` (see [activeOrgId](#activeorgid)).
 - Handles mobile session rolling: if `isMobile=true` and session has less than 30 days remaining, extends expiry by 60 days (throttled to once per 24h).
+- Treats a Project-Level User whose session row is gone (for example after a manager regenerates or revokes the link) as signed out: no session, user or grants are set and the request continues anonymously.
 
 If a Bearer token is provided but invalid, returns granular errors:
 
-- `401 Invalid or revoked session token` — token not in DB
+- `401 Invalid or revoked session token` — token not in DB, or the token belongs to a Project-Level User whose session row is gone
 - `401 Session token has expired` — token exists but past `expiresAt`
 
 ### Layer 1: `authenticateUser`

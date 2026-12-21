@@ -1,5 +1,6 @@
 import type { AppPolicyUser, DbTransaction, Result } from '@/lib/types';
 
+import { USER_KINDS } from '@/db/schema';
 import { runInTransaction } from '@/db/transaction';
 import * as organizationsService from '@/domains/organizations/organizations.service';
 import { getRoleGrantsByUserIds } from '@/domains/user-roles/user-roles.service';
@@ -179,16 +180,25 @@ export async function createUserWithAuth(
   return ok(toUserResponse(result.data));
 }
 
+/** Pass `tx` to update the user inside the caller's transaction. */
 export async function updateUser(
   id: number,
-  input: UpdateUserInput
+  input: UpdateUserInput,
+  tx?: DbTransaction
 ): Promise<Result<UserResponse>> {
-  const result = await repo.update(id, input);
+  const result = await repo.update(id, input, tx);
   if (!result.ok) return result;
   return ok(toUserResponse(result.data));
 }
 
+/** A Project-Level User is refused: revoking is how they lose access. */
 export async function deleteUser(id: number): Promise<Result<void>> {
+  const found = await repo.findById(id);
+  if (!found.ok) return found;
+  if (found.data.kind === USER_KINDS.PROJECT_LEVEL) {
+    return err(ErrorCode.ACCESS_USER_NOT_REMOVABLE);
+  }
+
   return repo.remove(id);
 }
 

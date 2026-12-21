@@ -8,7 +8,7 @@ import * as schema from '@/db/schema';
 import { seedRbac } from '@/db/seeds/rbac';
 import { createTestSchema } from '@/db/testing/create-catalogue-schema';
 import { createAccessUser } from '@/domains/projects/access-users/access-users.service';
-import { withoutAccessLinksTable } from '@/domains/projects/access-users/access-users.test-fixtures';
+import { withoutTable } from '@/domains/projects/access-users/access-users.test-fixtures';
 import env from '@/env';
 import { ROLES } from '@/lib/roles';
 import {
@@ -206,6 +206,37 @@ describe('POST /api/auth/sign-in/access-link', () => {
     expect(rename.status).toBe(403);
   });
 
+  describe('a session whose rows are deleted', () => {
+    it('stops the session cookie on its next request', async () => {
+      const accessUser = await newAccessUser('Cookie session', ROLES.PROJECT_TRANSLATOR);
+      const cookie = cookiesFrom(await signIn(accessUser.token));
+      const before = await server.request(`/projects/${ownProjectId}`, { headers: { cookie } });
+      expect(before.status).toBe(200);
+
+      await database
+        .delete(schema.authSession)
+        .where(eq(schema.authSession.userId, accessUser.authUserId));
+
+      const after = await server.request(`/projects/${ownProjectId}`, { headers: { cookie } });
+      expect(after.status).toBe(401);
+    });
+
+    it('stops the bearer token on its next request', async () => {
+      const accessUser = await newAccessUser('Bearer session', ROLES.PROJECT_TRANSLATOR);
+      const body = await (await signIn(accessUser.token)).json();
+      const headers = { Authorization: `Bearer ${body.token}` };
+      const before = await server.request(`/projects/${ownProjectId}`, { headers });
+      expect(before.status).toBe(200);
+
+      await database
+        .delete(schema.authSession)
+        .where(eq(schema.authSession.userId, accessUser.authUserId));
+
+      const after = await server.request(`/projects/${ownProjectId}`, { headers });
+      expect(after.status).toBe(401);
+    });
+  });
+
   describe('a link that does not sign in', () => {
     let revoked: AccessUser;
     let deactivated: AccessUser;
@@ -256,7 +287,7 @@ describe('POST /api/auth/sign-in/access-link', () => {
   it('answers 500 and opens no session when the link cannot be looked up', async () => {
     const accessUser = await newAccessUser('Lookup failure', ROLES.PROJECT_TRANSLATOR);
 
-    const res = await withoutAccessLinksTable(client, async () => signIn(accessUser.token));
+    const res = await withoutTable(client, 'access_links', async () => signIn(accessUser.token));
 
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({

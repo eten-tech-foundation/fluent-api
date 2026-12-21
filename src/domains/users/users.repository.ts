@@ -137,14 +137,22 @@ export async function insert(
   }
 }
 
-export async function update(id: number, input: UpdateUserInput): Promise<Result<User>> {
+export async function update(
+  id: number,
+  input: UpdateUserInput,
+  executor: DbTransaction | typeof db = db
+): Promise<Result<User>> {
   try {
     // Strip legacy fields that don't belong on the users table
     const { role: _role, organization: _org, ...cleanInput } = input as any;
     const updateInput = cleanInput.email
       ? { ...cleanInput, email: cleanInput.email.toLowerCase() }
       : cleanInput;
-    const [updated] = await db.update(users).set(updateInput).where(eq(users.id, id)).returning();
+    const [updated] = await executor
+      .update(users)
+      .set(updateInput)
+      .where(eq(users.id, id))
+      .returning();
     if (!updated) return err(ErrorCode.USER_NOT_FOUND);
     return ok(updated);
   } catch (error) {

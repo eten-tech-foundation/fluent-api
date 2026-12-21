@@ -378,7 +378,17 @@ describe('user Service Functions', () => {
   });
 
   describe('deleteUser', () => {
+    // The read that tells a Project-Level User apart.
+    function givenFoundUsers(rows: (typeof mockUser)[]) {
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }),
+        }),
+      } as unknown as ReturnType<typeof db.select>);
+    }
+
     it('should delete the user and return a success result', async () => {
+      givenFoundUsers([mockUser]);
       (db.delete as any).mockReturnValue({
         where: vi
           .fn()
@@ -391,9 +401,7 @@ describe('user Service Functions', () => {
     });
 
     it('should return an error result when user to delete is not found', async () => {
-      (db.delete as any).mockReturnValue({
-        where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([]) }),
-      });
+      givenFoundUsers([]);
 
       const result = await deleteUser(999);
 
@@ -401,6 +409,15 @@ describe('user Service Functions', () => {
       if (!result.ok) {
         expect(result.error.message).toBe(ErrorMessages.USER_NOT_FOUND);
       }
+    });
+
+    it('should refuse to delete a Project-Level User', async () => {
+      givenFoundUsers([makeUser({ kind: 'project_level' })]);
+
+      const result = await deleteUser(mockUser.id);
+
+      expect(result).toEqual(err(ErrorCode.ACCESS_USER_NOT_REMOVABLE));
+      expect(db.delete).not.toHaveBeenCalled();
     });
   });
 });

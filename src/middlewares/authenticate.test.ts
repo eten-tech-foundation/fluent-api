@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getUserByEmail } from '@/domains/users/users.service';
 import { auth } from '@/lib/auth';
 import { ok } from '@/lib/types';
+import { signInAs } from '@/test/utils/session';
+import { makeUserResponse } from '@/test/utils/test-helpers';
 
 import { authenticate } from './authenticate';
 
@@ -53,6 +55,7 @@ vi.mock('@/db/schema', () => ({
     expiresAt: 'expires_at',
     isMobile: 'is_mobile',
   },
+  USER_KINDS: { STANDARD: 'standard', PROJECT_LEVEL: 'project_level' },
 }));
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -300,5 +303,45 @@ describe('authenticate middleware', () => {
     expect(mockContext.set).toHaveBeenCalledWith('session', mockSession);
     expect(mockContext.set).not.toHaveBeenCalledWith('user', expect.anything());
     expect(next).toHaveBeenCalled();
+  });
+
+  // ── Project-Level User sessions ──────────────────────────────────────────
+
+  it('treats a Project-Level User whose session row is gone as signed out', async () => {
+    signInAs({ email: 'pl@example.com', username: 'pl' });
+    vi.mocked(getUserByEmail).mockResolvedValue(ok(makeUserResponse({ kind: 'project_level' })));
+    buildSelectChain([]);
+
+    await authenticate(mockContext, next);
+
+    expect(mockContext.set).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers 401 to the bearer token of a Project-Level User whose session row is gone', async () => {
+    signInAs({ email: 'pl@example.com', username: 'pl' });
+    vi.mocked(getUserByEmail).mockResolvedValue(ok(makeUserResponse({ kind: 'project_level' })));
+    mockContext.req.header.mockReturnValue('Bearer pl-token');
+    buildSelectChain([]);
+
+    await expect(authenticate(mockContext, next)).rejects.toMatchObject({
+      status: 401,
+      message: 'Invalid or revoked session token',
+    });
+
+    expect(mockContext.set).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('keeps the session of a standard user when no session row comes back', async () => {
+    signInAs({ email: 'standard@example.com', username: 'standard' });
+    vi.mocked(getUserByEmail).mockResolvedValue(ok(makeUserResponse({ kind: 'standard' })));
+    buildSelectChain([]);
+
+    await authenticate(mockContext, next);
+
+    expect(mockContext.set).toHaveBeenCalledWith('session', expect.anything());
+    expect(mockContext.set).toHaveBeenCalledWith('user', expect.anything());
+    expect(next).toHaveBeenCalledTimes(1);
   });
 });
