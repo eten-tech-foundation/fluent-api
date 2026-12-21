@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 
+import type { User } from '@/domains/users/users.types';
 import type { DbTransaction } from '@/lib/types';
 
 import { db } from '@/db';
@@ -16,10 +17,7 @@ interface NewAccessLink {
   createdBy: number;
 }
 
-interface LockedAccessUser {
-  id: number;
-  authUserId: string | null;
-  status: 'invited' | 'verified' | 'inactive';
+interface LockedAccessUser extends User {
   role: AccessUserRole;
 }
 
@@ -79,7 +77,10 @@ export async function insertAccessLink(input: NewAccessLink, tx: DbTransaction):
   return link.id;
 }
 
-/** The link with this lookup hash and the user it belongs to, revoked or not. */
+/**
+ * The link with this lookup hash and the user it belongs to, revoked or not. The shared lock
+ * waits for a change to the link that is not committed yet, so the answer includes it.
+ */
 export async function findAccessLinkByLookupHash(tokenLookupHash: string) {
   const [link] = await db
     .select({
@@ -90,7 +91,8 @@ export async function findAccessLinkByLookupHash(tokenLookupHash: string) {
     })
     .from(access_links)
     .innerJoin(users, eq(users.id, access_links.userId))
-    .where(eq(access_links.tokenLookupHash, tokenLookupHash));
+    .where(eq(access_links.tokenLookupHash, tokenLookupHash))
+    .for('share', { of: access_links });
   return link ?? null;
 }
 
@@ -107,7 +109,7 @@ export async function lockAccessUser(
   tx: DbTransaction
 ): Promise<LockedAccessUser | null> {
   const [user] = await tx
-    .select({ id: users.id, authUserId: users.authUserId, status: users.status })
+    .select()
     .from(users)
     .where(and(eq(users.id, userId), eq(users.kind, USER_KINDS.PROJECT_LEVEL)))
     .for('no key update', { of: users });
@@ -142,7 +144,11 @@ export async function findActiveAccessLink(
   return link ?? null;
 }
 
-/** Revokes the user's active link. Returns its id, or null when there was none. */
+/**
+ * Revokes the user's active link. Returns its id, or null when there was none. Call it before
+ * deleting the user's sessions: a sign-in stores its session and then checks the link again,
+ * so either the delete or that check ends the session.
+ */
 export async function revokeActiveAccessLink(
   userId: number,
   tx: DbTransaction

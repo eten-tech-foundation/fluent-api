@@ -7,9 +7,15 @@ import type { AccessUserRole } from '@/domains/projects/access-users/access-user
 import * as schema from '@/db/schema';
 import { seedRbac } from '@/db/seeds/rbac';
 import { createTestSchema } from '@/db/testing/create-catalogue-schema';
-import { createAccessUser } from '@/domains/projects/access-users/access-users.service';
+import {
+  createAccessUser,
+  regenerateAccessLink,
+  restoreAccessUser,
+  revokeAccessUser,
+} from '@/domains/projects/access-users/access-users.service';
 import { withoutTable } from '@/domains/projects/access-users/access-users.test-fixtures';
 import env from '@/env';
+import { auth } from '@/lib/auth';
 import { ROLES } from '@/lib/roles';
 import {
   generateAccessLinkToken,
@@ -281,6 +287,80 @@ describe('POST /api/auth/sign-in/access-link', () => {
       expect(await res.json()).toEqual(INVALID_LINK);
       expect(res.headers.getSetCookie()).toEqual([]);
       expect(await countSessions()).toBe(sessionsBefore);
+    });
+  });
+
+  describe('a link that a manager changes while it is being opened', () => {
+    // Runs `change` after the link was checked and before the session is stored.
+    async function signInDuring(token: string, change: () => Promise<void>) {
+      const { internalAdapter } = await auth.$context;
+      const { createSession } = internalAdapter;
+      const spy = vi
+        .spyOn(internalAdapter, 'createSession')
+        .mockImplementationOnce(async (...args) => {
+          await change();
+          return createSession(...args);
+        });
+      try {
+        return await signIn(token);
+      } finally {
+        spy.mockRestore();
+      }
+    }
+
+    it.each([
+      ['replaces the link', [regenerateAccessLink]],
+      ['revokes the user', [revokeAccessUser]],
+      ['revokes and restores the user', [revokeAccessUser, restoreAccessUser]],
+    ])('answers 401 and keeps no session when the manager %s', async (label, actions) => {
+      const accessUser = await newAccessUser(`Manager ${label}`, ROLES.PROJECT_TRANSLATOR);
+
+      const res = await signInDuring(accessUser.token, async () => {
+        for (const action of actions) {
+          const done = await action({
+            projectId: ownProjectId,
+            targetUserId: accessUser.userId,
+            actorUserId: managerId,
+            request: { ipAddress: null, userAgent: null },
+          });
+          expect(done.ok).toBe(true);
+        }
+      });
+
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual(INVALID_LINK);
+      expect(res.headers.getSetCookie()).toEqual([]);
+      expect(await sessionsOf(accessUser.authUserId)).toEqual([]);
+    });
+
+    it('answers 500 and keeps no session when the link cannot be checked again', async () => {
+      const accessUser = await newAccessUser('Second lookup failure', ROLES.PROJECT_TRANSLATOR);
+
+      const res = await signInDuring(accessUser.token, async () => {
+        await client.exec('ALTER TABLE access_links RENAME TO access_links_hidden');
+      }).finally(() => client.exec('ALTER TABLE access_links_hidden RENAME TO access_links'));
+
+      expect(res.status).toBe(500);
+      expect(res.headers.getSetCookie()).toEqual([]);
+      expect(await sessionsOf(accessUser.authUserId)).toEqual([]);
+    });
+
+    // PGlite has a single connection, so no test here can wait on a manager's open transaction.
+    // Postgres notes a row lock in xmax, which shows that the check takes one.
+    it('locks the row of the link when it checks the link', async () => {
+      const accessUser = await newAccessUser('Locked link', ROLES.PROJECT_TRANSLATOR);
+      const lockOnLink = async () => {
+        const { rows } = await client.query<{ xmax: string }>(
+          'SELECT xmax::text FROM access_links WHERE user_id = $1',
+          [accessUser.userId]
+        );
+        return rows[0].xmax;
+      };
+      expect(await lockOnLink()).toBe('0');
+
+      await signIn(accessUser.token);
+
+      expect(await lockOnLink()).not.toBe('0');
     });
   });
 

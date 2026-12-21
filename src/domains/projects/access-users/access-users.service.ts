@@ -9,7 +9,7 @@ import { USER_KINDS } from '@/db/schema';
 import { runInTransaction } from '@/db/transaction';
 import { applyProjectRole } from '@/domains/projects/users/project-users.service';
 import { getRoleId, grantRole } from '@/domains/user-roles/user-roles.service';
-import { createUser, getUserById, updateUser } from '@/domains/users/users.service';
+import { createUser, toUserResponse, updateUser } from '@/domains/users/users.service';
 import env from '@/env';
 import { logger } from '@/lib/logger';
 import { ROLES } from '@/lib/roles';
@@ -350,7 +350,7 @@ export async function updateAccessUser(input: UpdateAccessUserInput): Promise<Re
   try {
     const roleId = role ? await getRoleId(role) : null;
 
-    const changed = await runInTransaction(async (tx) => {
+    return await runInTransaction(async (tx) => {
       // As in the create, the project is locked before the user, so the name check holds.
       if (displayName !== undefined && !(await repo.lockProject(projectId, tx))) {
         return err(ErrorCode.PROJECT_NOT_FOUND);
@@ -359,12 +359,14 @@ export async function updateAccessUser(input: UpdateAccessUserInput): Promise<Re
       if (!target) return err(ErrorCode.ACCESS_USER_NOT_FOUND);
       if (target.status === 'inactive') return err(ErrorCode.ACCESS_USER_REVOKED);
 
+      let user = toUserResponse(target);
       if (displayName !== undefined) {
         if (await repo.hasAccessUserNamed(projectId, displayName, tx, target.id)) {
           return err(ErrorCode.DISPLAY_NAME_CONFLICT);
         }
         const updated = await updateUser(target.id, { firstName: displayName }, tx);
         if (!updated.ok) return updated;
+        user = updated.data;
         if (target.authUserId) await renameAuthUser(target.authUserId, displayName, tx);
       }
 
@@ -372,13 +374,8 @@ export async function updateAccessUser(input: UpdateAccessUserInput): Promise<Re
         const applied = await applyProjectRole(projectId, target.id, roleId, role, tx);
         if (!applied.ok) return applied;
       }
-      return ok(role ?? target.role);
+      return ok({ user, role: role ?? target.role });
     });
-    if (!changed.ok) return changed;
-
-    const user = await getUserById(targetUserId);
-    if (!user.ok) return user;
-    return ok({ user: user.data, role: changed.data });
   } catch (error) {
     logger.error('Failed to update a Project-Level User', { error, projectId, targetUserId });
     return err(ErrorCode.INTERNAL_ERROR);

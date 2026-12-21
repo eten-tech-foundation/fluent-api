@@ -5,6 +5,7 @@ import type { AccessUsersWorld } from '@/domains/projects/access-users/access-us
 
 import * as schema from '@/db/schema';
 import { createTestSchema } from '@/db/testing/create-catalogue-schema';
+import * as transaction from '@/db/transaction';
 import {
   assignChapterTo,
   callRoute,
@@ -241,6 +242,27 @@ describe('editing a Project-Level User', () => {
     expect(await projectRoleOf(database, accessUser.id, world.ownProjectId)).toEqual([
       ROLES.PROJECT_OBSERVER,
     ]);
+  });
+
+  it('answers with the user as this edit left them when another edit follows at once', async () => {
+    const accessUser = await makeAccessUser(world, world.ownProjectId);
+    const { runInTransaction } = transaction;
+    const spy = vi
+      .spyOn(transaction, 'runInTransaction')
+      .mockImplementationOnce(async (work, executor) => {
+        const result = await runInTransaction(work, executor);
+        await edit(accessUser.id, { displayName: 'Second edit', role: ROLES.PROJECT_OBSERVER });
+        return result;
+      });
+
+    const res = await edit(accessUser.id, { displayName: 'First edit' });
+    spy.mockRestore();
+
+    expect(await res.json()).toMatchObject({
+      user: { firstName: 'First edit' },
+      role: ROLES.PROJECT_TRANSLATOR,
+    });
+    expect((await nameOf(accessUser.id)).firstName).toBe('Second edit');
   });
 
   it.each([
