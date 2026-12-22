@@ -56,7 +56,8 @@ const listUsersRoute = createRoute({
     ),
   },
   summary: 'Get all users',
-  description: "Returns a list of users within the manager's organization. Project Manager only.",
+  description:
+    "Returns a list of users within the manager's organization. Project Manager only. Project-Level Users are left out: the user list of their project shows them.",
 });
 
 server.openapi(listUsersRoute, async (c) => {
@@ -206,7 +207,7 @@ const createUserWithInvitationRoute = createRoute({
     ),
     [HttpStatusCodes.CONFLICT]: jsonContent(
       createMessageObjectSchema('Conflict'),
-      'Username or Email already exists'
+      'Username or Email already exists, or the email belongs to a Project-Level User'
     ),
     [HttpStatusCodes.BAD_REQUEST]: jsonContent(
       createMessageObjectSchema('Bad Request'),
@@ -243,7 +244,7 @@ const createUserWithInvitationRoute = createRoute({
   },
   summary: 'Create user and send invitation',
   description:
-    'Creates a new user in database and sends magic link invitation email. Returns 201 when a new Fluent account is created (magic link sent) and 200 when an existing account is added to the org (login link sent). A projectId must be a project of orgId; otherwise the request returns 404 and nothing is written. Org Member is granted only without a projectId; with one the request returns 403 and nothing is written.',
+    'Creates a new user in database and sends magic link invitation email. Returns 201 when a new Fluent account is created (magic link sent) and 200 when an existing account is added to the org (login link sent). A projectId must be a project of orgId; otherwise the request returns 404 and nothing is written. Org Member is granted only without a projectId; with one the request returns 403 and nothing is written. A Project-Level User can only be a Translator or Observer, in the project they were created in, so inviting one returns 409.',
 });
 
 server.openapi(createUserWithInvitationRoute, async (c) => {
@@ -426,7 +427,7 @@ const updateUserRoute = createRoute({
     ),
     [HttpStatusCodes.BAD_REQUEST]: jsonContent(
       createMessageObjectSchema('Bad Request'),
-      'Validation or constraint error'
+      'Validation or constraint error, or a change to the email, username, name or status of a Project-Level User'
     ),
     [HttpStatusCodes.UNAUTHORIZED]: jsonContent(
       createMessageObjectSchema('Unauthorized'),
@@ -446,7 +447,8 @@ const updateUserRoute = createRoute({
     ),
   },
   summary: 'Update a user',
-  description: 'Managers: can update any user in their org. Translators: themselves only.',
+  description:
+    'Managers: can update any user in their org. Translators: themselves only. The email, username, name and status of a Project-Level User cannot be changed here.',
 });
 
 server.openapi(updateUserRoute, async (c) => {
@@ -472,7 +474,7 @@ server.openapi(updateUserRoute, async (c) => {
     );
   }
 
-  const result = await userService.updateUser(id, updates);
+  const result = await userService.updateUserProfile(id, updates);
 
   if (result.ok) {
     return c.json(result.data, HttpStatusCodes.OK);

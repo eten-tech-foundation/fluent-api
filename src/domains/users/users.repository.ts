@@ -1,4 +1,4 @@
-import { eq, inArray, or } from 'drizzle-orm';
+import { and, eq, inArray, or } from 'drizzle-orm';
 
 import type { DbTransaction, Result } from '@/lib/types';
 
@@ -10,23 +10,26 @@ import { err, ErrorCode, ok } from '@/lib/types';
 
 import type { CreateUserInput, UpdateUserInput, User } from './users.types';
 
-export async function findAll(): Promise<Result<User[]>> {
+export async function findAll(kind: User['kind']): Promise<Result<User[]>> {
   try {
-    return ok(await db.select().from(users));
+    return ok(await db.select().from(users).where(eq(users.kind, kind)));
   } catch (error) {
     logger.error({ cause: error, message: 'Failed to find all users' });
     return err(ErrorCode.INTERNAL_ERROR);
   }
 }
 
-export async function findByOrganizations(orgIds: number[]): Promise<Result<User[]>> {
+export async function findByOrganizations(
+  orgIds: number[],
+  kind: User['kind']
+): Promise<Result<User[]>> {
   if (orgIds.length === 0) return ok([]);
   try {
     const rows = await db
       .selectDistinct({ user: users })
       .from(users)
       .innerJoin(user_roles, eq(users.id, user_roles.userId))
-      .where(inArray(user_roles.orgId, orgIds));
+      .where(and(inArray(user_roles.orgId, orgIds), eq(users.kind, kind)));
     return ok(rows.map((r) => r.user));
   } catch (error) {
     logger.error({
@@ -72,6 +75,26 @@ export async function findByEmail(email: string): Promise<Result<User>> {
     return ok(result);
   } catch (error) {
     logger.error({ cause: error, message: 'Failed to find user by email', context: { email } });
+    return err(ErrorCode.INTERNAL_ERROR);
+  }
+}
+
+export async function findByAuthUserId(authUserId: string): Promise<Result<User>> {
+  try {
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(eq(users.authUserId, authUserId))
+      .orderBy(users.id)
+      .limit(1);
+    if (!user) return err(ErrorCode.USER_NOT_FOUND);
+    return ok(user);
+  } catch (error) {
+    logger.error({
+      cause: error,
+      message: 'Failed to find user by auth user ID',
+      context: { authUserId },
+    });
     return err(ErrorCode.INTERNAL_ERROR);
   }
 }

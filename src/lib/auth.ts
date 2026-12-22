@@ -1,18 +1,20 @@
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { passkey } from '@better-auth/passkey';
 import { betterAuth } from 'better-auth';
-import { createAuthMiddleware } from 'better-auth/api';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { bearer, magicLink, twoFactor } from 'better-auth/plugins';
 import { admin } from 'better-auth/plugins/admin';
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
 import * as schema from '@/db/schema';
+import { canReceiveEmail, checkPasswordAllowed } from '@/domains/users/users.service';
 import env from '@/env';
 import { logger } from '@/lib/logger';
 import { accessLink } from '@/lib/services/auth/access-link.plugin';
 import { recordAuthEvent } from '@/lib/services/auth/auth-records.service';
 import { sendEmail } from '@/lib/services/notifications/mailgun.service';
+import { ErrorCode } from '@/lib/types';
 
 const MOBILE_SESSION_DAYS = 60;
 const MOBILE_SESSION_MS = MOBILE_SESSION_DAYS * 24 * 60 * 60 * 1000;
@@ -64,10 +66,14 @@ export const auth = betterAuth({
     return origins;
   },
 
+  // Neither app calls these. A profile is edited through PATCH /users/{id}.
+  disabledPaths: ['/list-sessions', '/update-user'],
+
   // ─── Email/Password ─────────────────────────────────────────────
   emailAndPassword: {
     enabled: true,
     async sendResetPassword({ user, url }) {
+      if (!(await canReceiveEmail(user.email))) return;
       await sendEmail({
         to: user.email,
         subject: 'Reset Your Fluent Password',
@@ -134,6 +140,7 @@ export const auth = betterAuth({
     twoFactor({
       otpOptions: {
         async sendOTP({ user, otp }) {
+          if (!(await canReceiveEmail(user.email))) return;
           await sendEmail({
             to: user.email,
             subject: 'Your Fluent verification code',
@@ -153,6 +160,7 @@ export const auth = betterAuth({
     // Magic links (for user invitations)
     magicLink({
       sendMagicLink: async ({ email, url }) => {
+        if (!(await canReceiveEmail(email))) return;
         await sendEmail({
           to: email,
           subject: 'Welcome to Fluent!',
@@ -214,8 +222,20 @@ export const auth = betterAuth({
     }),
   },
 
-  // ─── Audit Logging via databaseHooks ─────────────────────────────
+  // ─── Password rule and audit logging via databaseHooks ───────────
   databaseHooks: {
+    account: {
+      create: {
+        // A Project-Level User has no password.
+        before: async (account) => {
+          const allowed = await checkPasswordAllowed(account.userId);
+          if (allowed.ok) return;
+          throw allowed.error.code === ErrorCode.ACCESS_USER_HAS_NO_PASSWORD
+            ? APIError.from('BAD_REQUEST', allowed.error)
+            : APIError.from('INTERNAL_SERVER_ERROR', allowed.error);
+        },
+      },
+    },
     session: {
       create: {
         after: async (session) => {

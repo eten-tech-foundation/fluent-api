@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AccessUsersWorld } from '@/domains/projects/access-users/access-users.test-fixtures';
@@ -9,6 +9,7 @@ import {
   activeLinkOf,
   CLIENT_HEADERS,
   makeAccessUser,
+  orgRolesOf,
   projectRoleOf,
   seedAccessUsersWorld,
 } from '@/domains/projects/access-users/access-users.test-fixtures';
@@ -59,15 +60,6 @@ describe('removing a Project-Level User', () => {
     return server.request(path, { method: 'DELETE', headers: CLIENT_HEADERS });
   }
 
-  async function orgRolesOf(userId: number) {
-    const rows = await database
-      .select({ role: schema.roles.name })
-      .from(schema.user_roles)
-      .innerJoin(schema.roles, eq(schema.roles.id, schema.user_roles.roleId))
-      .where(and(eq(schema.user_roles.userId, userId), eq(schema.user_roles.orgId, world.orgId)));
-    return rows.map((row) => row.role).sort();
-  }
-
   it('refuses to remove a Project-Level User from the project', async () => {
     const accessUser = await makeAccessUser(world, world.ownProjectId);
 
@@ -103,7 +95,7 @@ describe('removing a Project-Level User', () => {
 
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ message: ErrorMessages.ACCESS_USER_NOT_REMOVABLE });
-    expect(await orgRolesOf(accessUser.id)).toEqual(
+    expect(await orgRolesOf(database, accessUser.id, world.orgId)).toEqual(
       [ROLES.ORG_MEMBER, ROLES.PROJECT_TRANSLATOR].sort()
     );
   });

@@ -67,6 +67,8 @@ export const ErrorCode = {
   EMAIL_CONFLICT: 'EMAIL_CONFLICT',
   DISPLAY_NAME_CONFLICT: 'DISPLAY_NAME_CONFLICT',
   ACCESS_USER_NOT_REMOVABLE: 'ACCESS_USER_NOT_REMOVABLE',
+  ACCESS_USER_FIELDS_LOCKED: 'ACCESS_USER_FIELDS_LOCKED',
+  ACCESS_USER_HAS_NO_PASSWORD: 'ACCESS_USER_HAS_NO_PASSWORD',
   DUPLICATE: 'DUPLICATE',
   USER_ALREADY_IN_PROJECT: 'USER_ALREADY_IN_PROJECT',
   // Business rule violations
@@ -114,6 +116,7 @@ export const ErrorCode = {
   ACCESS_USER_NOT_FOUND: 'ACCESS_USER_NOT_FOUND',
   ACCESS_USER_REVOKED: 'ACCESS_USER_REVOKED',
   ACCESS_USER_NOT_REVOKED: 'ACCESS_USER_NOT_REVOKED',
+  ACCESS_USER_ROLE_NOT_ALLOWED: 'ACCESS_USER_ROLE_NOT_ALLOWED',
   // Feature domain errors
   LANGUAGE_NOT_FOUND: 'LANGUAGE_NOT_FOUND',
   PERICOPE_SET_NOT_FOUND: 'PERICOPE_SET_NOT_FOUND',
@@ -154,6 +157,9 @@ export const ErrorMessages: Record<ErrorCode, string> = {
   DISPLAY_NAME_CONFLICT: 'Display name is already taken in this project',
   ACCESS_USER_NOT_REMOVABLE:
     'A Project-Level User cannot be removed or deleted. Revoke their access instead',
+  ACCESS_USER_FIELDS_LOCKED:
+    'The email, username, name and status of a Project-Level User cannot be changed here',
+  ACCESS_USER_HAS_NO_PASSWORD: 'A Project-Level User has no password',
   DUPLICATE: 'Resource already exists',
   USER_ALREADY_IN_PROJECT: 'User is already assigned to this project',
   INVALID_STATUS_TRANSITION: 'Invalid status transition',
@@ -182,6 +188,8 @@ export const ErrorMessages: Record<ErrorCode, string> = {
   ACCESS_USER_NOT_FOUND: 'Project-Level User not found in this project',
   ACCESS_USER_REVOKED: 'This Project-Level User is revoked. Restore them first',
   ACCESS_USER_NOT_REVOKED: 'This Project-Level User is not revoked',
+  ACCESS_USER_ROLE_NOT_ALLOWED:
+    'A Project-Level User can only be a Translator or Observer, in the project they were created in',
   LANGUAGE_NOT_FOUND: 'Language not found',
   PERICOPE_SET_NOT_FOUND: 'Pericope set not found',
   // Workflow stage errors
@@ -215,6 +223,7 @@ export const ErrorHttpStatus: Record<ErrorCode, number> = {
   ACCESS_USER_NOT_FOUND: 404,
   ACCESS_USER_REVOKED: 409,
   ACCESS_USER_NOT_REVOKED: 409,
+  ACCESS_USER_ROLE_NOT_ALLOWED: 409,
   LANGUAGE_NOT_FOUND: 404,
   PERICOPE_SET_NOT_FOUND: 404,
   UNAUTHORIZED: 401,
@@ -224,6 +233,8 @@ export const ErrorHttpStatus: Record<ErrorCode, number> = {
   EMAIL_CONFLICT: 409,
   DISPLAY_NAME_CONFLICT: 409,
   ACCESS_USER_NOT_REMOVABLE: 409,
+  ACCESS_USER_FIELDS_LOCKED: 400,
+  ACCESS_USER_HAS_NO_PASSWORD: 400,
   DUPLICATE: 409,
   USER_ALREADY_IN_PROJECT: 409,
   VALIDATION_ERROR: 422,

@@ -18,7 +18,7 @@ A **Project-Level User** (PL User) has no email address and no password. They si
 | D2  | **Roles:** Project Translator or Project Observer only. A PL User can never hold PM, Org Manager, Org Member-with-powers or SuperAdmin roles. An "edit everything" checker role is a separate concern and is not part of this feature.                                                                                                                                                                                         |
 | D3  | **Project scope:** each PL User is created in a single Project. The model does not tie them to that project, so assigning an existing PL User to another project later needs no schema change.                                                                                                                                                                                                                                 |
 | D4  | **Org Member anchor:** PL Users get the usual `Org Member` anchor grant, which carries no permissions, so they stay eligible for project grants (D3).                                                                                                                                                                                                                                                                          |
-| D5  | **Visibility:** PL Users are hidden from `GET /organizations/{orgId}/users` (filtered on `kind`). They appear in the project user list with an "Access link" badge, and in the drafter and peer-checker pickers like any Translator.                                                                                                                                                                                           |
+| D5  | **Visibility:** PL Users are hidden from `GET /organizations/{orgId}/users` and `GET /users` (filtered on `kind`). They appear in the project user list with an "Access link" badge, and in the drafter and peer-checker pickers like any Translator.                                                                                                                                                                          |
 | D6  | **Managers:** the project's Project Manager, any Org Manager of the org, and SuperAdmin can create, view the link for, regenerate, revoke and restore PL Users.                                                                                                                                                                                                                                                                |
 | D7  | **Access Link is a standing link.** It can be reused until it is regenerated or revoked, and each open creates a session. It is not single-use and does not expire on a timer.                                                                                                                                                                                                                                                 |
 | D8  | **Retrievable link.** Managers can view or copy the link and QR code at any time. The token is stored encrypted, not hashed. See ADR 0005.                                                                                                                                                                                                                                                                                     |
@@ -78,12 +78,17 @@ Auth plugin endpoint: `POST /api/auth/sign-in/access-link { token }`. It validat
 
 Changes to existing endpoints:
 
-- `GET /organizations/{orgId}/users` excludes `kind = project_level`.
+- `GET /organizations/{orgId}/users` and `GET /users` exclude `kind = project_level`, whoever asks.
 - `GET /projects/{projectId}/users` includes `kind`.
 - `GET /projects/{projectId}/users` shows a PL User by display name and includes each user's `status`.
+- The chapter assignment lists and the chapter presence check show a PL User by display name too.
 - `DELETE /projects/{projectId}/users/{userId}`, `DELETE /organizations/{orgId}/users/{userId}` and `DELETE /users/{id}` answer 409 for a PL User. Revoke instead (D17).
-- `PATCH /users/{id}` rejects `email` changes for PL Users (D12).
-- Email-sending services guard on `kind` (D13).
+- `POST /users/invite`, `POST /projects/{projectId}/users` and `PATCH /organizations/{orgId}/users/{userId}` answer 409 for a PL User (D2, D3).
+- `PATCH /projects/{projectId}/users/{userId}` moves a PL User between Translator and Observer. Any other role gets 409, and so does a revoked user (D2).
+- `PATCH /users/{id}` answers 400 to any change of a PL User's `email` (D12), `username`, `firstName`, `lastName` or `status`, whoever sends it. Managers rename, revoke and restore through the routes above. Sending a stored value again is not a change.
+- Password reset, 2FA codes and magic links send nothing to a PL User, and the response is the same as when an email goes out (D13).
+- Setting or resetting a password answers 400 for a PL User, who has none.
+- `GET /api/auth/list-sessions` and `POST /api/auth/update-user`, which BetterAuth serves by default, answer 404 for everyone. No client calls them.
 
 ### fluent-web
 

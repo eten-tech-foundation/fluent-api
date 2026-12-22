@@ -57,6 +57,18 @@ describe('inviteExistingUserToOrg', () => {
     vi.mocked(mailgunService.sendExistingUserOrgInviteEmail).mockResolvedValue(undefined);
   });
 
+  it('refuses a Project-Level User before any write', async () => {
+    const result = await inviteExistingUserToOrg({
+      ...baseInput,
+      existingUser: makeUserResponse({ id: 43, kind: 'project_level' }),
+    });
+
+    expect(result).toEqual(err(ErrorCode.ACCESS_USER_ROLE_NOT_ALLOWED));
+    expect(userRolesService.inviteUserToOrg).not.toHaveBeenCalled();
+    expect(userRolesService.grantRole).not.toHaveBeenCalled();
+    expect(mailgunService.sendExistingUserOrgInviteEmail).not.toHaveBeenCalled();
+  });
+
   it('creates anchor row before project grant', async () => {
     await inviteExistingUserToOrg(baseInput);
 

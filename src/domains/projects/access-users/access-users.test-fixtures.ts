@@ -36,6 +36,8 @@ export interface Person {
 /** An organization with two projects, and the people who may or may not manage one of them. */
 export interface AccessUsersWorld {
   orgId: number;
+  /** The organization `otherOrgManager` manages. */
+  otherOrgId: number;
   ownProjectId: number;
   siblingProjectId: number;
   people: Record<
@@ -57,7 +59,7 @@ export interface AccessUsersWorld {
  */
 export async function withoutTable<T>(
   client: PGlite,
-  table: 'access_links' | 'auth_audit_log' | 'chapter_assignment_assigned_user_history',
+  table: 'access_links' | 'auth_audit_log' | 'chapter_assignment_assigned_user_history' | 'users',
   work: () => Promise<T>
 ): Promise<T> {
   await client.exec(`ALTER TABLE ${table} RENAME TO ${table}_hidden`);
@@ -177,10 +179,26 @@ export async function seedAccessUsersWorld(database: PgliteDatabase): Promise<Ac
 
   return {
     orgId: org.id,
+    otherOrgId: otherOrg.id,
     ownProjectId: ownProject.id,
     siblingProjectId: siblingProject.id,
     people,
   };
+}
+
+/**
+ * A standard user who is a member of the organization and a Translator in its own project.
+ * For a test that changes their roles, which the shared people must keep.
+ */
+export async function makeStandardMember(
+  database: PgliteDatabase,
+  world: AccessUsersWorld,
+  username: string
+): Promise<Person> {
+  const person = await insertPerson(database, username);
+  await grant(database, person, ROLES.ORG_MEMBER, world.orgId, null);
+  await grant(database, person, ROLES.PROJECT_TRANSLATOR, world.orgId, world.ownProjectId);
+  return person;
 }
 
 /** One call to a route that manages the Access Link or the account of a Project-Level User. */
@@ -288,9 +306,13 @@ export async function sessionsOf(database: PgliteDatabase, authUserId: string) {
     .where(eq(schema.authSession.userId, authUserId));
 }
 
-export async function insertSession(database: PgliteDatabase, authUserId: string): Promise<void> {
+export async function insertSession(
+  database: PgliteDatabase,
+  authUserId: string,
+  id: string = randomUUID()
+): Promise<void> {
   await database.insert(schema.authSession).values({
-    id: randomUUID(),
+    id,
     token: randomUUID(),
     userId: authUserId,
     expiresAt: new Date(Date.now() + 3_600_000),
@@ -311,9 +333,26 @@ export async function projectRoleOf(
   return rows.map((row) => row.role);
 }
 
+/** The names of the roles the user holds anywhere in the organization, sorted. */
+export async function orgRolesOf(
+  database: PgliteDatabase,
+  userId: number,
+  orgId: number
+): Promise<string[]> {
+  const rows = await database
+    .select({ role: schema.roles.name })
+    .from(schema.user_roles)
+    .innerJoin(schema.roles, eq(schema.roles.id, schema.user_roles.roleId))
+    .where(and(eq(schema.user_roles.userId, userId), eq(schema.user_roles.orgId, orgId)));
+  return rows.map((row) => row.role).sort();
+}
+
 let chapterSequence = 0;
 
-/** A draft chapter of the project with the user as its drafter. Returns the assignment id. */
+/**
+ * A draft chapter of one verse in the project, with the user as its drafter. Returns the
+ * assignment id.
+ */
 export async function assignChapterTo(
   database: PgliteDatabase,
   projectId: number,
@@ -338,6 +377,10 @@ export async function assignChapterTo(
   await database
     .insert(schema.project_unit_bible_books)
     .values({ projectUnitId: unit.id, bibleId: bible.id, bookId: book.id });
+  // The progress queries list a chapter only when its text has verses.
+  await database
+    .insert(schema.bible_texts)
+    .values({ bibleId: bible.id, bookId: book.id, chapterNumber: 1, verseNumber: 1, text: 'One' });
   const [assignment] = await database
     .insert(schema.chapter_assignments)
     .values({

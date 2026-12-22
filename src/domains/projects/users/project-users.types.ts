@@ -7,6 +7,7 @@ export const projectUserResponseSchema = z.object({
   userId: z.number().int(),
   displayName: z.string(),
   status: userResponseSchema.shape.status,
+  kind: userResponseSchema.shape.kind,
   roleID: z.number().int(),
   roleName: z.string(),
   createdAt: z.union([z.date(), z.string()]).nullable(),

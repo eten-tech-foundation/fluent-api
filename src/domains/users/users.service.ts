@@ -64,7 +64,7 @@ function mapUsersWithGrants(userRows: User[], grantsMap: RoleGrantsMap): UserRes
 }
 
 export async function getAllUsers(): Promise<Result<UserResponse[]>> {
-  const result = await repo.findAll();
+  const result = await repo.findAll(USER_KINDS.STANDARD);
   if (!result.ok) return result;
   return ok(result.data.map(toUserResponse));
 }
@@ -79,7 +79,7 @@ export async function getUsersForUser(user: AppPolicyUser): Promise<Result<UserR
   let userRows: User[] = [];
 
   if (hasGlobalView) {
-    const result = await repo.findAll();
+    const result = await repo.findAll(USER_KINDS.STANDARD);
     if (!result.ok) return result;
     userRows = result.data;
   } else {
@@ -90,7 +90,7 @@ export async function getUsersForUser(user: AppPolicyUser): Promise<Result<UserR
       }
     }
     orgIdsArray = [...orgIds];
-    const result = await repo.findByOrganizations(orgIdsArray);
+    const result = await repo.findByOrganizations(orgIdsArray, USER_KINDS.STANDARD);
     if (!result.ok) return result;
     userRows = result.data;
   }
@@ -111,7 +111,7 @@ export async function getUsersInOrg(orgId: number): Promise<Result<UserResponse[
   const orgResult = await organizationsService.getOrganization(orgId);
   if (!orgResult.ok) return orgResult;
 
-  const result = await repo.findByOrganizations([orgId]);
+  const result = await repo.findByOrganizations([orgId], USER_KINDS.STANDARD);
   if (!result.ok) return result;
 
   const userRows = result.data;
@@ -160,6 +160,36 @@ export async function getUserByEmailOrUsername(identifier: string): Promise<Resu
   return ok(await attachGrants(result.data));
 }
 
+// ─── Sign-in rules ────────────────────────────────────────────────────────────
+
+/**
+ * A Project-Level User has no email of their own. An address with no row in `users` is not
+ * one of theirs.
+ */
+export async function canReceiveEmail(email: string): Promise<boolean> {
+  const found = await repo.findByEmail(email);
+  if (!found.ok) return found.error.code === ErrorCode.USER_NOT_FOUND;
+  if (found.data.kind !== USER_KINDS.PROJECT_LEVEL) return true;
+
+  logger.warn({ userId: found.data.id }, 'Email not sent to a Project-Level User');
+  return false;
+}
+
+/**
+ * A Project-Level User has no password. An auth user with no row in `users` is not a
+ * Project-Level User.
+ */
+export async function checkPasswordAllowed(authUserId: string): Promise<Result<void>> {
+  const found = await repo.findByAuthUserId(authUserId);
+  if (!found.ok) {
+    return found.error.code === ErrorCode.USER_NOT_FOUND ? ok(undefined) : found;
+  }
+  if (found.data.kind === USER_KINDS.PROJECT_LEVEL) {
+    return err(ErrorCode.ACCESS_USER_HAS_NO_PASSWORD);
+  }
+  return ok(undefined);
+}
+
 // ─── Writes ───────────────────────────────────────────────────────────────────
 
 /** Pass `tx` to create the user inside the caller's transaction. */
@@ -189,6 +219,40 @@ export async function updateUser(
   const result = await repo.update(id, input, tx);
   if (!result.ok) return result;
   return ok(toUserResponse(result.data));
+}
+
+// The profile form sends every field back, so only a value that differs from the stored one
+// counts as a change. An empty name and no name are the same.
+function changesLockedField(user: User, input: UpdateUserInput): boolean {
+  const { username, email, firstName, lastName, status } = input;
+
+  return (
+    (username !== undefined && username !== user.username) ||
+    (email !== undefined && email.toLowerCase() !== user.email.toLowerCase()) ||
+    (firstName !== undefined && (firstName ?? '') !== (user.firstName ?? '')) ||
+    (lastName !== undefined && (lastName ?? '') !== (user.lastName ?? '')) ||
+    (status !== undefined && status !== user.status)
+  );
+}
+
+/**
+ * The update a user or a manager sends for a profile. A Project-Level User can only have
+ * their last active org saved this way.
+ */
+export async function updateUserProfile(
+  id: number,
+  input: UpdateUserInput
+): Promise<Result<UserResponse>> {
+  const found = await repo.findById(id);
+  if (!found.ok) return found;
+  if (found.data.kind !== USER_KINDS.PROJECT_LEVEL) return updateUser(id, input);
+  if (changesLockedField(found.data, input)) return err(ErrorCode.ACCESS_USER_FIELDS_LOCKED);
+
+  // The locked fields are never written: a save that crosses with a manager's edit must not
+  // undo it.
+  const { lastActiveOrgId } = input;
+  if (lastActiveOrgId === undefined) return ok(toUserResponse(found.data));
+  return updateUser(id, { lastActiveOrgId });
 }
 
 /** A Project-Level User is refused: revoking is how they lose access. */

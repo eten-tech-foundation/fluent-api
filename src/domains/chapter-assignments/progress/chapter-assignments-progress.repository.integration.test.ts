@@ -209,6 +209,73 @@ describe('chapter-assignments-progress repository (PGlite integration)', () => {
     });
   });
 
+  it('names a Project-Level User by the name a manager gave them', async () => {
+    const [drafter, checker] = await database
+      .insert(schema.users)
+      .values([
+        {
+          username: 'pl-0123456789ab',
+          email: 'pl-0123456789ab@example.com',
+          firstName: 'Yohana M',
+          kind: schema.USER_KINDS.PROJECT_LEVEL,
+        },
+        {
+          username: 'pl-ba9876543210',
+          email: 'pl-ba9876543210@example.com',
+          firstName: null,
+          kind: schema.USER_KINDS.PROJECT_LEVEL,
+        },
+      ])
+      .returning();
+    const [org] = await database.select().from(schema.organizations);
+    const [lang] = await database.select().from(schema.languages);
+    const [project] = await database
+      .insert(schema.projects)
+      .values({
+        name: 'Project with link users',
+        organization: org.id,
+        sourceLanguage: lang.id,
+        targetLanguage: lang.id,
+      })
+      .returning();
+    const [unit] = await database
+      .insert(schema.project_units)
+      .values({ projectId: project.id })
+      .returning();
+    await database
+      .insert(schema.project_unit_bible_books)
+      .values({ projectUnitId: unit.id, bibleId, bookId });
+    const chapter = { projectUnitId: unit.id, bibleId, bookId };
+    const [assigned, unassigned] = await database
+      .insert(schema.chapter_assignments)
+      .values([
+        { ...chapter, chapterNumber: 4, assignedUserId: drafter.id, peerCheckerId: checker.id },
+        { ...chapter, chapterNumber: 5 },
+      ])
+      .returning();
+    await database.insert(schema.bible_texts).values([
+      { bibleId, bookId, chapterNumber: 4, verseNumber: 1, text: 'Verse 1' },
+      { bibleId, bookId, chapterNumber: 5, verseNumber: 1, text: 'Verse 1' },
+    ]);
+
+    const result = await progressRepo.findAssignmentsProgress({ projectId: project.id });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data).toMatchObject([
+      {
+        assignmentId: assigned.id,
+        assignedUserDisplayName: 'Yohana M',
+        peerCheckerDisplayName: checker.username,
+      },
+      {
+        assignmentId: unassigned.id,
+        assignedUserDisplayName: null,
+        peerCheckerDisplayName: null,
+      },
+    ]);
+  });
+
   it('filters by non-matching projectId and returns empty array', async () => {
     const result = await progressRepo.findAssignmentsProgress({ projectId: 9999 });
 

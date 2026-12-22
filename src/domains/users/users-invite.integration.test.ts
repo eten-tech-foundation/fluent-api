@@ -5,6 +5,8 @@ import * as schema from '@/db/schema';
 import { seedRbac } from '@/db/seeds/rbac';
 import { createTestSchema } from '@/db/testing/create-catalogue-schema';
 import { ROLES } from '@/lib/roles';
+import { sendExistingUserOrgInviteEmail } from '@/lib/services/notifications/mailgun.service';
+import { ErrorMessages } from '@/lib/types';
 import { server } from '@/server/server';
 import { signInAs } from '@/test/utils/session';
 import '@/domains/users/users.route';
@@ -43,10 +45,13 @@ let ownProjectId: number;
 let otherOrgProjectId: number;
 let orgManager: Person;
 
-async function insertPerson(username: string): Promise<Person> {
+async function insertPerson(
+  username: string,
+  kind: (typeof schema.USER_KINDS)[keyof typeof schema.USER_KINDS] = 'standard'
+): Promise<Person> {
   const [row] = await database
     .insert(schema.users)
-    .values({ username, email: `${username}@example.com`, status: 'verified' })
+    .values({ username, email: `${username}@example.com`, status: 'verified', kind })
     .returning();
   return { id: row.id, email: row.email, username: row.username };
 }
@@ -152,6 +157,23 @@ describe('inviting users onto a project', () => {
           { orgId, projectId: ownProjectId, role: ROLES.PROJECT_TRANSLATOR },
         ])
       );
+    });
+
+    it('refuses a Project-Level User, grants nothing and sends nothing', async () => {
+      const invitee = await insertPerson('project_level_invitee', 'project_level');
+
+      const res = await post('/users/invite', {
+        email: invitee.email,
+        username: invitee.username,
+        orgId,
+        projectId: ownProjectId,
+        roleName: ROLES.PROJECT_TRANSLATOR,
+      });
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ message: ErrorMessages.ACCESS_USER_ROLE_NOT_ALLOWED });
+      expect(await grantsOf(invitee.id)).toEqual([]);
+      expect(sendExistingUserOrgInviteEmail).not.toHaveBeenCalled();
     });
 
     it('creates the account of a person who has none yet', async () => {
