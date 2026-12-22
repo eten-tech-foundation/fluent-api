@@ -7,7 +7,7 @@ relies on are in [domain-rules.md](domain-rules.md), and setup is in
 
 ## Outside this repo
 
-- [fluent-web](https://github.com/eten-tech-foundation/fluent-web) is the only browser client.
+- [fluent-web](https://github.com/eten-tech-foundation/fluent-web) is the browser client for the main API.
   It signs in through better-auth (`src/lib/auth.ts`) and sends the session cookie with every
   call. CORS (`src/server/server.ts`) allows `FRONTEND_URL` and any origin that ends in
   `.fluent.bible` in every environment, while better-auth trusts `FRONTEND_URL` and adds
@@ -27,7 +27,9 @@ relies on are in [domain-rules.md](domain-rules.md), and setup is in
   read through the API's `/aquifer` and `/youversion` proxies, so their keys stay on the server.
   The Bible catalogue, source text and audio timecodes come from DBL / API.Bible
   (`src/lib/services/dbl/`).
-- Recordings are found through DBL timecodes first and Aquifer second
+- Chapter source audio tries DBL first for Bibles with a DBL identity and can fall back to
+  Aquifer. Aquifer Bibles and unlinked seed Bibles use Aquifer directly. YouVersion source audio is
+  unavailable. See
   (`src/domains/playback-audio/`, `src/domains/source-audio/`, `src/domains/bibles/bible-audio/`).
   Generated speech comes from fluent-ai (`src/domains/ai-tools/tts.service.ts`) and is served
   back through `GET /ai/tts/audio/:file`.
@@ -137,7 +139,11 @@ repository are leaves of that domain.
 - `src/domains/languages/`: languages (`GET /languages`, `GET /languages/:id`), the Ethnologue
   import (`import/`) and the DBL sync. fluent-web's project creation lists them.
 - `src/domains/bible-provider-resources/`: one Bible's identity across providers
-  (`bible-provider-resources.identity.ts`). No routes.
+  (`bible-provider-resources.identity.ts`) and licensing workflows. The main API registers no
+  routes for this domain. The standalone browser-based licensing reviewer serves its own routes,
+  including `GET /api/setup` and `GET /api/review`, from
+  `classification/license-workbench-server.ts`. See the
+  [release-delivery guide](features/tts-licence-ingestion/release-delivery.md).
 - `src/domains/pericopes/`: pericope sets (`GET /pericope-sets`, and `GET /pericope-sets/:id` with
   ETags for mobile, see [pericope-set-sync.md](guides/pericope-set-sync.md)) and a chapter's
   pericopes (`GET /projects/:projectId/pericopes/:bookCode/:chapter`, from fluent-web's
