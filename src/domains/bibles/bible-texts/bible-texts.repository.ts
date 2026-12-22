@@ -12,7 +12,8 @@ import type { BibleTextResponse, BulkVerseRow } from './bible-texts.types';
 export async function getByChapter(
   bibleId: number,
   bookId: number,
-  chapterNumber: number
+  chapterNumber: number,
+  verseNumber?: number
 ): Promise<Result<BibleTextResponse[]>> {
   try {
     const texts = await db
@@ -27,7 +28,8 @@ export async function getByChapter(
         and(
           eq(bible_texts.bibleId, bibleId),
           eq(bible_texts.bookId, bookId),
-          eq(bible_texts.chapterNumber, chapterNumber)
+          eq(bible_texts.chapterNumber, chapterNumber),
+          verseNumber === undefined ? undefined : eq(bible_texts.verseNumber, verseNumber)
         )
       )
       .orderBy(bible_texts.verseNumber);

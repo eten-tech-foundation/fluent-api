@@ -109,6 +109,13 @@ export const ErrorCode = {
   // Feature domain errors
   LANGUAGE_NOT_FOUND: 'LANGUAGE_NOT_FOUND',
   PERICOPE_SET_NOT_FOUND: 'PERICOPE_SET_NOT_FOUND',
+  COMMENT_THREAD_NOT_FOUND: 'COMMENT_THREAD_NOT_FOUND',
+  COMMENT_NOT_FOUND: 'COMMENT_NOT_FOUND',
+  COMMENT_STAGE_READ_ONLY: 'COMMENT_STAGE_READ_ONLY',
+  COMMENT_STATUS_CONFLICT: 'COMMENT_STATUS_CONFLICT',
+  COMMENT_HAS_REPLIES: 'COMMENT_HAS_REPLIES',
+  COMMENT_TARGET_INVALID: 'COMMENT_TARGET_INVALID',
+  COMMENT_AUDIO_NOT_ALLOWED: 'COMMENT_AUDIO_NOT_ALLOWED',
 } as const;
 
 // eslint-disable-next-line ts/no-redeclare
@@ -168,6 +175,13 @@ export const ErrorMessages: Record<ErrorCode, string> = {
   DBL_AUDIO_CHAPTER_NOT_FOUND: 'DBL audio chapter not found',
   LANGUAGE_NOT_FOUND: 'Language not found',
   PERICOPE_SET_NOT_FOUND: 'Pericope set not found',
+  COMMENT_THREAD_NOT_FOUND: 'Comment thread not found',
+  COMMENT_NOT_FOUND: 'Comment not found',
+  COMMENT_STAGE_READ_ONLY: 'Comments from an earlier workflow stage are read-only',
+  COMMENT_STATUS_CONFLICT: 'Reopen this thread before replying.',
+  COMMENT_HAS_REPLIES: "Comments with replies can't be deleted",
+  COMMENT_TARGET_INVALID: 'Invalid comment target for this chapter assignment',
+  COMMENT_AUDIO_NOT_ALLOWED: 'Audio comments are not allowed for this request',
   // Workflow stage errors
   WORKFLOW_STAGE_NOT_FOUND: 'Workflow stage not found',
   WORKFLOW_STAGE_LIMIT_REACHED: 'Maximum number of configurable workflow stages reached',
@@ -196,6 +210,13 @@ export const ErrorHttpStatus: Record<ErrorCode, number> = {
   DBL_AUDIO_CHAPTER_NOT_FOUND: 404,
   LANGUAGE_NOT_FOUND: 404,
   PERICOPE_SET_NOT_FOUND: 404,
+  COMMENT_THREAD_NOT_FOUND: 404,
+  COMMENT_NOT_FOUND: 404,
+  COMMENT_STAGE_READ_ONLY: 409,
+  COMMENT_STATUS_CONFLICT: 409,
+  COMMENT_HAS_REPLIES: 409,
+  COMMENT_TARGET_INVALID: 400,
+  COMMENT_AUDIO_NOT_ALLOWED: 400,
   UNAUTHORIZED: 401,
   FORBIDDEN: 403,
   CONFLICT: 409,

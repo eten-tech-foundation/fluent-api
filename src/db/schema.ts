@@ -51,6 +51,14 @@ export const verseAudioConflictStatusEnum = pgEnum('verse_audio_conflict_status'
   'resolved',
 ]);
 export const verseAudioGranularityEnum = pgEnum('verse_audio_granularity', ['verse', 'pericope']);
+export const commentTargetTypeEnum = pgEnum('comment_target_type', ['verse', 'pericope']);
+export const commentAuthorRoleEnum = pgEnum('comment_author_role', [
+  'translator',
+  'peer_checker',
+  'project_manager',
+  'observer',
+]);
+export const commentMediaTypeEnum = pgEnum('comment_media_type', ['text', 'audio']);
 export const roles = pgTable('roles', {
   id: serial('id').primaryKey(),
   name: varchar('name', { length: 255 }).notNull().unique(),
@@ -900,9 +908,8 @@ export const editorStateResourcesSchema = z
     verseNumber: z.number(),
     languageCode: z.string().min(1),
     tabStatus: z.boolean(),
-    // ── Repeated Word Check additions (optional; old rows parse unchanged — no migration) ──
-    // Which left-panel tab is active (Resources, Checks, or Assistant).
-    activeLeftTab: z.enum(['resources', 'checks', 'assistant']).optional(),
+    // Keep the persisted key compatible with existing editor state.
+    activeLeftTab: z.enum(['resources', 'checks', 'comments', 'assistant']).optional(),
     // Per-occurrence ignore rules for repeated-word findings, keyed by
     // "{snt_id}|{repeated_word}|{ordinal}" (see fluent-web useResolvedFindings).
     checkOccurrenceRules: z.record(z.string(), z.enum(['suppress', 'surface'])).optional(),
@@ -1167,6 +1174,93 @@ export const ai_pericope_suggestion_usage = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [uniqueIndex('uq_ai_pericope_usage_user').on(table.suggestionId, table.userId)]
+);
+
+export const comment_threads = pgTable(
+  'comment_threads',
+  {
+    id: serial('id').primaryKey(),
+    chapterAssignmentId: integer('chapter_assignment_id')
+      .notNull()
+      .references(() => chapter_assignments.id, { onDelete: 'cascade' }),
+    workflowStage: varchar('workflow_stage', { length: 50 }).notNull(),
+    targetType: commentTargetTypeEnum('target_type').notNull(),
+    bibleTextId: integer('bible_text_id').references(() => bible_texts.id),
+    pericopeSetId: integer('pericope_set_id').references(() => pericope_sets.id),
+    pericopeNumber: varchar('pericope_number', { length: 50 }),
+    startChapterNumber: integer('start_chapter_number').notNull(),
+    startVerseNumber: integer('start_verse_number').notNull(),
+    endChapterNumber: integer('end_chapter_number').notNull(),
+    endVerseNumber: integer('end_verse_number').notNull(),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    resolvedBy: integer('resolved_by').references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    check(
+      'chk_comment_thread_target',
+      sql`(${table.targetType} = 'verse' AND ${table.bibleTextId} IS NOT NULL AND ${table.pericopeSetId} IS NULL AND ${table.pericopeNumber} IS NULL) OR (${table.targetType} = 'pericope' AND ${table.pericopeSetId} IS NOT NULL AND ${table.pericopeNumber} IS NOT NULL AND ${table.bibleTextId} IS NULL)`
+    ),
+    check(
+      'chk_comment_thread_range',
+      sql`${table.startChapterNumber} > 0 AND ${table.startVerseNumber} > 0 AND ${table.endVerseNumber} > 0
+        AND (${table.startChapterNumber}, ${table.startVerseNumber}) <= (${table.endChapterNumber}, ${table.endVerseNumber})
+        AND (${table.targetType} <> 'verse' OR
+          (${table.startChapterNumber} = ${table.endChapterNumber} AND ${table.startVerseNumber} = ${table.endVerseNumber}))`
+    ),
+    check(
+      'chk_comment_resolution',
+      sql`(${table.resolvedAt} IS NULL) = (${table.resolvedBy} IS NULL)`
+    ),
+    index('idx_comment_threads_assignment_stage').on(
+      table.chapterAssignmentId,
+      table.workflowStage,
+      table.resolvedAt
+    ),
+    index('idx_comment_threads_bible_text')
+      .on(table.bibleTextId)
+      .where(sql`${table.bibleTextId} IS NOT NULL`),
+  ]
+);
+
+export const comments = pgTable(
+  'comments',
+  {
+    id: serial('id').primaryKey(),
+    threadId: integer('thread_id')
+      .notNull()
+      .references(() => comment_threads.id, { onDelete: 'cascade' }),
+    isTopLevel: boolean('is_top_level').notNull().default(false),
+    authorId: integer('author_id')
+      .notNull()
+      .references(() => users.id),
+    authorRole: commentAuthorRoleEnum('author_role').notNull(),
+    mediaType: commentMediaTypeEnum('media_type').notNull().default('text'),
+    body: text('body'),
+    storageObjectId: integer('storage_object_id').references(() => storage_objects.id),
+    contentType: varchar('content_type'),
+    sizeBytes: integer('size_bytes'),
+    durationSeconds: real('duration_seconds'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_comments_one_top_level_per_thread')
+      .on(table.threadId)
+      .where(sql`${table.isTopLevel} = true`),
+    check(
+      'chk_comment_media_payload',
+      sql`(${table.mediaType} = 'text' AND ${table.body} IS NOT NULL AND ${table.body} ~ '[^[:space:]]'
+        AND ${table.storageObjectId} IS NULL AND ${table.contentType} IS NULL
+        AND ${table.sizeBytes} IS NULL AND ${table.durationSeconds} IS NULL)
+        OR (${table.mediaType} = 'audio' AND ${table.storageObjectId} IS NOT NULL AND ${table.body} IS NULL
+        AND ${table.contentType} IS NOT NULL AND ${table.sizeBytes} IS NOT NULL AND ${table.sizeBytes} > 0
+        AND (${table.durationSeconds} IS NULL OR ${table.durationSeconds} > 0))`
+    ),
+    index('idx_comments_thread_created').on(table.threadId, table.createdAt, table.id),
+    index('idx_comments_storage_object')
+      .on(table.storageObjectId)
+      .where(sql`${table.storageObjectId} IS NOT NULL`),
+  ]
 );
 
 const { createInsertSchema, createSelectSchema } = createSchemaFactory({

@@ -3,7 +3,7 @@ import { and, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { Result } from '@/lib/types';
 
 import { db } from '@/db';
-import { storage_objects, verse_audio_recordings, verse_audio_takes } from '@/db/schema';
+import { comments, storage_objects, verse_audio_recordings, verse_audio_takes } from '@/db/schema';
 import { logger } from '@/lib/logger';
 import { err, ErrorCode, ok } from '@/lib/types';
 
@@ -142,6 +142,10 @@ export async function findOrphans(
           sql`NOT EXISTS (
             SELECT 1 FROM ${verse_audio_takes}
             WHERE ${verse_audio_takes.storageObjectId} = ${storage_objects.id}
+          )`,
+          sql`NOT EXISTS (
+            SELECT 1 FROM ${comments}
+            WHERE ${comments.storageObjectId} = ${storage_objects.id}
           )`
         )
       )
@@ -216,6 +220,10 @@ export async function reclaimOrphanIfUnreferenced(
             sql`NOT EXISTS (
               SELECT 1 FROM ${verse_audio_takes}
               WHERE ${verse_audio_takes.storageObjectId} = ${storage_objects.id}
+            )`,
+            sql`NOT EXISTS (
+              SELECT 1 FROM ${comments}
+              WHERE ${comments.storageObjectId} = ${storage_objects.id}
             )`
           )
         )
