@@ -42,8 +42,8 @@ For custom containers, the [App Service settings reference](https://learn.micros
 lists a five-second default for `WEBSITES_CONTAINER_STOP_TIME_LIMIT`.
 
 The continuous WebJob handles `SIGTERM`, `SIGINT` and creation of
-`WEBJOBS_SHUTDOWN_FILE`. The worker checks the file on startup and watches
-for changes at one-second intervals. Once notified, it waits up to five seconds
+`WEBJOBS_SHUTDOWN_FILE`. The worker checks for the file at startup and every
+second thereafter. Once notified, it waits up to five seconds
 for USFM import recovery and up to 45 seconds for pg-boss to stop. That
 45-second deadline includes pg-boss's 30-second grace for active handlers.
 pg-boss stops polling before it drains those handlers.

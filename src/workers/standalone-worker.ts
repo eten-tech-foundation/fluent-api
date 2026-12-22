@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { existsSync, unwatchFile, watchFile } from 'node:fs';
+import { existsSync } from 'node:fs';
 
 import {
   deleteExpiredExports,
@@ -97,13 +97,13 @@ async function startWorker() {
       5 * 60 * 1000
     );
 
-    const shutdownFile = process.env.WEBJOBS_SHUTDOWN_FILE;
+    let shutdownFileInterval: NodeJS.Timeout | undefined;
     let shuttingDown = false;
     const shutdown = async (signal: string) => {
       if (shuttingDown) return;
       shuttingDown = true;
       logger.info(`${signal} received, shutting down worker`);
-      if (shutdownFile) unwatchFile(shutdownFile);
+      clearInterval(shutdownFileInterval);
       clearInterval(heartbeatInterval);
       clearInterval(cleanupInterval);
 
@@ -132,12 +132,16 @@ async function startWorker() {
     process.on('SIGINT', () => {
       void shutdown('SIGINT');
     });
-    // Kudu signals continuous WebJobs by creating a file, including during startup.
+    // Kudu creates a stop file. watchFile can miss its creation if the file
+    // already exists by the time the watcher's first asynchronous stat runs.
+    const shutdownFile = process.env.WEBJOBS_SHUTDOWN_FILE;
     if (shutdownFile) {
-      watchFile(shutdownFile, { interval: 1_000, persistent: false }, (current) => {
-        if (current.nlink > 0) void shutdown('WEBJOBS_SHUTDOWN_FILE');
-      });
-      if (existsSync(shutdownFile)) void shutdown('WEBJOBS_SHUTDOWN_FILE');
+      const checkShutdownFile = () => {
+        if (existsSync(shutdownFile)) void shutdown('WEBJOBS_SHUTDOWN_FILE');
+      };
+      shutdownFileInterval = setInterval(checkShutdownFile, 1_000);
+      shutdownFileInterval.unref();
+      checkShutdownFile();
     }
 
     process.on('uncaughtException', (error) => {

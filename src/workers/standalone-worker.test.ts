@@ -1,7 +1,7 @@
-import { mkdtempSync, rmSync, unwatchFile, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { WorkerMetricsHooks } from './usfm-export.worker';
 
@@ -37,6 +37,7 @@ beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
   vi.stubEnv('WEBJOBS_SHUTDOWN_FILE', undefined);
+  vi.useFakeTimers();
 });
 
 afterEach(() => {
@@ -57,8 +58,15 @@ async function startWorker() {
   return { signals, exit };
 }
 
+function setupShutdownFile() {
+  const dir = mkdtempSync(join(tmpdir(), 'fluent-webjob-'));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'shutdown');
+  vi.stubEnv('WEBJOBS_SHUTDOWN_FILE', file);
+  return file;
+}
+
 it('drains recovery once and bounds a stalled queue close within the WebJob grace period', async () => {
-  vi.useFakeTimers();
   mocks.stopRecovery.mockImplementationOnce(
     () => new Promise((resolve) => setTimeout(resolve, 5_000))
   );
@@ -82,22 +90,43 @@ it('drains recovery once and bounds a stalled queue close within the WebJob grac
 });
 
 it.each(['before', 'after'])('honors a Kudu stop file created %s worker startup', async (when) => {
-  const dir = mkdtempSync(join(tmpdir(), 'fluent-webjob-'));
-  const file = join(dir, 'shutdown');
-  vi.stubEnv('WEBJOBS_SHUTDOWN_FILE', file);
-  try {
-    if (when === 'before') writeFileSync(file, '');
-    const { signals, exit } = await startWorker();
-    if (when === 'after') {
-      expect(exit).not.toHaveBeenCalled();
-      writeFileSync(file, '');
-    }
-    await vi.waitFor(() => expect(exit).toHaveBeenCalledExactlyOnceWith(0), { timeout: 3_000 });
-    signals.get('SIGTERM')!();
-    expect(mocks.stopRecovery).toHaveBeenCalledOnce();
-    expect(mocks.stopQueue).toHaveBeenCalledOnce();
-  } finally {
-    unwatchFile(file);
-    rmSync(dir, { recursive: true, force: true });
+  const file = setupShutdownFile();
+  if (when === 'before') writeFileSync(file, '');
+  const { signals, exit } = await startWorker();
+  await vi.advanceTimersByTimeAsync(0);
+  if (when === 'after') {
+    expect(exit).not.toHaveBeenCalled();
+    writeFileSync(file, '');
+    await vi.advanceTimersByTimeAsync(1_000);
   }
+  expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+  signals.get('SIGTERM')!();
+  expect(mocks.stopRecovery).toHaveBeenCalledOnce();
+  expect(mocks.stopQueue).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('keeps polling for Kudu and ignores signals while recovery drains', async () => {
+  const file = setupShutdownFile();
+  const recovery = Promise.withResolvers<void>();
+  mocks.stopRecovery.mockReturnValueOnce(recovery.promise);
+  const { signals, exit } = await startWorker();
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(mocks.stopRecovery).not.toHaveBeenCalled();
+
+  writeFileSync(file, '');
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(mocks.stopRecovery).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+  signals.get('SIGINT')!();
+  signals.get('SIGTERM')!();
+  expect(mocks.stopRecovery).toHaveBeenCalledOnce();
+  expect(mocks.stopQueue).not.toHaveBeenCalled();
+  expect(exit).not.toHaveBeenCalled();
+
+  recovery.resolve();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(mocks.stopQueue).toHaveBeenCalledOnce();
+  expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+  expect(vi.getTimerCount()).toBe(0);
 });
