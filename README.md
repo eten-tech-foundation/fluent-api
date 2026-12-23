@@ -116,11 +116,25 @@ The backend/server for the Fluent ecosystem built with Hono and OpenAPI. This is
    DATABASE_URL=postgresql://user:password@localhost:5432/scribe_dev
    ```
 
-5. **Run database migrations:**
+5. **Bootstrap roles, schemas, migrations, and seeds:**
+
+   With `BOOTSTRAP_DATABASE_URL`, `MIGRATIONS_DATABASE_URL`, and `DATABASE_URL`
+   set for your local Postgres database (Compose sets these automatically), run:
 
    ```bash
-   npm run db:migrate
+   npm run db:bootstrap && npm run db:setup
    ```
+
+   `db:bootstrap` creates the `api_migrator` and `api_user` roles and the
+   `pgboss` namespace owned by `api_user`; `db:setup` runs Drizzle migrations,
+   installs empty `pgboss` tables as `api_user`, and seeds reference data.
+   **Warning:** `npm run db:migrate` applies only Drizzle migrations. On a fresh
+   database the API queue and worker cannot start until `npm run db:setup`
+   installs the pg-boss tables. See the
+   [database setup guide](./docs/db-provisioning-and-setup.md#pg-boss-schema-lifecycle)
+   for schema-26 upgrades (`queue:migrate-schema`) and
+   [CONTRIBUTING.md](./CONTRIBUTING.md#pg-boss-schema-and-dashboard-versions)
+   for Compose dependency-volume refresh instructions.
 
 6. **Start development server:**
 

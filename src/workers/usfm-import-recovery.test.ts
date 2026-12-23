@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getUsfmImportsReadyForMaterialization } from '@/domains/projects/usfm-import.service';
 import { logger } from '@/lib/logger';
+import { PG_BOSS_RUNTIME_SCHEMA_VERSION } from '@/lib/pg-boss-schema';
 
 import { startUsfmImportRecovery, USFM_IMPORT_RECOVERY_INTERVAL_MS } from './usfm-import-recovery';
 
@@ -17,7 +18,7 @@ describe('pending USFM import recovery', () => {
   let stop: (() => Promise<void>) | undefined;
   const executeSql = vi.fn().mockResolvedValue({ rows: [] });
   const getQueue = vi.fn().mockResolvedValue({ deadLetter: 'usfm-import-materialize-dlq' });
-  const schemaVersion = vi.fn().mockResolvedValue(26);
+  const schemaVersion = vi.fn().mockResolvedValue(PG_BOSS_RUNTIME_SCHEMA_VERSION);
   const queue = (send: ReturnType<typeof vi.fn>) => ({
     send,
     getQueue,
@@ -30,7 +31,7 @@ describe('pending USFM import recovery', () => {
     vi.clearAllMocks();
     executeSql.mockResolvedValue({ rows: [] });
     getQueue.mockResolvedValue({ deadLetter: 'usfm-import-materialize-dlq' });
-    schemaVersion.mockResolvedValue(26);
+    schemaVersion.mockResolvedValue(PG_BOSS_RUNTIME_SCHEMA_VERSION);
     findReady.mockResolvedValue([{ bibleId: 3, bookId: 1 }]);
   });
 

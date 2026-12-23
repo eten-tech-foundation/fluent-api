@@ -12,6 +12,11 @@ verifies `/health` reports the version you asked for.
 
 ## Before you roll back
 
+Check pg-boss compatibility first, even if the Drizzle diff is empty.
+Do not deploy a pg-boss 12.1.1 tag against schema 46. Follow the
+[queue rollback procedure](../worker-dead-letter-queues.md#schema-rollback)
+to reconcile work and external effects before any restore.
+
 Determine whether the bad release included a migration:
 
 ```bash
