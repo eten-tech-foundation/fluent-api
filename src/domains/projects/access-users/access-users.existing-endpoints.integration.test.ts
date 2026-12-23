@@ -330,7 +330,7 @@ describe('existing endpoints and Project-Level Users', () => {
       expect((await server.request(`/projects/${world.ownProjectId}/users`)).status).toBe(200);
     });
 
-    it('answers a change with the status the user has with the new role', async () => {
+    it('refuses a user who is revoked while the change waits', async () => {
       const accessUser = await makeAccessUser(world, world.ownProjectId);
       const { runInTransaction } = transaction;
       const spy = vi
@@ -343,11 +343,9 @@ describe('existing endpoints and Project-Level Users', () => {
       const res = await changeProjectRole(accessUser.id, ROLES.PROJECT_OBSERVER);
       spy.mockRestore();
 
-      expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({
-        status: 'inactive',
-        roleName: ROLES.PROJECT_OBSERVER,
-      });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ message: ErrorMessages.ACCESS_USER_REVOKED });
+      expect(await rolesIn(accessUser.id, world.ownProjectId)).toEqual([ROLES.PROJECT_TRANSLATOR]);
     });
   });
 

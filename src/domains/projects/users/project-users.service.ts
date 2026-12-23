@@ -283,7 +283,8 @@ async function changeProjectUserRole(
   projectId: number,
   userId: number,
   roleId: number,
-  roleName: string
+  roleName: string,
+  isAccessUser: boolean
 ) {
   try {
     // Validate that the provided roleId is one of the three project-level roles
@@ -300,6 +301,7 @@ async function changeProjectUserRole(
     return await runInTransaction(async (tx) => {
       const user = await repo.lockUser(userId, tx);
       if (!user) return err(ErrorCode.USER_NOT_FOUND);
+      if (isAccessUser && user.status === 'inactive') return err(ErrorCode.ACCESS_USER_REVOKED);
 
       const updated = await applyProjectRole(projectId, userId, roleId, roleName, tx);
       return updated.ok ? ok({ grant: updated.data, user }) : updated;
@@ -327,18 +329,14 @@ export async function updateProjectUserRole(
 
   const userResult = await usersService.getUsersByIds([userId]);
   if (!userResult.ok) return err(ErrorCode.INTERNAL_ERROR);
-  if (userResult.data.length === 0) return err(ErrorCode.USER_NOT_FOUND);
 
-  const targetUser = userResult.data[0];
-  if (isAccessUserOfProject(targetUser, projectId)) {
-    if (targetUser.status === 'inactive') return err(ErrorCode.ACCESS_USER_REVOKED);
-    const allowedRoles: readonly string[] = ACCESS_USER_ROLES;
-    if (!allowedRoles.includes(roleName)) {
-      return err(ErrorCode.ACCESS_USER_ROLE_NOT_ALLOWED);
-    }
+  const isAccessUser = isAccessUserOfProject(userResult.data[0], projectId);
+  const allowedRoles: readonly string[] = ACCESS_USER_ROLES;
+  if (isAccessUser && !allowedRoles.includes(roleName)) {
+    return err(ErrorCode.ACCESS_USER_ROLE_NOT_ALLOWED);
   }
 
-  const result = await changeProjectUserRole(projectId, userId, roleId, roleName);
+  const result = await changeProjectUserRole(projectId, userId, roleId, roleName, isAccessUser);
   if (!result.ok) return result;
 
   const { grant, user } = result.data;
