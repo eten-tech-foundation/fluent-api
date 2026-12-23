@@ -153,7 +153,7 @@ Derived from [`src/db/seeds/rbac.ts`](../src/db/seeds/rbac.ts). ✅ = granted, �
 | `user:update`             |     ✅     |     ✅      |     —      |       ✅        |         ✅         |        —         |
 | `user:delete`             |     ✅     |      —      |     —      |        —        |         —          |        —         |
 
-> Users can view and edit their own profile regardless of role. The permissions above do not cover this.
+> Users can view and edit their own profile regardless of role. The permissions above do not cover this. A Project-Level User cannot change their email, username, names or status.
 
 ---
 

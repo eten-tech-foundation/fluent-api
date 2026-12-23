@@ -36,6 +36,7 @@ import type {
   AccessLinkSignIn,
   AccessUser,
   AccessUserActionInput,
+  AccessUserRole,
   CreateAccessUserInput,
   CreatedAccessUser,
   UpdateAccessUserInput,
@@ -340,15 +341,22 @@ export async function restoreAccessUser(input: AccessUserActionInput): Promise<R
   }
 }
 
+// Someone with both roles works as a Translator, and the project's user list shows them as one.
+function effectiveRole(projectRoles: string[]): AccessUserRole {
+  return projectRoles.includes(ROLES.PROJECT_TRANSLATOR)
+    ? ROLES.PROJECT_TRANSLATOR
+    : ROLES.PROJECT_OBSERVER;
+}
+
 /**
  * Renames a Project-Level User, changes their role, or both, in one transaction. A new
- * display name must be free among the project's Project-Level Users, ignoring case.
- * A revoked user cannot be edited.
+ * display name must be free among the project's Project-Level Users, ignoring case. A new
+ * role replaces every role they hold in the project. A revoked user cannot be edited.
  */
 export async function updateAccessUser(input: UpdateAccessUserInput): Promise<Result<AccessUser>> {
   const { projectId, targetUserId, displayName, role } = input;
   try {
-    const roleId = role ? await getRoleId(role) : null;
+    const newRole = role && { name: role, id: await getRoleId(role) };
 
     return await runInTransaction(async (tx) => {
       // As in the create, the project is locked before the user, so the name check holds.
@@ -370,11 +378,12 @@ export async function updateAccessUser(input: UpdateAccessUserInput): Promise<Re
         if (target.authUserId) await renameAuthUser(target.authUserId, displayName, tx);
       }
 
-      if (role && roleId !== null && role !== target.role) {
-        const applied = await applyProjectRole(projectId, target.id, roleId, role, tx);
+      // Nothing to do when it is already their only role.
+      if (newRole && target.projectRoles.some((held) => held !== newRole.name)) {
+        const applied = await applyProjectRole(projectId, target.id, newRole.id, newRole.name, tx);
         if (!applied.ok) return applied;
       }
-      return ok({ user, role: role ?? target.role });
+      return ok({ user, role: role ?? effectiveRole(target.projectRoles) });
     });
   } catch (error) {
     logger.error('Failed to update a Project-Level User', { error, projectId, targetUserId });

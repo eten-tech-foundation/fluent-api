@@ -67,6 +67,7 @@ export const ErrorCode = {
   EMAIL_CONFLICT: 'EMAIL_CONFLICT',
   DISPLAY_NAME_CONFLICT: 'DISPLAY_NAME_CONFLICT',
   ACCESS_USER_NOT_REMOVABLE: 'ACCESS_USER_NOT_REMOVABLE',
+  ACCESS_USER_FIELDS_LOCKED: 'ACCESS_USER_FIELDS_LOCKED',
   DUPLICATE: 'DUPLICATE',
   USER_ALREADY_IN_PROJECT: 'USER_ALREADY_IN_PROJECT',
   // Business rule violations
@@ -154,6 +155,8 @@ export const ErrorMessages: Record<ErrorCode, string> = {
   DISPLAY_NAME_CONFLICT: 'Display name is already taken in this project',
   ACCESS_USER_NOT_REMOVABLE:
     'A Project-Level User cannot be removed or deleted. Revoke their access instead',
+  ACCESS_USER_FIELDS_LOCKED:
+    'The email, username, name and status of a Project-Level User cannot be changed here',
   DUPLICATE: 'Resource already exists',
   USER_ALREADY_IN_PROJECT: 'User is already assigned to this project',
   INVALID_STATUS_TRANSITION: 'Invalid status transition',
@@ -224,6 +227,7 @@ export const ErrorHttpStatus: Record<ErrorCode, number> = {
   EMAIL_CONFLICT: 409,
   DISPLAY_NAME_CONFLICT: 409,
   ACCESS_USER_NOT_REMOVABLE: 409,
+  ACCESS_USER_FIELDS_LOCKED: 400,
   DUPLICATE: 409,
   USER_ALREADY_IN_PROJECT: 409,
   VALIDATION_ERROR: 422,

@@ -169,7 +169,8 @@ const updateAccessUserRoute = createRoute({
   summary: 'Edit a Project-Level User',
   description:
     "Sets displayName (unique among the project's Project-Level Users, ignoring case), role " +
-    '(Project Translator or Project Observer), or both. Manager only.',
+    '(Project Translator or Project Observer), or both. A new role replaces every role the user ' +
+    'has in the project. Manager only.',
 });
 
 server.openapi(updateAccessUserRoute, async (c) => {

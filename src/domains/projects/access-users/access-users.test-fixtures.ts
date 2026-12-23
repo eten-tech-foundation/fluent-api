@@ -13,6 +13,7 @@ import * as accessUsersService from '@/domains/projects/access-users/access-user
 import env from '@/env';
 import { ROLES } from '@/lib/roles';
 import { server } from '@/server/server';
+import { signInAs } from '@/test/utils/session';
 
 // What App Service forwards: the addresses the client sent, then the one it saw, with a port.
 export const CLIENT_IP = '198.51.100.7';
@@ -183,6 +184,21 @@ export async function seedAccessUsersWorld(database: PgliteDatabase): Promise<Ac
   };
 }
 
+/**
+ * A standard user who is a member of the organization and a Translator in its own project.
+ * For a test that changes their roles, which the shared people must keep.
+ */
+export async function makeStandardMember(
+  database: PgliteDatabase,
+  world: AccessUsersWorld,
+  username: string
+): Promise<Person> {
+  const person = await insertPerson(database, username);
+  await grant(database, person, ROLES.ORG_MEMBER, world.orgId, null);
+  await grant(database, person, ROLES.PROJECT_TRANSLATOR, world.orgId, world.ownProjectId);
+  return person;
+}
+
 /** One call to a route that manages the Access Link or the account of a Project-Level User. */
 export interface ManageRoute {
   name: string;
@@ -288,13 +304,27 @@ export async function sessionsOf(database: PgliteDatabase, authUserId: string) {
     .where(eq(schema.authSession.userId, authUserId));
 }
 
-export async function insertSession(database: PgliteDatabase, authUserId: string): Promise<void> {
+export async function insertSession(
+  database: PgliteDatabase,
+  authUserId: string,
+  id: string = randomUUID()
+): Promise<void> {
   await database.insert(schema.authSession).values({
-    id: randomUUID(),
+    id,
     token: randomUUID(),
     userId: authUserId,
     expiresAt: new Date(Date.now() + 3_600_000),
   });
+}
+
+/** Signs in as a Project-Level User, with the session row `authenticate` reads. */
+export async function signInAsAccessUser(database: PgliteDatabase, userId: number): Promise<void> {
+  const [user] = await database
+    .select({ email: schema.users.email, username: schema.users.username })
+    .from(schema.users)
+    .where(eq(schema.users.id, userId));
+  await insertSession(database, await authUserIdOf(database, userId), `session-${user.username}`);
+  signInAs(user);
 }
 
 /** The names of the roles the user holds in the project. */

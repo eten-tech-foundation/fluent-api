@@ -225,7 +225,7 @@ const updateProjectUserRoleRoute = createRoute({
   },
   summary: 'Update user role in project',
   description:
-    "Updates a project member's role. Manager only. Project Managers may not change their own role.",
+    "Updates a project member's role. The new role replaces every role they have in the project. Manager only. Project Managers may not change their own role.",
 });
 
 server.openapi(updateProjectUserRoleRoute, async (c) => {
