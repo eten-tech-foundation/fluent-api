@@ -237,7 +237,8 @@ function changesLockedField(user: User, input: UpdateUserInput): boolean {
 
 /**
  * The update a user or a manager sends for a profile. A Project-Level User can only have
- * their last active org saved this way.
+ * their last active org saved this way. Their name and status belong to the access-users
+ * routes, which keep the name unique and the status in step with the Access Link.
  */
 export async function updateUserProfile(
   id: number,

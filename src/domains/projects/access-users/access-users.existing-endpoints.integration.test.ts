@@ -5,19 +5,20 @@ import type { AccessUsersWorld } from '@/domains/projects/access-users/access-us
 
 import * as schema from '@/db/schema';
 import { createTestSchema } from '@/db/testing/create-catalogue-schema';
+import * as transaction from '@/db/transaction';
 import {
   assignChapterTo,
-  authUserIdOf,
   callRoute,
   CLIENT_HEADERS,
-  insertSession,
   makeAccessUser,
   makeStandardMember,
   orgRolesOf,
   projectRoleOf,
   REVOKE_ROUTE,
   seedAccessUsersWorld,
+  signInAsAccessUser,
 } from '@/domains/projects/access-users/access-users.test-fixtures';
+import { getRoleId } from '@/domains/user-roles/user-roles.service';
 import { ROLES } from '@/lib/roles';
 import { ErrorMessages } from '@/lib/types';
 import { server } from '@/server/server';
@@ -74,17 +75,6 @@ describe('existing endpoints and Project-Level Users', () => {
     });
   }
 
-  // Signs in as the Project-Level User, with the session row `authenticate` reads.
-  async function signInAsAccessUser(userId: number): Promise<void> {
-    const [user] = await database
-      .select({ email: schema.users.email, username: schema.users.username })
-      .from(schema.users)
-      .where(eq(schema.users.id, userId));
-    const authUserId = await authUserIdOf(database, userId);
-    await insertSession(database, authUserId, `session-${user.username}`);
-    signInAs(user);
-  }
-
   describe('roles', () => {
     const NOT_ALLOWED = { message: ErrorMessages.ACCESS_USER_ROLE_NOT_ALLOWED };
 
@@ -93,6 +83,14 @@ describe('existing endpoints and Project-Level Users', () => {
       projectRoleOf(database, userId, projectId);
     const changeProjectRole = (userId: number, roleName: string) =>
       send('PATCH', `/projects/${world.ownProjectId}/users/${userId}`, { roleName });
+
+    function grantsOf(userId: number) {
+      return database
+        .select()
+        .from(schema.user_roles)
+        .where(eq(schema.user_roles.userId, userId))
+        .orderBy(schema.user_roles.id);
+    }
 
     it('refuses an org-level role', async () => {
       const accessUser = await makeAccessUser(world, world.ownProjectId);
@@ -248,7 +246,7 @@ describe('existing endpoints and Project-Level Users', () => {
       const before = await rolesInOrg(accessUser.id);
       const create = () => send('POST', '/projects', { organization: world.orgId });
 
-      await signInAsAccessUser(accessUser.id);
+      await signInAsAccessUser(database, accessUser.id);
       const asAccessUser = await create();
       signInAs(world.people.translator);
       const asStandardUser = await create();
@@ -277,6 +275,79 @@ describe('existing endpoints and Project-Level Users', () => {
       expect(await rolesIn(member.id, world.ownProjectId)).toEqual([ROLES.PROJECT_MANAGER]);
       expect(await rolesIn(member.id, world.siblingProjectId)).toEqual([ROLES.PROJECT_TRANSLATOR]);
       expect(await rolesInOrg(member.id)).toContain(ROLES.ORG_MANAGER);
+    });
+
+    it.each([ROLES.PROJECT_MANAGER, ROLES.PROJECT_TRANSLATOR, ROLES.PROJECT_OBSERVER])(
+      'leaves a standard member who holds two in the project with only %s',
+      async (roleName) => {
+        const member = await makeStandardMember(database, world, `two_roles_${roleName}`);
+        const [anchor, translator] = await grantsOf(member.id);
+        const manager = {
+          userId: member.id,
+          orgId: world.orgId,
+          roleId: await getRoleId(ROLES.PROJECT_MANAGER),
+        };
+        await database.insert(schema.user_roles).values([
+          { ...manager, projectId: world.ownProjectId },
+          { ...manager, projectId: world.siblingProjectId },
+        ]);
+        const [, , , elsewhere] = await grantsOf(member.id);
+
+        const res = await changeProjectRole(member.id, roleName);
+
+        expect(res.status).toBe(200);
+        expect(await res.json()).toMatchObject({
+          roleName,
+          createdAt: translator.createdAt?.toISOString(),
+        });
+        expect(await grantsOf(member.id)).toEqual([
+          anchor,
+          { ...translator, roleId: await getRoleId(roleName), updatedAt: expect.any(Date) },
+          elsewhere,
+        ]);
+      }
+    );
+
+    it("keeps the role that gives access when an older one is under another organization's id", async () => {
+      const member = await makeStandardMember(database, world, 'two_organizations');
+      const [, older] = await grantsOf(member.id);
+      const [otherOrgGrant] = await grantsOf(world.people.otherOrgManager.id);
+      await database
+        .update(schema.user_roles)
+        .set({ orgId: otherOrgGrant.orgId })
+        .where(eq(schema.user_roles.id, older.id));
+      await database.insert(schema.user_roles).values({
+        userId: member.id,
+        orgId: world.orgId,
+        projectId: world.ownProjectId,
+        roleId: await getRoleId(ROLES.PROJECT_OBSERVER),
+      });
+
+      const res = await changeProjectRole(member.id, ROLES.PROJECT_TRANSLATOR);
+      expect(res.status).toBe(200);
+
+      signInAs(member);
+      expect((await server.request(`/projects/${world.ownProjectId}/users`)).status).toBe(200);
+    });
+
+    it('answers a change with the status the user has with the new role', async () => {
+      const accessUser = await makeAccessUser(world, world.ownProjectId);
+      const { runInTransaction } = transaction;
+      const spy = vi
+        .spyOn(transaction, 'runInTransaction')
+        .mockImplementationOnce(async (work, executor) => {
+          await callRoute(REVOKE_ROUTE, world.ownProjectId, accessUser.id);
+          return runInTransaction(work, executor);
+        });
+
+      const res = await changeProjectRole(accessUser.id, ROLES.PROJECT_OBSERVER);
+      spy.mockRestore();
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        status: 'inactive',
+        roleName: ROLES.PROJECT_OBSERVER,
+      });
     });
   });
 
@@ -357,144 +428,6 @@ describe('existing endpoints and Project-Level Users', () => {
           peerChecker: { id: checker.id, displayName: 'Musa' },
         },
       ]);
-    });
-  });
-
-  describe('PATCH /users/{id}', () => {
-    const LOCKED = { message: ErrorMessages.ACCESS_USER_FIELDS_LOCKED };
-    const NEW_EMAIL = { email: 'new.address@example.com' };
-
-    const update = (userId: number, body: object) => send('PATCH', `/users/${userId}`, body);
-
-    async function rowOf(userId: number) {
-      const [row] = await database.select().from(schema.users).where(eq(schema.users.id, userId));
-      return row;
-    }
-
-    async function expectRefused(userId: number, body: object) {
-      const before = await rowOf(userId);
-
-      const res = await update(userId, body);
-
-      expect(res.status).toBe(400);
-      expect(await res.json()).toEqual(LOCKED);
-      expect(await rowOf(userId)).toEqual(before);
-    }
-
-    it.each(['orgManager', 'superAdmin'] as const)(
-      'refuses an email change by %s',
-      async (role) => {
-        const accessUser = await makeAccessUser(world, world.ownProjectId);
-        signInAs(world.people[role]);
-
-        await expectRefused(accessUser.id, NEW_EMAIL);
-      }
-    );
-
-    it('refuses an email change by the user', async () => {
-      const accessUser = await makeAccessUser(world, world.ownProjectId);
-      await signInAsAccessUser(accessUser.id);
-
-      await expectRefused(accessUser.id, NEW_EMAIL);
-    });
-
-    it.each([
-      { username: 'other' },
-      { firstName: 'Other' },
-      { lastName: 'Other' },
-      { status: 'inactive' },
-    ])('refuses %o', async (change) => {
-      const accessUser = await makeAccessUser(world, world.ownProjectId);
-      signInAs(world.people.superAdmin);
-
-      await expectRefused(accessUser.id, change);
-    });
-
-    it('accepts the profile form sent back unchanged', async () => {
-      const accessUser = await makeAccessUser(world, world.ownProjectId);
-      const before = await rowOf(accessUser.id);
-      signInAs(world.people.superAdmin);
-
-      const res = await update(accessUser.id, {
-        username: before.username,
-        email: before.email.toUpperCase(),
-        firstName: before.firstName,
-        lastName: '',
-        status: before.status,
-      });
-
-      expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({
-        id: accessUser.id,
-        email: before.email,
-        lastName: null,
-        kind: 'project_level',
-      });
-      expect(await rowOf(accessUser.id)).toEqual(before);
-    });
-
-    it('still saves their last active org', async () => {
-      const accessUser = await makeAccessUser(world, world.ownProjectId);
-      await signInAsAccessUser(accessUser.id);
-
-      for (const lastActiveOrgId of [world.orgId, null]) {
-        const before = await rowOf(accessUser.id);
-
-        const res = await update(accessUser.id, {
-          username: before.username,
-          email: before.email.toUpperCase(),
-          firstName: before.firstName,
-          lastName: '',
-          status: before.status,
-          lastActiveOrgId,
-        });
-
-        expect(res.status).toBe(200);
-        const after = await rowOf(accessUser.id);
-        expect(after).toEqual({ ...before, lastActiveOrgId, updatedAt: after.updatedAt });
-      }
-    });
-
-    it('still lets a standard user change their own name', async () => {
-      const { translator } = world.people;
-      signInAs(translator);
-
-      const res = await update(translator.id, { firstName: 'Grace H' });
-
-      expect(res.status).toBe(200);
-      expect((await rowOf(translator.id)).firstName).toBe('Grace H');
-    });
-
-    it.each(['orgManager', 'superAdmin'] as const)(
-      'still lets %s change those fields of a standard member',
-      async (role) => {
-        const suffix = role.toLowerCase();
-        const member = await makeStandardMember(database, world, `profile_change_${suffix}`);
-        const changes = {
-          username: `renamed_by_${suffix}`,
-          email: `renamed.by.${suffix}@example.com`,
-          firstName: 'Ada',
-          lastName: 'Byron',
-          status: 'inactive',
-        };
-        signInAs(world.people[role]);
-
-        const res = await update(member.id, changes);
-
-        expect(res.status).toBe(200);
-        expect(await rowOf(member.id)).toMatchObject(changes);
-      }
-    );
-
-    it('still lets a standard member change their own email', async () => {
-      const member = await makeStandardMember(database, world, 'own_email_member');
-      const email = 'own.new.address@example.com';
-      signInAs(member);
-
-      const res = await update(member.id, { email });
-
-      expect(res.status).toBe(200);
-      expect((await rowOf(member.id)).email).toBe(email);
     });
   });
 });

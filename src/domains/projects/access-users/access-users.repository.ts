@@ -1,12 +1,10 @@
-import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 
 import type { User } from '@/domains/users/users.types';
 import type { DbTransaction } from '@/lib/types';
 
 import { db } from '@/db';
 import { access_links, projects, roles, USER_KINDS, user_roles, users } from '@/db/schema';
-
-import type { AccessUserRole } from './access-users.types';
 
 import { ACCESS_USER_ROLES } from './access-users.types';
 
@@ -18,7 +16,8 @@ interface NewAccessLink {
 }
 
 interface LockedAccessUser extends User {
-  role: AccessUserRole;
+  /** The names of all the roles they hold in the project. */
+  projectRoles: string[];
 }
 
 /**
@@ -97,10 +96,10 @@ export async function findAccessLinkByLookupHash(tokenLookupHash: string) {
 }
 
 /**
- * Locks the users row of a Project-Level User of this project and returns it with its
- * project role, so a manager's action and a concurrent one on the same user take turns.
- * Only that one users row is locked. The role is read after the lock, so it reflects the
- * latest committed grant. Returns null when the id is not a Project-Level User holding a
+ * Locks the users row of a Project-Level User of this project and returns it with their
+ * project roles, so a manager's action and a concurrent one on the same user take turns.
+ * Only that one users row is locked. The roles are read after the lock, so they reflect the
+ * latest committed grants. Returns null when the id is not a Project-Level User holding a
  * Project-Level role in this project.
  */
 export async function lockAccessUser(
@@ -115,21 +114,15 @@ export async function lockAccessUser(
     .for('no key update', { of: users });
   if (!user) return null;
 
-  const [grant] = await tx
+  const grants = await tx
     .select({ role: roles.name })
     .from(user_roles)
     .innerJoin(roles, eq(roles.id, user_roles.roleId))
-    .where(
-      and(
-        eq(user_roles.userId, user.id),
-        eq(user_roles.projectId, projectId),
-        inArray(roles.name, ACCESS_USER_ROLES)
-      )
-    )
-    .orderBy(user_roles.id)
-    .limit(1);
-  const role = ACCESS_USER_ROLES.find((name) => name === grant?.role);
-  return role ? { ...user, role } : null;
+    .where(and(eq(user_roles.userId, user.id), eq(user_roles.projectId, projectId)));
+  const projectRoles = grants.map((grant) => grant.role);
+  return ACCESS_USER_ROLES.some((role) => projectRoles.includes(role))
+    ? { ...user, projectRoles }
+    : null;
 }
 
 /** The link of this user that is not revoked, with its stored ciphertext. */

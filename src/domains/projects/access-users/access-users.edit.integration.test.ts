@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AccessUsersWorld } from '@/domains/projects/access-users/access-users.test-fixtures';
+import type { AccessUserRole } from '@/domains/projects/access-users/access-users.types';
 
 import * as schema from '@/db/schema';
 import { createTestSchema } from '@/db/testing/create-catalogue-schema';
@@ -16,6 +17,7 @@ import {
   seedAccessUsersWorld,
   withoutTable,
 } from '@/domains/projects/access-users/access-users.test-fixtures';
+import { getRoleId } from '@/domains/user-roles/user-roles.service';
 import { ROLES } from '@/lib/roles';
 import { server } from '@/server/server';
 import { signInAs } from '@/test/utils/session';
@@ -199,6 +201,68 @@ describe('editing a Project-Level User', () => {
     expect(res.status).toBe(200);
     expect(await drafterOf(assignmentId)).toBe(accessUser.id);
     expect(await drafterHistoryOf(assignmentId)).toEqual([]);
+  });
+
+  describe('for a user with both roles in the project', () => {
+    const TRANSLATOR = ROLES.PROJECT_TRANSLATOR;
+    const OBSERVER = ROLES.PROJECT_OBSERVER;
+
+    async function makeUserWithBothRoles(older: AccessUserRole) {
+      const accessUser = await makeAccessUser(world, world.ownProjectId, { role: older });
+      await database.insert(schema.user_roles).values({
+        userId: accessUser.id,
+        orgId: world.orgId,
+        projectId: world.ownProjectId,
+        roleId: await getRoleId(older === TRANSLATOR ? OBSERVER : TRANSLATOR),
+      });
+      return accessUser;
+    }
+
+    it.each([
+      { older: TRANSLATOR, role: TRANSLATOR },
+      { older: TRANSLATOR, role: OBSERVER },
+      { older: OBSERVER, role: TRANSLATOR },
+      { older: OBSERVER, role: OBSERVER },
+    ])('leaves only $role when $older is the older one', async ({ older, role }) => {
+      const accessUser = await makeUserWithBothRoles(older);
+
+      const res = await edit(accessUser.id, { role });
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ role });
+      expect(await projectRoleOf(database, accessUser.id, world.ownProjectId)).toEqual([role]);
+    });
+
+    it('takes them off the chapters they draft when Observer is left', async () => {
+      const accessUser = await makeUserWithBothRoles(OBSERVER);
+      const assignmentId = await assignChapterTo(database, world.ownProjectId, accessUser.id);
+
+      const res = await edit(accessUser.id, { role: OBSERVER });
+
+      expect(res.status).toBe(200);
+      expect(await drafterOf(assignmentId)).toBeNull();
+      expect(await drafterHistoryOf(assignmentId)).toMatchObject([
+        { assignedUserId: accessUser.id, role: 'drafter' },
+      ]);
+    });
+
+    it('answers a rename with the role the project list shows, and changes neither', async () => {
+      const accessUser = await makeUserWithBothRoles(OBSERVER);
+
+      const res = await edit(accessUser.id, { displayName: 'Two roles' });
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ role: TRANSLATOR });
+      const list = await server.request(`/projects/${world.ownProjectId}/users`);
+      const users = (await list.json()) as { userId: number }[];
+      expect(users.find((user) => user.userId === accessUser.id)).toMatchObject({
+        displayName: 'Two roles',
+        roleName: TRANSLATOR,
+      });
+      expect((await projectRoleOf(database, accessUser.id, world.ownProjectId)).toSorted()).toEqual(
+        [OBSERVER, TRANSLATOR]
+      );
+    });
   });
 
   it('changes nothing when the change fails in the middle', async () => {

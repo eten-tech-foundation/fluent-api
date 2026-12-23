@@ -264,6 +264,10 @@ export async function applyProjectRole(
   roleName: string,
   tx: DbTransaction
 ) {
+  // The new role replaces every role the user has here, and two rows with the same one break
+  // the unique index. The oldest row stays, because its date is when they joined the project.
+  await repo.deleteProjectRolesExceptOldest(projectId, userId, tx);
+
   const updated = await repo.updateProjectUserRole(projectId, userId, roleId, roleName, tx);
   if (!updated.ok) return updated;
 
@@ -273,7 +277,8 @@ export async function applyProjectRole(
   return updated;
 }
 
-// Checks the role, then changes it in a transaction of its own.
+// Checks the role, then changes it in a transaction of its own. The user comes back as they are
+// when the role changes.
 async function changeProjectUserRole(
   projectId: number,
   userId: number,
@@ -292,9 +297,13 @@ async function changeProjectUserRole(
       return err(ErrorCode.NOT_FOUND);
     }
 
-    return await runInTransaction((tx) =>
-      applyProjectRole(projectId, userId, roleId, roleName, tx)
-    );
+    return await runInTransaction(async (tx) => {
+      const user = await repo.lockUser(userId, tx);
+      if (!user) return err(ErrorCode.USER_NOT_FOUND);
+
+      const updated = await applyProjectRole(projectId, userId, roleId, roleName, tx);
+      return updated.ok ? ok({ grant: updated.data, user }) : updated;
+    });
   } catch (error) {
     logger.error({
       cause: error,
@@ -332,12 +341,12 @@ export async function updateProjectUserRole(
   const result = await changeProjectUserRole(projectId, userId, roleId, roleName);
   if (!result.ok) return result;
 
+  const { grant, user } = result.data;
   return ok({
-    ...result.data,
-    displayName: displayNameOf(targetUser),
-    status: targetUser.status,
-    kind: targetUser.kind,
-    roleID: result.data.roleId,
-    roleName: result.data.roleName,
+    ...grant,
+    displayName: displayNameOf(user),
+    status: user.status,
+    kind: user.kind,
+    roleID: grant.roleId,
   });
 }
