@@ -1,4 +1,4 @@
-import type { DbTransaction } from '@/lib/types';
+import type { DbTransaction, Result } from '@/lib/types';
 
 import { logger } from '@/lib/logger';
 import { err, ErrorCode, ok } from '@/lib/types';
@@ -70,4 +70,23 @@ export async function getBibleBookVerseReferences(
     });
     return err(ErrorCode.INTERNAL_ERROR);
   }
+}
+
+export async function getVerseByReference(
+  bibleId: number,
+  bookId: number,
+  chapterNumber: number,
+  verseNumber: number
+): Promise<Result<{ id: number; chapterNumber: number; verseNumber: number }>> {
+  const chapterResult = await repo.getByChapter(bibleId, bookId, chapterNumber, verseNumber);
+  if (!chapterResult.ok) return chapterResult;
+
+  const [verse] = chapterResult.data;
+  if (!verse) return err(ErrorCode.NOT_FOUND);
+
+  return ok({
+    id: verse.id,
+    chapterNumber: verse.chapterNumber,
+    verseNumber: verse.verseNumber,
+  });
 }

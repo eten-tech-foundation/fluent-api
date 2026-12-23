@@ -30,6 +30,11 @@ import {
 import { CHAPTER_ASSIGNMENT_STATUS } from './chapter-assignments.types';
 
 export {
+  type ChapterAssignmentWithAuthContext,
+  getAssignmentsWithAuthByUnitBookChapters,
+  getStageHistoryForAssignment,
+} from './chapter-assignments.comments-lookup';
+export {
   buildChapterAssignmentResponse,
   buildChapterAssignmentResponses,
   toChapterAssignmentResponse,
@@ -42,9 +47,10 @@ export function getChapterAssignment(id: number) {
 /** Auth-context load for middleware policy evaluation. */
 export function getChapterAssignmentWithAuthContext(
   id: number,
-  userId: number
+  userId: number,
+  tx?: DbTransaction
 ): Promise<Result<ChapterAssignmentWithAuthContext>> {
-  return repo.findByIdWithAuthContext(id, userId);
+  return repo.findByIdWithAuthContext(id, userId, tx);
 }
 export { getAssignmentsProgress } from './progress/chapter-assignments-progress.service';
 export function getAssignmentForVerse(projectUnitId: number, bibleTextId: number) {

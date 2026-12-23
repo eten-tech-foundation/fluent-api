@@ -81,6 +81,7 @@ const offByDefault: DefaultResolver = () => false;
  *    …plus a line in .env.example.
  */
 export const FLAGS = {
+  comments: { env: 'EN_FEATURE_COMMENTS', default: offByDefault },
   // Repeated Word Check — an AI-dependent feature. Defaults to whether AI is
   // wired when EN_FEATURE_REPEATED_WORD_CHECK is unset (D2/§4.2).
   repeatedWordCheck: { env: 'EN_FEATURE_REPEATED_WORD_CHECK', default: aiIsWired },
@@ -141,6 +142,7 @@ export const featuresSchema = z
     repeatedWordCheck: z.boolean().openapi({ example: false }),
     aiSuggestions: z.boolean().openapi({ example: false }),
     sourceAudio: z.boolean().openapi({ example: false }),
+    comments: z.boolean().openapi({ example: false }),
     assistant: z.boolean().openapi({ example: false }),
   })
   .openapi('Features') satisfies z.ZodType<Features>;

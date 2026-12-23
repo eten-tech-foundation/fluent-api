@@ -78,6 +78,11 @@ describe('buildFeatures', () => {
     expect(features.sourceAudio).toBe(false);
   });
 
+  it('publishes comments only when explicitly enabled', () => {
+    expect(buildFeatures(makeEnv({ ...AI_WIRED })).comments).toBe(false);
+    expect(buildFeatures(makeEnv({ EN_FEATURE_COMMENTS: true })).comments).toBe(true);
+  });
+
   it('honors an explicitly-set assistant flag', () => {
     expect(buildFeatures(makeEnv({ EN_FEATURE_ASSISTANT: true })).assistant).toBe(true);
     expect(buildFeatures(makeEnv({ EN_FEATURE_ASSISTANT: false })).assistant).toBe(false);

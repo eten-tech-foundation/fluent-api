@@ -216,8 +216,8 @@ export async function removeProjectUser(projectId: number, userId: number): Prom
   }
 }
 
-export function resolveIsProjectMember(projectId: number, userId: number) {
-  return repo.resolveIsProjectMember(projectId, userId);
+export function resolveIsProjectMember(projectId: number, userId: number, tx?: DbTransaction) {
+  return repo.resolveIsProjectMember(projectId, userId, tx);
 }
 
 // Checks the role, then changes it; a Project Observer also comes off the project's chapters,

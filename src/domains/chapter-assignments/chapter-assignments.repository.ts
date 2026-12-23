@@ -53,24 +53,28 @@ export async function findById(
   return assignment ?? null;
 }
 
+const baseAssignmentSelect = {
+  id: chapter_assignments.id,
+  projectUnitId: chapter_assignments.projectUnitId,
+  bibleId: chapter_assignments.bibleId,
+  bookId: chapter_assignments.bookId,
+  chapterNumber: chapter_assignments.chapterNumber,
+  assignedUserId: chapter_assignments.assignedUserId,
+  peerCheckerId: chapter_assignments.peerCheckerId,
+  status: chapter_assignments.status,
+  submittedTime: chapter_assignments.submittedTime,
+  isAiEnabled: chapter_assignments.isAiEnabled,
+  hasClaimConflict: chapter_assignments.hasClaimConflict,
+  claimConflictUserId: chapter_assignments.claimConflictUserId,
+  createdAt: chapter_assignments.createdAt,
+  updatedAt: chapter_assignments.updatedAt,
+};
+
 export async function findByIdWithOrg(id: number): Promise<Result<ChapterAssignmentRecordWithOrg>> {
   try {
     const [assignment] = await db
       .select({
-        id: chapter_assignments.id,
-        projectUnitId: chapter_assignments.projectUnitId,
-        bibleId: chapter_assignments.bibleId,
-        bookId: chapter_assignments.bookId,
-        chapterNumber: chapter_assignments.chapterNumber,
-        assignedUserId: chapter_assignments.assignedUserId,
-        peerCheckerId: chapter_assignments.peerCheckerId,
-        status: chapter_assignments.status,
-        submittedTime: chapter_assignments.submittedTime,
-        isAiEnabled: chapter_assignments.isAiEnabled,
-        hasClaimConflict: chapter_assignments.hasClaimConflict,
-        claimConflictUserId: chapter_assignments.claimConflictUserId,
-        createdAt: chapter_assignments.createdAt,
-        updatedAt: chapter_assignments.updatedAt,
+        ...baseAssignmentSelect,
         organizationId: projects.organization,
       })
       .from(chapter_assignments)
@@ -87,42 +91,32 @@ export async function findByIdWithOrg(id: number): Promise<Result<ChapterAssignm
   }
 }
 
+const authContextSelect = {
+  ...baseAssignmentSelect,
+  projectId: projects.id,
+  organizationId: projects.organization,
+};
+
 export async function findByIdWithAuthContext(
   id: number,
-  userId: number
+  userId: number,
+  tx?: DbTransaction
 ): Promise<Result<ChapterAssignmentWithAuthContext>> {
   try {
-    const [assignment] = await db
-      .select({
-        // Assignment fields
-        id: chapter_assignments.id,
-        projectUnitId: chapter_assignments.projectUnitId,
-        bibleId: chapter_assignments.bibleId,
-        bookId: chapter_assignments.bookId,
-        chapterNumber: chapter_assignments.chapterNumber,
-        assignedUserId: chapter_assignments.assignedUserId,
-        peerCheckerId: chapter_assignments.peerCheckerId,
-        status: chapter_assignments.status,
-        submittedTime: chapter_assignments.submittedTime,
-        isAiEnabled: chapter_assignments.isAiEnabled,
-        hasClaimConflict: chapter_assignments.hasClaimConflict,
-        claimConflictUserId: chapter_assignments.claimConflictUserId,
-        createdAt: chapter_assignments.createdAt,
-        updatedAt: chapter_assignments.updatedAt,
-        // Project context
-        projectId: projects.id,
-        organizationId: projects.organization,
-        // Project membership (LEFT JOIN to handle non-members)
-      })
+    const executor = tx ?? db;
+    const query = executor
+      .select(authContextSelect)
       .from(chapter_assignments)
       .innerJoin(project_units, eq(chapter_assignments.projectUnitId, project_units.id))
       .innerJoin(projects, eq(project_units.projectId, projects.id))
-      .where(eq(chapter_assignments.id, id))
-      .limit(1);
+      .where(eq(chapter_assignments.id, id));
+    // Writers must hold the stage and assignees stable through the comment write.
+    // Concurrent comments can share this lock, while submit/reset wait for commit.
+    const [assignment] = await (tx ? query.for('share', { of: chapter_assignments }) : query);
 
     if (!assignment) return err(ErrorCode.CHAPTER_ASSIGNMENT_NOT_FOUND);
 
-    const isProjectMember = await resolveIsProjectMember(assignment.projectId, userId);
+    const isProjectMember = await resolveIsProjectMember(assignment.projectId, userId, tx);
 
     return ok({ ...assignment, isProjectMember });
   } catch (error) {
@@ -130,6 +124,45 @@ export async function findByIdWithAuthContext(
       cause: error,
       message: 'Failed to fetch chapter assignment with auth context',
       context: { id, userId },
+    });
+    return err(ErrorCode.INTERNAL_ERROR);
+  }
+}
+
+export async function findWithAuthContextByUnitBookChapters(
+  projectUnitId: number,
+  bibleId: number,
+  bookId: number,
+  chapterNumbers: number[],
+  userId: number,
+  tx?: DbTransaction
+): Promise<Result<ChapterAssignmentWithAuthContext[]>> {
+  try {
+    if (chapterNumbers.length === 0) return ok([]);
+    const executor = tx ?? db;
+    const rows = await executor
+      .select(authContextSelect)
+      .from(chapter_assignments)
+      .innerJoin(project_units, eq(chapter_assignments.projectUnitId, project_units.id))
+      .innerJoin(projects, eq(project_units.projectId, projects.id))
+      .where(
+        and(
+          eq(chapter_assignments.projectUnitId, projectUnitId),
+          eq(chapter_assignments.bibleId, bibleId),
+          eq(chapter_assignments.bookId, bookId),
+          inArray(chapter_assignments.chapterNumber, chapterNumbers)
+        )
+      );
+
+    if (rows.length === 0) return ok([]);
+
+    const isProjectMember = await resolveIsProjectMember(rows[0]!.projectId, userId, tx);
+    return ok(rows.map((row) => ({ ...row, isProjectMember })));
+  } catch (error) {
+    logger.error({
+      cause: error,
+      message: 'Failed to fetch chapter assignments by chapters with auth context',
+      context: { projectUnitId, bibleId, bookId, chapterNumbers, userId },
     });
     return err(ErrorCode.INTERNAL_ERROR);
   }
