@@ -27,6 +27,14 @@ export const CLIENT_HEADERS = {
   'X-Forwarded-For': FORWARDED_FOR,
 };
 
+// BetterAuth limits sign-in attempts per address, so each request gets its own unless a
+// test is about that limit.
+let lastAddress = 0;
+export function nextAddress(): string {
+  lastAddress += 1;
+  return `203.0.113.${lastAddress}`;
+}
+
 export interface Person {
   id: number;
   email: string;

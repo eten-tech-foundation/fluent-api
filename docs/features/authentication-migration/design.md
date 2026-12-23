@@ -110,7 +110,7 @@ Mobile clients must send the following two headers **only on the sign-in request
 
 These headers are checked **once** at sign-in. The server uses them to stamp the session as `isMobile = true` in the database. All subsequent API calls do not need these headers — the server identifies the session as mobile from the database flag, not from request headers.
 
-> **Legacy fallback**: Older builds that only send a `user-agent` containing the substring `fluentmobile` (no hyphen, case-insensitive) will also be recognised. This means `FluentMobile` (as referenced in the mobile issue) also works — `FluentMobile` → lowercase → `fluentmobile` → matched by the fallback. New builds should always use the strict two-header approach above.
+Send both on every sign-in. Without them, the server refuses the request or opens an ordinary web session.
 
 ### Sign-In Flow
 
@@ -146,7 +146,7 @@ The server returns the session token in two places:
    ```json
    {
      "token": "<session-token>",
-     "session": "<session-object>",
+     "redirect": false,
      "user": "<user-object>"
    }
    ```
@@ -160,6 +160,48 @@ const encoded = response.headers['set-auth-token'];
 const token = encoded ? decodeURIComponent(encoded) : response.data.token;
 await Keychain.setGenericPassword('session', token, { service: 'fluent_session' });
 ```
+
+### Access Link Sign-In
+
+A Project-Level User has no email or password. They sign in with an Access Link, `<FRONTEND_URL>/a/<token>`, which they open on the device or scan as a QR code. The app takes the token from the end of the link and sends it with the same two headers.
+
+**Endpoint**: `POST /api/auth/sign-in/access-link`
+
+**Request**:
+
+```http
+POST /api/auth/sign-in/access-link
+Content-Type: application/json
+x-client-type: mobile
+User-Agent: fluent-mobile
+
+{
+  "token": "<token-from-the-link>"
+}
+```
+
+**Response** (200):
+
+The same as the email sign-in: the session token comes in the same two places, and the session has the same 60-day lifetime. `user.name` is the display name. `user.email` is a synthetic address: the app needs it to load the user with `GET /users/email/{email}`, as after any sign-in, but must never show it.
+
+**Response** (401):
+
+```json
+{
+  "code": "INVALID_ACCESS_LINK",
+  "message": "Invalid access link"
+}
+```
+
+The answer is the same for a link that was replaced, revoked or never existed. The user has to ask their project manager for a new one.
+
+**Response** (429):
+
+Too many attempts in a short time. The link still works: wait the number of seconds in the `X-Retry-After` header and try again.
+
+**After the sign-in**:
+
+A link has no expiry date and can be used any number of times. When a manager regenerates the link or revokes the user, all of the user's sessions end. After any 401 from [Error Handling](#error-handling), ask the user to open or scan their link again, not to type a password. Only the `INVALID_ACCESS_LINK` above means that they need a new link.
 
 ### Authenticating Subsequent Requests
 

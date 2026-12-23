@@ -42,7 +42,7 @@ describe('betterAuth configuration - hooks.after', () => {
     expect(typeof hook).toBe('function');
   });
 
-  it('should skip if path is not /sign-in/email', async () => {
+  it('should skip if path is not under /sign-in', async () => {
     const ctx: any = {
       path: '/sign-up/email',
       context: {
