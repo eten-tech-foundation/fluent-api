@@ -12,9 +12,11 @@ import type {
   CreateUserWithAuthInput,
   UpdateUserInput,
   User,
+  UserProfileResponse,
   UserResponse,
 } from './users.types';
 
+import { CURRENT_TERMS_VERSION } from './terms-acceptance/terms-acceptance.constants';
 import * as repo from './users.repository';
 
 // ─── Response mapper ──────────────────────────────────────────────────────────
@@ -145,6 +147,25 @@ export async function getUserByEmail(email: string): Promise<Result<UserResponse
   const result = await repo.findByEmail(email);
   if (!result.ok) return result;
   return ok(await attachGrants(result.data));
+}
+
+/** Like `getUserByEmail`, plus the terms fields when `viewerId` is reading their own profile. */
+export async function getUserProfileByEmail(
+  email: string,
+  viewerId: number
+): Promise<Result<UserProfileResponse>> {
+  const result = await repo.findByEmail(email);
+  if (!result.ok) return result;
+
+  const user = result.data;
+  const profile = await attachGrants(user);
+  if (user.id !== viewerId) return ok(profile);
+  return ok({
+    ...profile,
+    termsAcceptedAt: user.termsAcceptedAt,
+    termsVersion: user.termsVersion,
+    currentTermsVersion: CURRENT_TERMS_VERSION,
+  });
 }
 
 export async function getUserByUsername(username: string): Promise<Result<UserResponse>> {

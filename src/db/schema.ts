@@ -165,6 +165,9 @@ export const users = pgTable('users', {
   status: userStatusEnum('status').notNull().default('invited'),
   kind: userKindEnum('kind').notNull().default(USER_KINDS.STANDARD),
   lastActiveOrgId: integer('last_active_org_id').references(() => organizations.id),
+  // The latest acceptance of the terms and privacy policy. Both are null until the first one.
+  termsAcceptedAt: timestamp('terms_accepted_at', { withTimezone: true }),
+  termsVersion: varchar('terms_version', { length: 64 }),
   createdBy: integer('created_by').references((): AnyPgColumn => users.id),
   createdAt: timestamp('created_at').defaultNow(),
   updatedAt: timestamp('updated_at')

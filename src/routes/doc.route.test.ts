@@ -66,6 +66,7 @@ describe('GET /doc (OpenAPI document)', () => {
       expect(doc.paths['/self/milestones']).toBeDefined();
       expect(doc.paths['/self/chapter-assignments/all']).toBeDefined();
       expect(doc.paths['/self/chapter-assignments']).toBeDefined();
+      expect(doc.paths['/users/me/terms-acceptance']?.post).toBeDefined();
       const languages = doc.paths['/projects/{projectId}/assistant/languages']?.get;
       const briefing = doc.paths['/projects/{projectId}/assistant/briefing']?.post;
       expect(languages).toBeDefined();

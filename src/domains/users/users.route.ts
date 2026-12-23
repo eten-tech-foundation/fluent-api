@@ -23,6 +23,7 @@ import {
   inviteUserRequestSchema,
   updateUserRequestSchema,
   USER_ACTIONS,
+  userProfileResponseSchema,
   userResponseSchema,
 } from './users.types';
 
@@ -311,7 +312,11 @@ const getUserByEmailRoute = createRoute({
     }),
   },
   responses: {
-    [HttpStatusCodes.OK]: jsonContent(userResponseSchema, 'The user'),
+    [HttpStatusCodes.OK]: jsonContent(userProfileResponseSchema, 'The user'),
+    [HttpStatusCodes.FORBIDDEN]: jsonContent(
+      createMessageObjectSchema('Forbidden'),
+      'Inactive account'
+    ),
     [HttpStatusCodes.NOT_FOUND]: jsonContent(
       createMessageObjectSchema(HttpStatusPhrases.NOT_FOUND),
       'User not found'
@@ -322,7 +327,9 @@ const getUserByEmailRoute = createRoute({
     ),
   },
   summary: 'Get a user by email',
-  description: 'Managers: any user in their org. Translators: themselves only.',
+  description:
+    "Managers: any user in their org. Translators: themselves only. The caller's own profile " +
+    'also has termsAcceptedAt, termsVersion and currentTermsVersion.',
 });
 
 server.openapi(getUserByEmailRoute, async (c) => {
@@ -333,7 +340,7 @@ server.openapi(getUserByEmailRoute, async (c) => {
     grants: currentUser.grants,
   };
 
-  const result = await userService.getUserByEmail(email.toLowerCase());
+  const result = await userService.getUserProfileByEmail(email.toLowerCase(), currentUser.id);
 
   if (!result.ok) {
     return c.json({ message: result.error.message }, getHttpStatus(result.error) as never);
