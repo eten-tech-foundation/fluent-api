@@ -13,6 +13,14 @@ export default function configureOpenAPI(app: AppOpenAPI) {
       'Enter your session token here. You can get one by using the "Sign in with Email" endpoint.',
   });
 
+  app.openAPIRegistry.registerComponent('securitySchemes', 'integrationKeyAuth', {
+    type: 'http',
+    scheme: 'bearer',
+    bearerFormat: 'flk_ API key',
+    description:
+      'Integration client API key (flk_…), issued per client with db:create-integration-key. Only accepted on /integrations/* routes.',
+  });
+
   app.doc('/doc', {
     openapi: '3.0.0',
     info: {

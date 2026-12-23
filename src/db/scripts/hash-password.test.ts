@@ -5,8 +5,10 @@ import { describe, expect, it } from 'vitest';
 const SCRIPT = 'src/db/scripts/hash-password.ts';
 const PASSWORD = 'test-password-123';
 
+// Runs node with the tsx loader rather than `npx tsx`: spawnSync('npx') fails on Windows
+// (npx is npx.cmd), and a shell would interpret the password argument.
 function runScript(input: string, args: string[] = []) {
-  return spawnSync('npx', ['tsx', SCRIPT, ...args], {
+  return spawnSync(process.execPath, ['--import', 'tsx', SCRIPT, ...args], {
     input,
     encoding: 'utf-8',
     timeout: 30_000,
