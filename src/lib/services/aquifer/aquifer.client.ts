@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type { Result } from '@/lib/types';
 
 import env from '@/env';
@@ -18,6 +20,7 @@ import type {
   AquiferSearchResourcesParams,
 } from './aquifer.types';
 
+import { createInFlightResourceCoalescer } from './aquifer-in-flight';
 import {
   aquiferAssociationResponseSchema,
   aquiferBibleSchema,
@@ -36,6 +39,13 @@ export const AQUIFER_MAX_SEARCH_PAGES = 20;
 const MAX_LOGGED_BODY_CHARS = 300;
 /** Cap on zod issues echoed into logs. */
 const MAX_LOGGED_SCHEMA_ISSUES = 3;
+
+const resourceDetailsCoalescer = createInFlightResourceCoalescer<AquiferResourceDetails>();
+
+/** Clear tracked in-flight Aquifer resource detail requests (used by tests). */
+export function clearAquiferResourceInFlight(): void {
+  resourceDetailsCoalescer.clear();
+}
 
 /** Secret-bearing fields an upstream might echo back into an error body. */
 const SECRET_FIELD_PATTERN =
@@ -64,15 +74,30 @@ function aquiferError(code: ErrorCode, detail?: string): Extract<Result<never>, 
   };
 }
 
+interface ValidatedAquiferConfig {
+  apiKey: string;
+  baseUrl: string;
+}
+
+function aquiferGetFailure(target: string, detail: string): Extract<Result<never>, { ok: false }> {
+  return aquiferError(ErrorCode.AQUIFER_SERVICE_UNAVAILABLE, `GET ${target} — ${detail}`);
+}
+
 export function isAquiferConfigured(): boolean {
   return Boolean(env.AQUIFER_API_KEY?.trim());
 }
 
-function buildUrl(path: string, query?: URLSearchParams): string {
-  const base = env.AQUIFER_API_URL.replace(/\/+$/, '');
+function buildUrl(path: string, query?: URLSearchParams, baseUrl = env.AQUIFER_API_URL): string {
+  const base = baseUrl.replace(/\/+$/, '');
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   const qs = query && query.toString() ? `?${query.toString()}` : '';
   return `${base}${normalizedPath}${qs}`;
+}
+
+function buildResourceInFlightKey(path: string, config: ValidatedAquiferConfig): string {
+  const normalizedUrl = new URL(buildUrl(path, undefined, config.baseUrl)).href;
+  const keyDigest = createHash('sha256').update(config.apiKey).digest('hex');
+  return `${normalizedUrl}\0${keyDigest}`;
 }
 
 function appendParams(
@@ -119,32 +144,37 @@ function schemaIssueSummary(error: unknown): string {
   return `${shown}${extra}`;
 }
 
-async function aquiferGet<T>(
+function validateAquiferConfig(target: string): Result<ValidatedAquiferConfig> {
+  const apiKey = env.AQUIFER_API_KEY;
+  if (!isAquiferConfigured() || !apiKey) {
+    return aquiferGetFailure(target, 'AQUIFER_API_KEY is not configured');
+  }
+
+  try {
+    if (new URL(env.AQUIFER_API_URL).protocol !== 'https:') {
+      return aquiferGetFailure(target, 'AQUIFER_API_URL must use HTTPS');
+    }
+  } catch {
+    return aquiferGetFailure(target, 'AQUIFER_API_URL is not a valid URL');
+  }
+
+  return { ok: true, data: { apiKey, baseUrl: env.AQUIFER_API_URL } };
+}
+
+async function aquiferGetValidated<T>(
   path: string,
   schema: {
     safeParse: (data: unknown) => { success: true; data: T } | { success: false; error?: unknown };
   },
+  config: ValidatedAquiferConfig,
   query?: URLSearchParams,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   notFoundCode?: ErrorCode
 ): Promise<Result<T>> {
   const target = query && query.toString() ? `${path}?${query.toString()}` : path;
-  const fail = (detail: string) =>
-    aquiferError(ErrorCode.AQUIFER_SERVICE_UNAVAILABLE, `GET ${target} — ${detail}`);
+  const fail = (detail: string) => aquiferGetFailure(target, detail);
 
-  if (!isAquiferConfigured()) {
-    return fail('AQUIFER_API_KEY is not configured');
-  }
-
-  try {
-    if (new URL(env.AQUIFER_API_URL).protocol !== 'https:') {
-      return fail('AQUIFER_API_URL must use HTTPS');
-    }
-  } catch {
-    return fail('AQUIFER_API_URL is not a valid URL');
-  }
-
-  const url = buildUrl(path, query);
+  const url = buildUrl(path, query, config.baseUrl);
   const controller = new AbortController();
   const startedAt = Date.now();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
@@ -157,7 +187,7 @@ async function aquiferGet<T>(
       // No Content-Type: these are bodyless GETs, and declaring application/json
       // makes Aquifer's deserializer reject the empty body with HTTP 400.
       headers: {
-        'api-key': env.AQUIFER_API_KEY!,
+        'api-key': config.apiKey,
       },
       signal: controller.signal,
     });
@@ -213,6 +243,22 @@ async function aquiferGet<T>(
   return { ok: true, data: validated.data };
 }
 
+async function aquiferGet<T>(
+  path: string,
+  schema: {
+    safeParse: (data: unknown) => { success: true; data: T } | { success: false; error?: unknown };
+  },
+  query?: URLSearchParams,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  notFoundCode?: ErrorCode
+): Promise<Result<T>> {
+  const target = query && query.toString() ? `${path}?${query.toString()}` : path;
+  const config = validateAquiferConfig(target);
+  if (!config.ok) return config;
+
+  return aquiferGetValidated(path, schema, config.data, query, timeoutMs, notFoundCode);
+}
+
 /**
  * Search Aquifer resources by scripture range + language + collection/type.
  * Mirrors fluent-mobile / fluent-web Aquifer clients (BookCode, StartChapter, …).
@@ -239,9 +285,19 @@ export async function searchResources(
 
 /**
  * Fetch a single Aquifer resource by content id (TipTap body or media URLs).
+ * Coalesces concurrent in-flight requests scoped by content id, normalized
+ * upstream URL, and API key without caching settled results across later
+ * requests, so fresh upstream refusals are never masked by a prior success.
  */
 export async function getResource(contentId: number): Promise<Result<AquiferResourceDetails>> {
-  return aquiferGet(`/resources/${contentId}`, aquiferResourceDetailsSchema);
+  const path = `/resources/${contentId}`;
+  const config = validateAquiferConfig(path);
+  if (!config.ok) return config;
+
+  const inFlightKey = buildResourceInFlightKey(path, config.data);
+  return resourceDetailsCoalescer.getOrFetch(inFlightKey, () =>
+    aquiferGetValidated(path, aquiferResourceDetailsSchema, config.data)
+  );
 }
 
 /**
