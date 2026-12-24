@@ -33,8 +33,13 @@ const SERVICE_AUTH_PATH_PREFIXES = ['/ai-suggestions/internal/'];
  * Granular Bearer token errors:
  * - Throws 401 "Invalid or revoked session token" if the token is not in DB.
  * - Throws 401 "Session token has expired" if the token exists but is expired.
- * - Only activates when an Authorization: Bearer header is present AND getSession() returns null.
+ * - Only activates when an Authorization: Bearer header is present AND getSession() returns null
+ *   (or the session belongs to a Project-Level User whose session row is gone, see below).
  *   This preserves the passive middleware behaviour for all other routes.
+ *
+ * A Project-Level User whose session row is gone (a manager regenerated or revoked the link)
+ * is treated as signed out: the request continues anonymously, or gets 401 "Invalid or revoked
+ * session token" when it carries a Bearer token.
  *
  * Mobile session rolling:
  * - If the session is flagged isMobile, checks once per 24h (using updatedAt as proxy).
@@ -94,8 +99,6 @@ export async function authenticate(c: Context<AppBindings>, next: Next) {
       return next();
     }
 
-    c.set('session', session as any);
-
     // ── Mobile session rolling (24h-throttled) ──────────────────────────────
     // Only incur a DB read/write for mobile sessions, and only once per 24h.
     const rawSession = session.session as unknown as {
@@ -146,6 +149,19 @@ export async function authenticate(c: Context<AppBindings>, next: Next) {
         .where(eq(schema.authSession.id, session.session.id))
         .limit(1),
     ]);
+
+    if (
+      userResult.ok &&
+      userResult.data.kind === schema.USER_KINDS.PROJECT_LEVEL &&
+      sessionRecords.length === 0
+    ) {
+      if (hasBearerToken) {
+        throw new HTTPException(401, { message: 'Invalid or revoked session token' });
+      }
+      return next();
+    }
+
+    c.set('session', session as any);
 
     if (userResult.ok) {
       let activeOrgId = sessionRecords[0]?.activeOrgId ?? null;

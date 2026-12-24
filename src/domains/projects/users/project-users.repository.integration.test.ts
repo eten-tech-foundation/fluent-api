@@ -142,7 +142,7 @@ describe('project-users repository (PGlite integration)', () => {
     // ── Seed: users ───────────────────────────────────────────────────────
     const [pinned] = await database
       .insert(schema.users)
-      .values({ username: 'pinned_user', email: 'pinned@example.com' })
+      .values({ username: 'pinned_user', email: 'pinned@example.com', firstName: 'Pinned' })
       .returning();
     pinnedUserId = pinned.id;
 
@@ -237,6 +237,11 @@ describe('project-users repository (PGlite integration)', () => {
 
       const userIds = result.data.map((u) => u.userId);
       expect(userIds).toContain(pinnedUserId);
+      expect(result.data.find((u) => u.userId === pinnedUserId)).toMatchObject({
+        firstName: 'Pinned',
+        kind: 'standard',
+        status: 'invited',
+      });
     });
 
     it('excludes the unpinned org-level user (Org Manager with no projectId grant)', async () => {

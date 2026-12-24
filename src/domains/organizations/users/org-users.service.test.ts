@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getUserIdsInOrg } from '@/domains/user-roles/user-roles.service';
 import * as usersService from '@/domains/users/users.service';
-import { ErrorCode } from '@/lib/types';
+import { err, ErrorCode, ok } from '@/lib/types';
 import { makeUserResponse } from '@/test/utils/test-helpers';
 
 import * as repo from './org-users.repository';
-import { updateOrgUserRole } from './org-users.service';
+import { removeOrgUser, updateOrgUserRole } from './org-users.service';
 
 vi.mock('@/domains/user-roles/user-roles.service', () => ({
   getUserIdsInOrg: vi.fn(),
@@ -14,6 +14,7 @@ vi.mock('@/domains/user-roles/user-roles.service', () => ({
 
 vi.mock('@/domains/users/users.service', () => ({
   getUserById: vi.fn(),
+  getUsersByIds: vi.fn(),
 }));
 
 vi.mock('./org-users.repository', () => ({
@@ -84,6 +85,59 @@ describe('org-users service', () => {
 
       expect(result.ok).toBe(false);
       expect(usersService.getUserById).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('removeOrgUser', () => {
+    function givenTarget(kind: 'standard' | 'project_level', orgId: number) {
+      vi.mocked(usersService.getUsersByIds).mockResolvedValue(
+        ok([
+          makeUserResponse({
+            id: TARGET,
+            kind,
+            orgGrants: [{ roleId: ROLE_ID, roleName: 'Org Member', orgId, projectId: null }],
+          }),
+        ])
+      );
+      vi.mocked(repo.removeOrgUser).mockResolvedValue(ok(undefined));
+    }
+
+    it('refuses to remove a Project-Level User of the org', async () => {
+      givenTarget('project_level', ORG);
+
+      const result = await removeOrgUser(ORG, TARGET);
+
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.code).toBe(ErrorCode.ACCESS_USER_NOT_REMOVABLE);
+      expect(repo.removeOrgUser).not.toHaveBeenCalled();
+    });
+
+    it('leaves a Project-Level User of another org to the repository', async () => {
+      givenTarget('project_level', ORG + 1);
+      vi.mocked(repo.removeOrgUser).mockResolvedValue(err(ErrorCode.USER_NOT_IN_ORGANIZATION));
+
+      const result = await removeOrgUser(ORG, TARGET);
+
+      expect(repo.removeOrgUser).toHaveBeenCalledWith(ORG, TARGET);
+      expect(result).toEqual(err(ErrorCode.USER_NOT_IN_ORGANIZATION));
+    });
+
+    it('removes a standard member', async () => {
+      givenTarget('standard', ORG);
+
+      const result = await removeOrgUser(ORG, TARGET);
+
+      expect(repo.removeOrgUser).toHaveBeenCalledWith(ORG, TARGET);
+      expect(result).toEqual(ok(undefined));
+    });
+
+    it('returns a failed lookup as it is', async () => {
+      vi.mocked(usersService.getUsersByIds).mockResolvedValue(err(ErrorCode.INTERNAL_ERROR));
+
+      const result = await removeOrgUser(ORG, TARGET);
+
+      expect(result).toEqual(err(ErrorCode.INTERNAL_ERROR));
+      expect(repo.removeOrgUser).not.toHaveBeenCalled();
     });
   });
 });

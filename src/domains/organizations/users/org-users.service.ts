@@ -1,6 +1,7 @@
 import type { UserResponse } from '@/domains/users/users.types';
 import type { Result } from '@/lib/types';
 
+import { USER_KINDS } from '@/db/schema';
 import { getUserIdsInOrg } from '@/domains/user-roles/user-roles.service';
 import * as usersService from '@/domains/users/users.service';
 import { err, ErrorCode } from '@/lib/types';
@@ -39,4 +40,24 @@ export async function updateOrgUserRole(
   if (!result.ok) return result;
 
   return usersService.getUserById(userId);
+}
+
+/**
+ * Removes a user from the org. A Project-Level User of this org is refused: revoking is how
+ * they lose access. Anyone else, a Project-Level User of another org included, is left to the
+ * repository.
+ */
+export async function removeOrgUser(orgId: number, userId: number): Promise<Result<void>> {
+  const userResult = await usersService.getUsersByIds([userId]);
+  if (!userResult.ok) return userResult;
+
+  const user = userResult.data[0];
+  if (
+    user?.kind === USER_KINDS.PROJECT_LEVEL &&
+    user.orgGrants?.some((grant) => grant.orgId === orgId)
+  ) {
+    return err(ErrorCode.ACCESS_USER_NOT_REMOVABLE);
+  }
+
+  return repo.removeOrgUser(orgId, userId);
 }

@@ -1,12 +1,19 @@
 import { and, desc, eq, sql } from 'drizzle-orm';
-import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { Person } from '@/domains/projects/access-users/access-users.test-fixtures';
+
 import * as schema from '@/db/schema';
-import { seedRbac } from '@/db/seeds/rbac';
 import { createTestSchema } from '@/db/testing/create-catalogue-schema';
 import * as accessUsersService from '@/domains/projects/access-users/access-users.service';
-import { withoutAccessLinksTable } from '@/domains/projects/access-users/access-users.test-fixtures';
+import {
+  CLIENT_AGENT,
+  CLIENT_HEADERS,
+  CLIENT_IP,
+  seedAccessUsersWorld,
+  tokenOf,
+  withoutTable,
+} from '@/domains/projects/access-users/access-users.test-fixtures';
 import env from '@/env';
 import { auth } from '@/lib/auth';
 import { logger } from '@/lib/logger';
@@ -39,13 +46,6 @@ vi.mock('@/lib/logger', () => ({
   logger: { info: vi.fn(), error: vi.fn(), debug: vi.fn(), warn: vi.fn() },
 }));
 
-interface Person {
-  id: number;
-  email: string;
-  username: string;
-  authUserId: string;
-}
-
 interface CreatedAccessUser {
   user: {
     id: number;
@@ -61,11 +61,6 @@ interface CreatedAccessUser {
   accessLinkUrl: string;
 }
 
-// What App Service forwards: the addresses the client sent, then the one it saw, with a port.
-const CLIENT_IP = '198.51.100.7';
-const FORWARDED_FOR = `192.0.2.66, ${CLIENT_IP}:51234`;
-const CLIENT_AGENT = 'access-users-test';
-
 let orgId: number;
 let ownProjectId: number;
 let siblingProjectId: number;
@@ -77,36 +72,6 @@ let translator: Person;
 let observer: Person;
 let siblingProjectManager: Person;
 let otherOrgManager: Person;
-
-async function roleId(name: string): Promise<number> {
-  const [row] = await database
-    .select({ id: schema.roles.id })
-    .from(schema.roles)
-    .where(eq(schema.roles.name, name));
-  return row.id;
-}
-
-async function insertPerson(username: string, firstName: string | null = null): Promise<Person> {
-  const authUserId = randomUUID();
-  const email = `${username}@example.com`;
-  await database.insert(schema.authUser).values({ id: authUserId, name: username, email });
-  const [row] = await database
-    .insert(schema.users)
-    .values({ username, email, firstName, authUserId, status: 'verified' })
-    .returning();
-  return { id: row.id, email: row.email, username: row.username, authUserId };
-}
-
-async function grant(
-  person: Person,
-  role: string,
-  grantOrgId: number | null,
-  projectId: number | null
-) {
-  await database
-    .insert(schema.user_roles)
-    .values({ userId: person.id, orgId: grantOrgId, projectId, roleId: await roleId(role) });
-}
 
 function grantsOf(userId: number) {
   return database
@@ -136,11 +101,7 @@ function accessUsersNamed(displayName: string) {
 function createAccessUser(projectId: number, body: object) {
   return server.request(`/projects/${projectId}/access-users`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'User-Agent': CLIENT_AGENT,
-      'X-Forwarded-For': FORWARDED_FOR,
-    },
+    headers: CLIENT_HEADERS,
     body: JSON.stringify(body),
   });
 }
@@ -150,70 +111,21 @@ async function created(res: Response): Promise<CreatedAccessUser> {
   return (await res.json()) as CreatedAccessUser;
 }
 
-// The token at the end of the link, after checking the link opens the fluent-web route.
-function tokenOf(accessLinkUrl: string): string {
-  const prefix = `${env.FRONTEND_URL.replace(/\/+$/, '')}/a/`;
-  expect(accessLinkUrl.startsWith(prefix)).toBe(true);
-  const token = accessLinkUrl.slice(prefix.length);
-  expect(token).toMatch(/^[\w-]{43}$/);
-  return token;
-}
-
 describe('project-level users', () => {
   beforeAll(async () => {
     await createTestSchema(client, schema);
 
-    const [org, otherOrg] = await database
-      .insert(schema.organizations)
-      .values([{ name: 'Owning org' }, { name: 'Other org' }])
-      .returning();
-    orgId = org.id;
-    const [lang] = await database
-      .insert(schema.languages)
-      .values({ langName: 'English', langCodeIso6393: 'eng' })
-      .returning();
-
-    await database.insert(schema.roles).values(Object.values(ROLES).map((name) => ({ name })));
-    await seedRbac();
-
-    const [ownProject, siblingProject] = await database
-      .insert(schema.projects)
-      .values([
-        {
-          name: 'Own project',
-          organization: org.id,
-          sourceLanguage: lang.id,
-          targetLanguage: lang.id,
-        },
-        {
-          name: 'Sibling project',
-          organization: org.id,
-          sourceLanguage: lang.id,
-          targetLanguage: lang.id,
-        },
-      ])
-      .returning();
-    ownProjectId = ownProject.id;
-    siblingProjectId = siblingProject.id;
-
-    projectManager = await insertPerson('project_manager');
-    orgManager = await insertPerson('org_manager');
-    superAdmin = await insertPerson('super_admin');
-    translator = await insertPerson('translator', 'Grace');
-    observer = await insertPerson('observer');
-    siblingProjectManager = await insertPerson('sibling_project_manager');
-    otherOrgManager = await insertPerson('other_org_manager');
-
-    for (const person of [projectManager, translator, observer, siblingProjectManager]) {
-      await grant(person, ROLES.ORG_MEMBER, orgId, null);
-    }
-    await grant(projectManager, ROLES.PROJECT_MANAGER, orgId, ownProjectId);
-    await grant(orgManager, ROLES.ORG_MANAGER, orgId, null);
-    await grant(superAdmin, ROLES.SUPER_ADMIN, null, null);
-    await grant(translator, ROLES.PROJECT_TRANSLATOR, orgId, ownProjectId);
-    await grant(observer, ROLES.PROJECT_OBSERVER, orgId, ownProjectId);
-    await grant(siblingProjectManager, ROLES.PROJECT_MANAGER, orgId, siblingProjectId);
-    await grant(otherOrgManager, ROLES.ORG_MANAGER, otherOrg.id, null);
+    const world = await seedAccessUsersWorld(database);
+    ({ orgId, ownProjectId, siblingProjectId } = world);
+    ({
+      projectManager,
+      orgManager,
+      superAdmin,
+      translator,
+      observer,
+      siblingProjectManager,
+      otherOrgManager,
+    } = world.people);
   }, 60_000);
 
   beforeEach(() => {
@@ -278,12 +190,12 @@ describe('project-level users', () => {
     it('stores the Access Link encrypted and returns its fluent-web URL', async () => {
       signInAs(projectManager);
 
-      const body = await created(
-        await createAccessUser(ownProjectId, {
-          displayName: 'Tablet 3',
-          role: ROLES.PROJECT_TRANSLATOR,
-        })
-      );
+      const res = await createAccessUser(ownProjectId, {
+        displayName: 'Tablet 3',
+        role: ROLES.PROJECT_TRANSLATOR,
+      });
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      const body = await created(res);
       const token = tokenOf(body.accessLinkUrl);
 
       const links = await database
@@ -511,7 +423,7 @@ describe('project-level users', () => {
     it('rolls the whole user back when a later step fails', async () => {
       signInAs(projectManager);
 
-      const res = await withoutAccessLinksTable(client, async () =>
+      const res = await withoutTable(client, 'access_links', async () =>
         createAccessUser(ownProjectId, {
           displayName: 'Half made',
           role: ROLES.PROJECT_TRANSLATOR,

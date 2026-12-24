@@ -426,7 +426,7 @@ const updateUserRoute = createRoute({
     ),
     [HttpStatusCodes.BAD_REQUEST]: jsonContent(
       createMessageObjectSchema('Bad Request'),
-      'Validation or constraint error'
+      'Validation or constraint error, or a change to the email, username, name or status of a Project-Level User'
     ),
     [HttpStatusCodes.UNAUTHORIZED]: jsonContent(
       createMessageObjectSchema('Unauthorized'),
@@ -446,7 +446,8 @@ const updateUserRoute = createRoute({
     ),
   },
   summary: 'Update a user',
-  description: 'Managers: can update any user in their org. Translators: themselves only.',
+  description:
+    'Managers: can update any user in their org. Translators: themselves only. The email, username, name and status of a Project-Level User cannot be changed here.',
 });
 
 server.openapi(updateUserRoute, async (c) => {
@@ -472,7 +473,7 @@ server.openapi(updateUserRoute, async (c) => {
     );
   }
 
-  const result = await userService.updateUser(id, updates);
+  const result = await userService.updateUserProfile(id, updates);
 
   if (result.ok) {
     return c.json(result.data, HttpStatusCodes.OK);
@@ -516,9 +517,14 @@ const deleteUserRoute = createRoute({
       createMessageObjectSchema('Forbidden'),
       'Insufficient permissions'
     ),
+    [HttpStatusCodes.CONFLICT]: jsonContent(
+      createMessageObjectSchema(ErrorMessages.ACCESS_USER_NOT_REMOVABLE),
+      'A Project-Level User cannot be deleted'
+    ),
   },
   summary: 'Delete a user',
-  description: 'Manager only. Can only delete users in their own organisation.',
+  description:
+    'Manager only. Can only delete users in their own organisation. A Project-Level User cannot be deleted: revoke their access instead.',
 });
 
 server.openapi(deleteUserRoute, async (c) => {

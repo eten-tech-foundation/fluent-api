@@ -72,13 +72,17 @@ All endpoints are project-scoped and are authorized by a grant that includes PM 
 | PATCH  | `/projects/{projectId}/access-users/{userId}`                 | Rename the user (`displayName`) or change the role (Translator ↔ Observer).                                                                                       |
 | POST   | `/users/me/terms-acceptance`                                  | Records `{ termsVersion }` (any user).                                                                                                                            |
 
-Auth plugin endpoint: `POST /api/auth/sign-in/access-link { token }`. It validates that the link is active and the user status is not `inactive`, then creates a session. The endpoint is rate-limited like `/sign-in`. The response matches other sign-ins, so a bearer token is available later for mobile.
+The reveal, regenerate, revoke, restore and PATCH routes take the `{userId}` of a PL User with a Translator or Observer role in the project; any other user gets 404. The create, reveal, regenerate and restore return the link with `Cache-Control: no-store`. Revoke returns 204, and the PATCH returns `{ user, role }`. A new role replaces every role the user has in the project. A display name another PL User of the project has gets 409. A revoked user gets 409 from every route but restore, and restore gets 409 for a user who is not revoked. Without `ACCESS_LINK_ENCRYPTION_KEY`, the routes that return a link answer 503. Regenerate, revoke and restore delete the user's sessions, and from then on a route that needs a signed-in user answers 401 to that session's cookie or bearer token.
+
+Auth plugin endpoint: `POST /api/auth/sign-in/access-link { token }`. It validates that the link is active and the user status is not `inactive`, creates a session, and then checks the link again: if a manager replaced or revoked it in the meantime, the session is deleted and the answer is the same 401 as for a revoked link. The endpoint is rate-limited like `/sign-in`. The response matches other sign-ins, so a bearer token is available later for mobile.
 
 Changes to existing endpoints:
 
 - `GET /organizations/{orgId}/users` excludes `kind = project_level`.
 - `GET /projects/{projectId}/users` includes `kind`.
-- `PATCH /users/{id}` rejects `email` changes for PL Users (D12).
+- `GET /projects/{projectId}/users` shows a PL User by display name and includes each user's `status`.
+- `DELETE /projects/{projectId}/users/{userId}`, `DELETE /organizations/{orgId}/users/{userId}` and `DELETE /users/{id}` answer 409 for a PL User. Revoke instead (D17).
+- `PATCH /users/{id}` answers 400 to any change of a PL User's `email` (D12), `username`, `firstName`, `lastName` or `status`, whoever sends it. Managers rename, revoke and restore through the routes above. Sending a stored value again is not a change.
 - Email-sending services guard on `kind` (D13).
 
 ### fluent-web

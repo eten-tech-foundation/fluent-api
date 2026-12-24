@@ -31,6 +31,8 @@ vi.mock('./project-users.repository', () => ({
   insertProjectUsers: vi.fn(),
   clearUserAssignments: vi.fn(),
   chapterHasContent: vi.fn(),
+  lockUser: vi.fn(),
+  deleteProjectRolesExceptOldest: vi.fn(),
   removeProjectUser: vi.fn(),
   resolveIsProjectMember: vi.fn(),
   updateProjectUserRole: vi.fn(),
@@ -71,6 +73,20 @@ function userResponse(id: number, username: string): UserResponse {
 
 type HeldChapter = Awaited<ReturnType<typeof repo.clearUserAssignments>>[number];
 
+function grantRow(overrides: Partial<repo.ProjectUserGrantRow> = {}): repo.ProjectUserGrantRow {
+  return {
+    userId: 10,
+    username: 'alice',
+    firstName: null,
+    kind: 'standard',
+    status: 'verified',
+    roleId: 3,
+    roleName: ROLES.PROJECT_TRANSLATOR,
+    createdAt: null,
+    ...overrides,
+  };
+}
+
 function heldChapter(overrides: Partial<HeldChapter>): HeldChapter {
   return {
     id: 1,
@@ -96,20 +112,15 @@ describe('project-users service', () => {
     it('maps grant rows to the response contract', async () => {
       vi.mocked(repo.getProjectUsers).mockResolvedValue(
         ok([
-          {
-            userId: 10,
-            username: 'alice',
-            roleId: 3,
-            roleName: ROLES.PROJECT_TRANSLATOR,
-            createdAt: new Date('2026-01-01'),
-          },
-          {
+          grantRow({ createdAt: new Date('2026-01-01') }),
+          grantRow({
             userId: 20,
             username: 'bob',
+            firstName: 'Bob',
+            status: 'invited',
             roleId: 4,
             roleName: ROLES.PROJECT_OBSERVER,
-            createdAt: null,
-          },
+          }),
         ])
       );
 
@@ -122,6 +133,7 @@ describe('project-users service', () => {
             projectId,
             userId: 10,
             displayName: 'alice',
+            status: 'verified',
             roleID: 3,
             roleName: 'Project Translator',
             createdAt: new Date('2026-01-01'),
@@ -130,6 +142,7 @@ describe('project-users service', () => {
             projectId,
             userId: 20,
             displayName: 'bob',
+            status: 'invited',
             roleID: 4,
             roleName: 'Project Observer',
             createdAt: null,
@@ -138,24 +151,29 @@ describe('project-users service', () => {
       }
     });
 
-    it('returns one record per user, keeping the highest-priority project role', async () => {
+    it('shows a Project-Level User by display name', async () => {
       vi.mocked(repo.getProjectUsers).mockResolvedValue(
         ok([
-          {
-            userId: 10,
-            username: 'alice',
-            roleId: 3,
-            roleName: ROLES.PROJECT_TRANSLATOR,
-            createdAt: null,
-          },
-          {
-            userId: 10,
-            username: 'alice',
-            roleId: 2,
-            roleName: ROLES.PROJECT_MANAGER,
-            createdAt: null,
-          },
+          grantRow({
+            username: 'pl-0123456789ab',
+            firstName: 'Yohana M',
+            kind: 'project_level',
+            status: 'inactive',
+          }),
         ])
+      );
+
+      const result = await getProjectUsers(projectId);
+
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        expect(result.data[0]).toMatchObject({ displayName: 'Yohana M', status: 'inactive' });
+      }
+    });
+
+    it('returns one record per user, keeping the highest-priority project role', async () => {
+      vi.mocked(repo.getProjectUsers).mockResolvedValue(
+        ok([grantRow(), grantRow({ roleId: 2, roleName: ROLES.PROJECT_MANAGER })])
       );
 
       const result = await getProjectUsers(projectId);
@@ -183,10 +201,7 @@ describe('project-users service', () => {
     const roleId = 3;
     const roleName = 'Project Translator';
     const userIds = [10, 20];
-    const mockUsers = [
-      { id: 10, username: 'alice' },
-      { id: 20, username: 'bob' },
-    ];
+    const mockUsers = [userResponse(10, 'alice'), userResponse(20, 'bob')];
 
     beforeEach(() => {
       vi.clearAllMocks();
@@ -198,9 +213,7 @@ describe('project-users service', () => {
     const createdBy = 5;
 
     it('returns USER_NOT_FOUND if any userId does not exist', async () => {
-      vi.mocked(usersService.getUsersByIds).mockResolvedValue(
-        ok([{ id: 10, username: 'alice' }] as any)
-      );
+      vi.mocked(usersService.getUsersByIds).mockResolvedValue(ok([userResponse(10, 'alice')]));
 
       const result = await addProjectUsers(createdBy, projectId, [10, 99], roleId, roleName);
 
@@ -220,7 +233,7 @@ describe('project-users service', () => {
     });
 
     it('returns NOT_FOUND for a role that is not a project role', async () => {
-      vi.mocked(usersService.getUsersByIds).mockResolvedValue(ok(mockUsers as any));
+      vi.mocked(usersService.getUsersByIds).mockResolvedValue(ok(mockUsers));
 
       const result = await addProjectUsers(createdBy, projectId, userIds, 99, 'Org Manager');
 
@@ -289,7 +302,7 @@ describe('project-users service', () => {
     });
 
     it('passes roleId through to the repository', async () => {
-      vi.mocked(usersService.getUsersByIds).mockResolvedValue(ok(mockUsers as any));
+      vi.mocked(usersService.getUsersByIds).mockResolvedValue(ok(mockUsers));
       vi.mocked(repo.insertProjectUsers).mockResolvedValue([
         { projectId, userId: 10, roleId, createdAt: null },
         { projectId, userId: 20, roleId, createdAt: null },
@@ -307,7 +320,7 @@ describe('project-users service', () => {
     });
 
     it('returns enriched user records with displayName and roleID on success', async () => {
-      vi.mocked(usersService.getUsersByIds).mockResolvedValue(ok(mockUsers as any));
+      vi.mocked(usersService.getUsersByIds).mockResolvedValue(ok(mockUsers));
       vi.mocked(repo.insertProjectUsers).mockResolvedValue([
         { projectId, userId: 10, roleId, createdAt: null },
         { projectId, userId: 20, roleId, createdAt: null },
@@ -325,6 +338,7 @@ describe('project-users service', () => {
             roleName,
             createdAt: null,
             displayName: 'alice',
+            status: 'verified',
             roleID: roleId,
           },
           {
@@ -334,6 +348,7 @@ describe('project-users service', () => {
             roleName,
             createdAt: null,
             displayName: 'bob',
+            status: 'verified',
             roleID: roleId,
           },
         ]);
@@ -347,11 +362,11 @@ describe('project-users service', () => {
     const userId = 10;
     const roleId = 3;
     const roleName = 'Project Translator';
-    const mockUser = { id: 10, username: 'alice' };
 
     beforeEach(() => {
       vi.clearAllMocks();
       givenProjectRoles();
+      vi.mocked(repo.lockUser).mockResolvedValue(userResponse(userId, 'alice'));
     });
 
     it('returns FORBIDDEN if the caller tries to change their own role', async () => {
@@ -363,7 +378,7 @@ describe('project-users service', () => {
     });
 
     it('returns USER_NOT_FOUND if the target userId does not exist', async () => {
-      vi.mocked(usersService.getUsersByIds).mockResolvedValue(ok([]));
+      vi.mocked(repo.lockUser).mockResolvedValue(null);
 
       const result = await updateProjectUserRole(createdBy, projectId, userId, roleId, roleName);
 
@@ -373,7 +388,6 @@ describe('project-users service', () => {
     });
 
     it('returns error if repository update fails', async () => {
-      vi.mocked(usersService.getUsersByIds).mockResolvedValue(ok([mockUser] as any));
       vi.mocked(repo.updateProjectUserRole).mockResolvedValue(err(ErrorCode.USER_NOT_IN_PROJECT));
 
       // Observer: the role that clears chapters, so this fails if the update's error is ignored.
@@ -391,8 +405,6 @@ describe('project-users service', () => {
     });
 
     it('returns NOT_FOUND for a role that is not a project role', async () => {
-      vi.mocked(usersService.getUsersByIds).mockResolvedValue(ok([userResponse(userId, 'alice')]));
-
       const result = await updateProjectUserRole(createdBy, projectId, userId, 99, 'Org Manager');
 
       expect(result.ok).toBe(false);
@@ -402,7 +414,6 @@ describe('project-users service', () => {
 
     it('takes a new Project Observer off their chapters and records the history', async () => {
       const observerRoleId = ROLE_IDS[ROLES.PROJECT_OBSERVER];
-      vi.mocked(usersService.getUsersByIds).mockResolvedValue(ok([userResponse(userId, 'alice')]));
       vi.mocked(repo.updateProjectUserRole).mockResolvedValue(
         ok({
           projectId,
@@ -442,7 +453,6 @@ describe('project-users service', () => {
     });
 
     it('returns INTERNAL_ERROR and logs when the update throws', async () => {
-      vi.mocked(usersService.getUsersByIds).mockResolvedValue(ok([userResponse(userId, 'alice')]));
       vi.mocked(repo.updateProjectUserRole).mockRejectedValue(new Error('connection lost'));
 
       const result = await updateProjectUserRole(createdBy, projectId, userId, roleId, roleName);
@@ -455,7 +465,6 @@ describe('project-users service', () => {
     });
 
     it('returns updated and enriched user record on success', async () => {
-      vi.mocked(usersService.getUsersByIds).mockResolvedValue(ok([mockUser] as any));
       vi.mocked(repo.updateProjectUserRole).mockResolvedValue(
         ok({ projectId, userId, roleId, roleName, createdAt: null })
       );
@@ -471,6 +480,7 @@ describe('project-users service', () => {
           roleName,
           createdAt: null,
           displayName: 'alice',
+          status: 'verified',
           roleID: roleId,
         });
       }
@@ -491,6 +501,20 @@ describe('project-users service', () => {
 
     beforeEach(() => {
       vi.clearAllMocks();
+      vi.mocked(usersService.getUsersByIds).mockResolvedValue(ok([userResponse(userId, 'alice')]));
+    });
+
+    it('refuses to remove a Project-Level User', async () => {
+      const grants = [{ roleId: 3, roleName: ROLES.PROJECT_TRANSLATOR, orgId: ORG_ID, projectId }];
+      vi.mocked(usersService.getUsersByIds).mockResolvedValue(
+        ok([makeUserResponse({ id: userId, kind: 'project_level', orgGrants: grants })])
+      );
+
+      const result = await removeProjectUser(projectId, userId);
+
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.code).toBe(ErrorCode.ACCESS_USER_NOT_REMOVABLE);
+      expect(repo.removeProjectUser).not.toHaveBeenCalled();
     });
 
     it('returns USER_NOT_IN_PROJECT and leaves chapters alone when the user has no grant', async () => {

@@ -1,5 +1,6 @@
-import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, min, ne, notInArray, or, sql } from 'drizzle-orm';
 
+import type { UserResponse } from '@/domains/users/users.types';
 import type { DbTransaction, Result } from '@/lib/types';
 
 import { db } from '@/db';
@@ -23,6 +24,9 @@ import { err, ErrorCode, ok } from '@/lib/types';
 export interface ProjectUserGrantRow {
   userId: number;
   username: string;
+  firstName: string | null;
+  kind: UserResponse['kind'];
+  status: UserResponse['status'];
   roleId: number;
   roleName: string;
   createdAt: Date | null;
@@ -47,6 +51,9 @@ export async function getProjectUsers(projectId: number): Promise<Result<Project
       .select({
         userId: user_roles.userId,
         username: users.username,
+        firstName: users.firstName,
+        kind: users.kind,
+        status: users.status,
         roleId: user_roles.roleId,
         roleName: roles.name,
         createdAt: user_roles.createdAt,
@@ -256,6 +263,51 @@ export async function getProjectUserRole(
     .where(and(eq(user_roles.projectId, projectId), eq(user_roles.userId, userId)))
     .limit(1);
   return row ? row.roleId : null;
+}
+
+/**
+ * Locks the users row until the transaction ends and returns what a project user's record
+ * shows of it. A manager's action on a Project-Level User locks the same row first, so the two
+ * take turns. Returns null when there is no such user.
+ */
+export async function lockUser(
+  userId: number,
+  tx: DbTransaction
+): Promise<Pick<ProjectUserGrantRow, 'username' | 'firstName' | 'kind' | 'status'> | null> {
+  const [user] = await tx
+    .select({
+      username: users.username,
+      firstName: users.firstName,
+      kind: users.kind,
+      status: users.status,
+    })
+    .from(users)
+    .where(eq(users.id, userId))
+    .for('no key update');
+  return user ?? null;
+}
+
+/**
+ * Deletes the user's roles on the project, except the oldest. A row that names the project
+ * under another organization's id counts apart, because it gives no access. Runs in the
+ * caller's transaction.
+ */
+export async function deleteProjectRolesExceptOldest(
+  projectId: number,
+  userId: number,
+  tx: DbTransaction
+): Promise<void> {
+  const ofUserInProject = and(eq(user_roles.projectId, projectId), eq(user_roles.userId, userId));
+  // Locks them all at once, as a removal does. One at a time, a role change and a removal at the
+  // same moment could each hold a row that the other waits for.
+  await tx.select({ id: user_roles.id }).from(user_roles).where(ofUserInProject).for('update');
+
+  const oldest = tx
+    .select({ id: min(user_roles.id) })
+    .from(user_roles)
+    .where(ofUserInProject)
+    .groupBy(user_roles.orgId);
+  await tx.delete(user_roles).where(and(ofUserInProject, notInArray(user_roles.id, oldest)));
 }
 
 /** Sets the user's role on the project. Runs in the caller's transaction. */

@@ -1,5 +1,6 @@
 import type { AppPolicyUser, DbTransaction, Result } from '@/lib/types';
 
+import { USER_KINDS } from '@/db/schema';
 import { runInTransaction } from '@/db/transaction';
 import * as organizationsService from '@/domains/organizations/organizations.service';
 import { getRoleGrantsByUserIds } from '@/domains/user-roles/user-roles.service';
@@ -179,16 +180,60 @@ export async function createUserWithAuth(
   return ok(toUserResponse(result.data));
 }
 
+/** Pass `tx` to update the user inside the caller's transaction. */
 export async function updateUser(
   id: number,
-  input: UpdateUserInput
+  input: UpdateUserInput,
+  tx?: DbTransaction
 ): Promise<Result<UserResponse>> {
-  const result = await repo.update(id, input);
+  const result = await repo.update(id, input, tx);
   if (!result.ok) return result;
   return ok(toUserResponse(result.data));
 }
 
+// The profile form sends every field back, so only a value that differs from the stored one
+// counts as a change. An empty name and no name are the same.
+function changesLockedField(user: User, input: UpdateUserInput): boolean {
+  const { username, email, firstName, lastName, status } = input;
+
+  return (
+    (username !== undefined && username !== user.username) ||
+    (email !== undefined && email.toLowerCase() !== user.email.toLowerCase()) ||
+    (firstName !== undefined && (firstName ?? '') !== (user.firstName ?? '')) ||
+    (lastName !== undefined && (lastName ?? '') !== (user.lastName ?? '')) ||
+    (status !== undefined && status !== user.status)
+  );
+}
+
+/**
+ * The update a user or a manager sends for a profile. A Project-Level User can only have
+ * their last active org saved this way. Their name and status belong to the access-users
+ * routes, which keep the name unique and the status in step with the Access Link.
+ */
+export async function updateUserProfile(
+  id: number,
+  input: UpdateUserInput
+): Promise<Result<UserResponse>> {
+  const found = await repo.findById(id);
+  if (!found.ok) return found;
+  if (found.data.kind !== USER_KINDS.PROJECT_LEVEL) return updateUser(id, input);
+  if (changesLockedField(found.data, input)) return err(ErrorCode.ACCESS_USER_FIELDS_LOCKED);
+
+  // The locked fields are never written: a save that crosses with a manager's edit must not
+  // undo it.
+  const { lastActiveOrgId } = input;
+  if (lastActiveOrgId === undefined) return ok(toUserResponse(found.data));
+  return updateUser(id, { lastActiveOrgId });
+}
+
+/** A Project-Level User is refused: revoking is how they lose access. */
 export async function deleteUser(id: number): Promise<Result<void>> {
+  const found = await repo.findById(id);
+  if (!found.ok) return found;
+  if (found.data.kind === USER_KINDS.PROJECT_LEVEL) {
+    return err(ErrorCode.ACCESS_USER_NOT_REMOVABLE);
+  }
+
   return repo.remove(id);
 }
 

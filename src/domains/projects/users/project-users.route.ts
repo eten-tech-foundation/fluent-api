@@ -8,7 +8,7 @@ import { requireProjectAccess } from '@/domains/projects/project-auth.middleware
 import { PROJECT_ACTIONS } from '@/domains/projects/projects.types';
 import { getRoleId } from '@/domains/user-roles/user-roles.service';
 import { PERMISSIONS } from '@/lib/permissions';
-import { getHttpStatus } from '@/lib/types';
+import { ErrorMessages, getHttpStatus } from '@/lib/types';
 import { authenticateUser, requirePermission } from '@/middlewares/role-auth';
 import { server } from '@/server/server';
 
@@ -16,8 +16,8 @@ import * as projectUsersService from './project-users.service';
 import {
   addProjectUserSchema,
   projectIdParamSchema,
+  projectUserParamSchema,
   projectUserResponseSchema,
-  removeProjectUserParamSchema,
   updateProjectUserRoleBodySchema,
 } from './project-users.types';
 
@@ -56,7 +56,8 @@ const getProjectUsersRoute = createRoute({
     ),
   },
   summary: 'Get project users',
-  description: 'Returns all users assigned to a project',
+  description:
+    'Returns all users assigned to a project, each with a display name and a status. A Project-Level User shows the name a manager gave them.',
 });
 
 server.openapi(getProjectUsersRoute, async (c) => {
@@ -143,7 +144,7 @@ const removeProjectUserRoute = createRoute({
     requireProjectAccess(PROJECT_ACTIONS.UPDATE, 'projectId'),
   ] as const,
   request: {
-    params: removeProjectUserParamSchema,
+    params: projectUserParamSchema,
   },
   responses: {
     [HttpStatusCodes.NO_CONTENT]: {
@@ -161,6 +162,10 @@ const removeProjectUserRoute = createRoute({
       createMessageObjectSchema(HttpStatusPhrases.NOT_FOUND),
       'Project or User not found'
     ),
+    [HttpStatusCodes.CONFLICT]: jsonContent(
+      createMessageObjectSchema(ErrorMessages.ACCESS_USER_NOT_REMOVABLE),
+      'A Project-Level User cannot be removed'
+    ),
     [HttpStatusCodes.INTERNAL_SERVER_ERROR]: jsonContent(
       createMessageObjectSchema(HttpStatusPhrases.INTERNAL_SERVER_ERROR),
       'Internal server error'
@@ -168,7 +173,7 @@ const removeProjectUserRoute = createRoute({
   },
   summary: 'Remove user from project',
   description:
-    'Removes a user from the project, auto-clearing any active chapter assignments. Manager only.',
+    'Removes a user from the project, auto-clearing any active chapter assignments. Manager only. A Project-Level User cannot be removed: revoke their access instead.',
 });
 
 server.openapi(removeProjectUserRoute, async (c) => {
@@ -192,7 +197,7 @@ const updateProjectUserRoleRoute = createRoute({
     requireProjectAccess(PROJECT_ACTIONS.UPDATE, 'projectId'),
   ] as const,
   request: {
-    params: removeProjectUserParamSchema,
+    params: projectUserParamSchema,
     body: jsonContentRequired(updateProjectUserRoleBodySchema, 'New role for the project user'),
   },
   responses: {
@@ -220,7 +225,7 @@ const updateProjectUserRoleRoute = createRoute({
   },
   summary: 'Update user role in project',
   description:
-    "Updates a project member's role. Manager only. Project Managers may not change their own role.",
+    "Updates a project member's role. The new role replaces every role they have in the project. Manager only. Project Managers may not change their own role.",
 });
 
 server.openapi(updateProjectUserRoleRoute, async (c) => {
