@@ -111,6 +111,7 @@ export const ErrorCode = {
   DBL_AUDIO_CHAPTER_NOT_FOUND: 'DBL_AUDIO_CHAPTER_NOT_FOUND',
   // Access Links (Project-Level Users)
   INVALID_ACCESS_LINK: 'INVALID_ACCESS_LINK',
+  OTHER_USER_SIGNED_IN: 'OTHER_USER_SIGNED_IN',
   ACCESS_LINKS_NOT_CONFIGURED: 'ACCESS_LINKS_NOT_CONFIGURED',
   ACCESS_USER_NOT_FOUND: 'ACCESS_USER_NOT_FOUND',
   ACCESS_USER_REVOKED: 'ACCESS_USER_REVOKED',
@@ -181,6 +182,7 @@ export const ErrorMessages: Record<ErrorCode, string> = {
   DBL_NOT_CONFIGURED: 'DBL API key is not configured',
   DBL_AUDIO_CHAPTER_NOT_FOUND: 'DBL audio chapter not found',
   INVALID_ACCESS_LINK: 'Invalid access link',
+  OTHER_USER_SIGNED_IN: 'Another user is signed in',
   ACCESS_LINKS_NOT_CONFIGURED: 'Access links are not configured',
   ACCESS_USER_NOT_FOUND: 'Project-Level User not found in this project',
   ACCESS_USER_REVOKED: 'This Project-Level User is revoked. Restore them first',
@@ -214,6 +216,7 @@ export const ErrorHttpStatus: Record<ErrorCode, number> = {
   DBL_NOT_CONFIGURED: 503,
   DBL_AUDIO_CHAPTER_NOT_FOUND: 404,
   INVALID_ACCESS_LINK: 401,
+  OTHER_USER_SIGNED_IN: 409,
   ACCESS_LINKS_NOT_CONFIGURED: 503,
   ACCESS_USER_NOT_FOUND: 404,
   ACCESS_USER_REVOKED: 409,
