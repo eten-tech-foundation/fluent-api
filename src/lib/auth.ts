@@ -186,8 +186,8 @@ export const auth = betterAuth({
   ],
 
   // ─── Hooks ───────────────────────────────────────────────────────
-  // After a successful email sign-in, extend the session to 60 days
-  // and stamp isMobile=true for Fluent mobile clients.
+  // After a successful sign-in, by email or by Access Link, extend the session
+  // to 60 days and stamp isMobile=true for Fluent mobile clients.
   hooks: {
     after: createAuthMiddleware(async (ctx) => {
       if (!ctx.path.startsWith('/sign-in')) return;

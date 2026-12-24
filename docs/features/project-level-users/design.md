@@ -31,7 +31,7 @@ A **Project-Level User** (PL User) has no email address and no password. They si
 | D15 | **Revoke:** sets `users.status = inactive`, deletes all of the user's sessions, and invalidates the link. **Restore:** sets status back to active and issues a **new** link.                                                                                                                                                                                                                                                   |
 | D16 | **Regenerate:** issues a new link, invalidates the old one, and deletes all existing sessions, so any device still holding the old link is cut off.                                                                                                                                                                                                                                                                            |
 | D17 | **No hard delete** in v1. Assignments, content edits and audit rows stay attributed to the user.                                                                                                                                                                                                                                                                                                                               |
-| D18 | **Session length** is the same as for normal web users (`BETTER_AUTH_SESSION_EXPIRY_SECONDS`, sliding). If a session expires, the user opens the link again.                                                                                                                                                                                                                                                                   |
+| D18 | **Session length** is the same as for normal web users (`BETTER_AUTH_SESSION_EXPIRY_SECONDS`, sliding), and in the mobile app the same as for other mobile users (60 days). If a session expires, the user opens the link again.                                                                                                                                                                                               |
 | D19 | **Terms acceptance.** On first sign-in, before anything else, a splash page introduces Fluent, links to the terms and privacy policy, and has a **Continue** button. Closing the tab counts as not accepting. Acceptance is stored as `users.termsAcceptedAt` and `users.termsVersion`, so changing the terms prompts again. In v1 this applies to PL Users only.                                                              |
 | D20 | **Create form** has a display name (required, unique among PL Users in the project, case-insensitive) and a role (Translator or Observer). The link and QR code appear as soon as the user is created. There are no other fields.                                                                                                                                                                                              |
 | D21 | **Another user already signed in.** If a different user is signed in in that browser (for example, a PM setting up the device), fluent-web asks "You're signed in as _X_. Continue as _Y_?" before replacing the session. If nobody is signed in, or the same user is, it signs in straight away.                                                                                                                              |
@@ -74,7 +74,7 @@ All endpoints are project-scoped and are authorized by a grant that includes PM 
 
 The reveal, regenerate, revoke, restore and PATCH routes take the `{userId}` of a PL User with a Translator or Observer role in the project; any other user gets 404. The create, reveal, regenerate and restore return the link with `Cache-Control: no-store`. Revoke returns 204, and the PATCH returns `{ user, role }`. A new role replaces every role the user has in the project. A display name another PL User of the project has gets 409. A revoked user gets 409 from every route but restore, and restore gets 409 for a user who is not revoked. Without `ACCESS_LINK_ENCRYPTION_KEY`, the routes that return a link answer 503. Regenerate, revoke and restore delete the user's sessions, and from then on a route that needs a signed-in user answers 401 to that session's cookie or bearer token.
 
-Auth plugin endpoint: `POST /api/auth/sign-in/access-link { token }`. It validates that the link is active and the user status is not `inactive`, creates a session, and then checks the link again: if a manager replaced or revoked it in the meantime, the session is deleted and the answer is the same 401 as for a revoked link. The endpoint is rate-limited like `/sign-in`. The response matches other sign-ins, so a bearer token is available later for mobile.
+Auth plugin endpoint: `POST /api/auth/sign-in/access-link { token }`. It validates that the link is active and the user status is not `inactive`, creates a session, and then checks the link again: if a manager replaced or revoked it in the meantime, the session is deleted and the answer is the same 401 as for a revoked link. The endpoint is rate-limited like `/sign-in`. The response matches the email sign-in, and a request from the mobile app gets a bearer token and a 60-day session.
 
 Changes to existing endpoints:
 
@@ -120,13 +120,11 @@ Changes to existing endpoints:
 
 ## Mobile follow-up (separate ticket)
 
-Authorization works unchanged on mobile. Sign-in needs these changes:
+Authorization works unchanged on mobile. The API side of the sign-in is ready: with the mobile headers, the Access Link endpoint returns a bearer token and opens the 60-day mobile session, and regenerating the link or revoking the user ends that session too. The contract is in [Access Link Sign-In](../authentication-migration/design.md#access-link-sign-in). The app still needs these changes:
 
 1. `LoginScreen` is email and password only. It needs a sign-in path through a deep link or an in-app QR scan.
 2. Accounts are keyed by email (`signInAddUser`). The account switcher must show the display name, not the synthetic email.
 3. Re-authenticating after a session expires asks for a password with the email locked. PL Users need a "scan or open your link again" prompt instead.
-4. The 60-day mobile session extension only fires on `/sign-in*` with mobile headers. D9's path keeps this working, but it needs a test.
-5. The sign-in must return a bearer token for mobile, not only a cookie and redirect.
 
 ## Acceptance criteria
 

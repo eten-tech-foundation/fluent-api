@@ -13,7 +13,10 @@ import {
   restoreAccessUser,
   revokeAccessUser,
 } from '@/domains/projects/access-users/access-users.service';
-import { withoutTable } from '@/domains/projects/access-users/access-users.test-fixtures';
+import {
+  nextAddress,
+  withoutTable,
+} from '@/domains/projects/access-users/access-users.test-fixtures';
 import env from '@/env';
 import { auth } from '@/lib/auth';
 import { ROLES } from '@/lib/roles';
@@ -50,14 +53,6 @@ const INVALID_LINK = { code: 'INVALID_ACCESS_LINK', message: 'Invalid access lin
 let ownProjectId: number;
 let siblingProjectId: number;
 let managerId: number;
-
-// BetterAuth limits sign-in attempts per address, so each request gets its own unless a
-// test is about that limit.
-let lastAddress = 0;
-function nextAddress(): string {
-  lastAddress += 1;
-  return `203.0.113.${lastAddress}`;
-}
 
 function signIn(token: string, address = nextAddress()) {
   return server.request('/api/auth/sign-in/access-link', {
