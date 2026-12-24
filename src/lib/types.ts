@@ -76,6 +76,7 @@ export const ErrorCode = {
   USER_NOT_IN_ORGANIZATION: 'USER_NOT_IN_ORGANIZATION',
   USER_HAS_ASSIGNED_CONTENT: 'USER_HAS_ASSIGNED_CONTENT',
   CHAPTER_LIMIT_EXCEEDED: 'CHAPTER_LIMIT_EXCEEDED',
+  TERMS_VERSION_NOT_CURRENT: 'TERMS_VERSION_NOT_CURRENT',
   // Workflow stage errors
   WORKFLOW_STAGE_NOT_FOUND: 'WORKFLOW_STAGE_NOT_FOUND',
   WORKFLOW_STAGE_LIMIT_REACHED: 'WORKFLOW_STAGE_LIMIT_REACHED',
@@ -164,6 +165,7 @@ export const ErrorMessages: Record<ErrorCode, string> = {
   USER_NOT_IN_ORGANIZATION: 'User does not belong to this organization',
   USER_HAS_ASSIGNED_CONTENT: 'User has content assigned and cannot be removed',
   CHAPTER_LIMIT_EXCEEDED: 'Chapter assignment limit exceeded',
+  TERMS_VERSION_NOT_CURRENT: 'This is not the current version of the terms',
   INVALID_REFERENCE: 'Invalid reference',
   INVALID_BIBLE_BOOKS: 'One or more requested books do not belong to the specified Bible',
   USFM_INVALID: 'File is not valid USFM',
@@ -236,6 +238,7 @@ export const ErrorHttpStatus: Record<ErrorCode, number> = {
   USER_NOT_IN_ORGANIZATION: 400,
   USER_HAS_ASSIGNED_CONTENT: 400,
   CHAPTER_LIMIT_EXCEEDED: 400,
+  TERMS_VERSION_NOT_CURRENT: 409,
   INVALID_REFERENCE: 400,
   INVALID_BIBLE_BOOKS: 400,
   USFM_INVALID: 400,

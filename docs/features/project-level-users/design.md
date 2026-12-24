@@ -58,6 +58,16 @@ A **Project-Level User** (PL User) has no email address and no password. They si
 
 - The token is 32 random bytes, base64url-encoded. Validation looks up the row by `tokenLookupHash` (an HMAC of the token using the server secret). Retrieval decrypts `tokenCiphertext` with a dedicated key, `ACCESS_LINK_ENCRYPTION_KEY`.
 
+### Terms acceptance
+
+- One version covers the terms and the privacy policy. It is `CURRENT_TERMS_VERSION`, in `src/domains/users/terms-acceptance/terms-acceptance.constants.ts`: the day their text was added to fluent-web.
+- To change the terms, put the new text live in fluent-web first, then change the version. In the other order, people would accept the new version while reading the old text.
+- `POST /users/me/terms-acceptance` writes to the caller's own row only. Sending the current version again returns the date it was first accepted and changes nothing. Any other version gets 409.
+- `GET /users/email/{email}`, where clients load the signed-in user (D11), adds `termsAcceptedAt`, `termsVersion` and `currentTermsVersion` to the caller's own profile and to nobody else's. The first two are null until the first acceptance.
+- A client asks while `termsVersion` is not `currentTermsVersion`. It sends the `currentTermsVersion` its screen was opened with, even if the profile was loaded again since then. On a 409 it loads the profile and asks again.
+- Only the latest acceptance is kept.
+- Asking is the client's job (D19). The other endpoints work the same before and after the acceptance.
+
 ### API
 
 All endpoints are project-scoped and are authorized by a grant that includes PM powers (D6). They live under `/projects/{projectId}/access-users`.

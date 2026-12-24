@@ -83,6 +83,15 @@ export const updateActiveOrgRequestSchema = z.object({
   orgId: z.number().int(),
 });
 
+// The three terms fields are only in the caller's own profile.
+export const userProfileResponseSchema = userResponseSchema.extend({
+  termsAcceptedAt: z.date().nullable().optional(),
+  termsVersion: z.string().nullable().optional(),
+  currentTermsVersion: z.string().optional(),
+});
+
+export type UserProfileResponse = z.infer<typeof userProfileResponseSchema>;
+
 // Const enumerations
 
 export const USER_ACTIONS = {

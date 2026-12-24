@@ -51,7 +51,13 @@ const baseUser = {
 
 /** A `users` row. Pass only the values the test depends on. */
 export function makeUser(overrides: Partial<User> = {}): User {
-  return { ...baseUser, authUserId: null, ...overrides };
+  return {
+    ...baseUser,
+    authUserId: null,
+    termsAcceptedAt: null,
+    termsVersion: null,
+    ...overrides,
+  };
 }
 
 /** A user as the API returns it. Pass only the values the test depends on. */
