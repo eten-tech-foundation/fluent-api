@@ -344,6 +344,8 @@ export function canAssignRole(
 
 `canAssignRole` takes `orgId` and `projectId` as given. On `POST /users` and `POST /users/invite`, `requireUserAccess(CREATE)` first checks that a given `projectId` belongs to `orgId`; a missing project and a project of another organization both return `404 Project not found`. When `canAssignRole` then refuses the role (for example `Org Member` with a `projectId`), the request returns `403 Forbidden: Insufficient privileges to assign this role.` Both checks run before any user or grant is written.
 
+A Project-Level User can only be a `Project Translator` or a `Project Observer`, in the project they were created in. Once the checks above pass, `POST /users/invite`, `POST /projects/{projectId}/users` and `PATCH /organizations/{orgId}/users/{userId}` answer `409` for one, and `PATCH /projects/{projectId}/users/{userId}` answers `409` to any other role, and to any role once the user is revoked. Nothing is written.
+
 ---
 
 ## Domain Policies
@@ -524,6 +526,8 @@ Defined in [`src/lib/services/auth/auth.service.ts`](../src/lib/services/auth/au
 2. grantRole(userId, orgId, projectId, roleId) — inviter-specified role
 3. sendExistingUserOrgInviteEmail() — notification email with login link
 ```
+
+A Project-Level User is refused with `409` before step 1.
 
 No user records are created or rolled back. The `grantRole` call uses `onConflictDoNothing`, so re-inviting a user who already holds that role is a no-op.
 

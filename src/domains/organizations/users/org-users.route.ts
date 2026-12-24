@@ -90,7 +90,7 @@ const listOrgUsersRoute = createRoute({
   },
   summary: 'List users in an organization',
   description:
-    'Returns every member of the org with their role grants filtered to this org. Requires an org-scoped or global user:view grant — a project-pinned grant does not apply.',
+    'Returns the members of the org with their role grants filtered to this org. Requires an org-scoped or global user:view grant — a project-pinned grant does not apply. Project-Level Users are left out: the user list of their project shows them.',
 });
 
 server.openapi(listOrgUsersRoute, async (c) => {
@@ -207,6 +207,10 @@ const updateOrgUserRoleRoute = createRoute({
       createMessageObjectSchema('Forbidden'),
       'Insufficient privileges to assign this role, or self-role-change attempted'
     ),
+    [HttpStatusCodes.CONFLICT]: jsonContent(
+      createMessageObjectSchema(ErrorMessages.ACCESS_USER_ROLE_NOT_ALLOWED),
+      'A Project-Level User cannot be given an org-level role'
+    ),
     [HttpStatusCodes.INTERNAL_SERVER_ERROR]: jsonContent(
       createMessageObjectSchema(HttpStatusPhrases.INTERNAL_SERVER_ERROR),
       'Internal server error'
@@ -214,7 +218,7 @@ const updateOrgUserRoleRoute = createRoute({
   },
   summary: 'Update org-level role for a user',
   description:
-    'Changes the org-level role of an existing org member. Org-level roles only (D1): project roles remain project-scoped and are never touched. "Org Member" demotes — it deletes the org-level role row while keeping the membership anchor and all project-scoped grants. A caller may not change their own role (D2).',
+    'Changes the org-level role of an existing org member. Org-level roles only (D1): project roles remain project-scoped and are never touched. "Org Member" demotes — it deletes the org-level role row while keeping the membership anchor and all project-scoped grants. A caller may not change their own role (D2). A Project-Level User can only be a Translator or Observer, in the project they were created in, so changing their org-level role returns 409.',
 });
 
 server.openapi(updateOrgUserRoleRoute, async (c) => {

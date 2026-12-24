@@ -20,6 +20,7 @@ import * as repo from './org-users.repository';
  *   always retains at least one.
  * - The target must already belong to the org (any grant row counts as
  *   membership, matching addProjectUsers' check).
+ * - A Project-Level User cannot be given an org-level role.
  */
 export async function updateOrgUserRole(
   callerId: number,
@@ -31,9 +32,16 @@ export async function updateOrgUserRole(
     return err(ErrorCode.FORBIDDEN);
   }
 
-  const memberIds = await getUserIdsInOrg(orgId, [userId]);
+  const [memberIds, userResult] = await Promise.all([
+    getUserIdsInOrg(orgId, [userId]),
+    usersService.getUsersByIds([userId]),
+  ]);
   if (!memberIds.has(userId)) {
     return err(ErrorCode.USER_NOT_IN_ORGANIZATION);
+  }
+  if (!userResult.ok) return userResult;
+  if (userResult.data[0]?.kind === USER_KINDS.PROJECT_LEVEL) {
+    return err(ErrorCode.ACCESS_USER_ROLE_NOT_ALLOWED);
   }
 
   const result = await repo.updateOrgUserRole(orgId, userId, roleId, callerId);

@@ -4,6 +4,7 @@ import type { Result } from '@/lib/types';
 
 import { db } from '@/db';
 import { active_chapter_editors, users } from '@/db/schema';
+import { displayNameOf } from '@/domains/users/users.types';
 import { STALE_THRESHOLD_MINUTES } from '@/lib/constants';
 import { logger } from '@/lib/logger';
 import { err, ErrorCode, ok } from '@/lib/types';
@@ -49,6 +50,8 @@ export async function upsertAndQueryFirstEditor(
         .select({
           userId: active_chapter_editors.userId,
           username: users.username,
+          firstName: users.firstName,
+          kind: users.kind,
           startedAt: active_chapter_editors.startedAt,
         })
         .from(active_chapter_editors)
@@ -64,7 +67,7 @@ export async function upsertAndQueryFirstEditor(
       const isFirst = firstEditor.userId === userId;
       return ok({
         isFirstEditor: isFirst,
-        firstEditorName: isFirst ? null : firstEditor.username,
+        firstEditorName: isFirst ? null : displayNameOf(firstEditor),
       });
     });
   } catch (error) {

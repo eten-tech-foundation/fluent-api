@@ -12,7 +12,7 @@ import env from '@/env';
 import { auth } from '@/lib/auth';
 import { insertAuthUser } from '@/lib/services/auth/auth-records.service';
 import { sendExistingUserOrgInviteEmail } from '@/lib/services/notifications/mailgun.service';
-import { ErrorCode } from '@/lib/types';
+import { err, ErrorCode } from '@/lib/types';
 
 export interface UserInvitationResult {
   user: UserResponse;
@@ -166,6 +166,9 @@ export async function inviteExistingUserToOrg(
   input: ExistingUserInviteInput
 ): Promise<Result<UserInvitationResult>> {
   const { existingUser, orgId, projectId, roleId, createdBy, orgName, inviterName } = input;
+  if (existingUser.kind === schema.USER_KINDS.PROJECT_LEVEL) {
+    return err(ErrorCode.ACCESS_USER_ROLE_NOT_ALLOWED);
+  }
 
   try {
     // 1. Anchor row — marks org membership with zero-permission Org Member role

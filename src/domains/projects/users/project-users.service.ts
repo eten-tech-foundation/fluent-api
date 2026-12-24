@@ -7,8 +7,10 @@ import { USER_KINDS } from '@/db/schema';
 import { runInTransaction } from '@/db/transaction';
 import * as chapterAssignmentService from '@/domains/chapter-assignments/chapter-assignments.service';
 import { CHAPTER_ASSIGNMENT_STATUS } from '@/domains/chapter-assignments/chapter-assignments.types';
+import { ACCESS_USER_ROLES } from '@/domains/projects/access-users/access-users.types';
 import { getRoleId, getUserIdsInOrg } from '@/domains/user-roles/user-roles.service';
 import * as usersService from '@/domains/users/users.service';
+import { displayNameOf } from '@/domains/users/users.types';
 import { handleConstraintError } from '@/lib/db-errors';
 import { logger } from '@/lib/logger';
 import { isProjectRole, ROLES } from '@/lib/roles';
@@ -43,11 +45,6 @@ function resolveEffectiveProjectGrant(
   return [...byUser.values()];
 }
 
-// A Project-Level User has no real username, so the list shows the name a manager gave them.
-function displayNameOf(user: Pick<UserResponse, 'kind' | 'firstName' | 'username'>): string {
-  return user.kind === USER_KINDS.PROJECT_LEVEL ? (user.firstName ?? user.username) : user.username;
-}
-
 export async function getProjectUsers(projectId: number): Promise<Result<ProjectUserRecord[]>> {
   const result = await repo.getProjectUsers(projectId);
   if (!result.ok) return result;
@@ -58,6 +55,7 @@ export async function getProjectUsers(projectId: number): Promise<Result<Project
       userId: r.userId,
       displayName: displayNameOf(r),
       status: r.status,
+      kind: r.kind,
       roleID: r.roleId,
       roleName: r.roleName,
       createdAt: r.createdAt,
@@ -65,12 +63,13 @@ export async function getProjectUsers(projectId: number): Promise<Result<Project
   );
 }
 
-// Grants the role after checking the project, the users' org membership and the role, in
-// that order. Any thrown error becomes a Result here.
+// Grants the role after checking the project, the users' org membership, their kind and the
+// role, in that order. Any thrown error becomes a Result here.
 async function grantProjectRole(
   createdBy: number,
   projectId: number,
   userIds: number[],
+  users: UserResponse[],
   roleId: number,
   roleName: string
 ): Promise<
@@ -94,6 +93,10 @@ async function grantProjectRole(
     const nonMember = userIds.find((id) => !memberIds.has(id));
     if (nonMember) {
       return err(ErrorCode.USER_NOT_FOUND);
+    }
+    // A Project-Level User gets their one project grant when they are created.
+    if (users.some((user) => user.kind === USER_KINDS.PROJECT_LEVEL)) {
+      return err(ErrorCode.ACCESS_USER_ROLE_NOT_ALLOWED);
     }
 
     // Validate that the provided roleId is one of the three project-level roles
@@ -137,7 +140,14 @@ export async function addProjectUsers(
   const missingId = userIds.find((id) => !foundIds.has(id));
   if (missingId) return err(ErrorCode.USER_NOT_FOUND);
 
-  const insertResult = await grantProjectRole(createdBy, projectId, userIds, roleId, roleName);
+  const insertResult = await grantProjectRole(
+    createdBy,
+    projectId,
+    userIds,
+    usersResult.data,
+    roleId,
+    roleName
+  );
   if (!insertResult.ok) return insertResult;
 
   const userMap = new Map(usersResult.data.map((u) => [u.id, u]));
@@ -147,6 +157,7 @@ export async function addProjectUsers(
       ...row,
       displayName: displayNameOf(userMap.get(row.userId)!),
       status: userMap.get(row.userId)!.status,
+      kind: userMap.get(row.userId)!.kind,
       roleID: row.roleId,
       roleName: row.roleName,
     }))
@@ -206,16 +217,19 @@ async function clearUserAssignmentsAndRecordHistory(
   }
 }
 
+// Someone who is not in this project is left to the 404 of the queries.
+function isAccessUserOfProject(user: UserResponse | undefined, projectId: number): boolean {
+  return (
+    user?.kind === USER_KINDS.PROJECT_LEVEL &&
+    (user.orgGrants?.some((grant) => grant.projectId === projectId) ?? false)
+  );
+}
+
 export async function removeProjectUser(projectId: number, userId: number): Promise<Result<void>> {
   const userResult = await usersService.getUsersByIds([userId]);
   if (!userResult.ok) return err(ErrorCode.INTERNAL_ERROR);
   // Revoking is how a Project-Level User loses access; the grant and the history stay.
-  // Someone who is not in this project falls through to the 404.
-  const user = userResult.data[0];
-  if (
-    user?.kind === USER_KINDS.PROJECT_LEVEL &&
-    user.orgGrants?.some((grant) => grant.projectId === projectId)
-  ) {
+  if (isAccessUserOfProject(userResult.data[0], projectId)) {
     return err(ErrorCode.ACCESS_USER_NOT_REMOVABLE);
   }
 
@@ -269,7 +283,8 @@ async function changeProjectUserRole(
   projectId: number,
   userId: number,
   roleId: number,
-  roleName: string
+  roleName: string,
+  isAccessUser: boolean
 ) {
   try {
     // Validate that the provided roleId is one of the three project-level roles
@@ -286,6 +301,7 @@ async function changeProjectUserRole(
     return await runInTransaction(async (tx) => {
       const user = await repo.lockUser(userId, tx);
       if (!user) return err(ErrorCode.USER_NOT_FOUND);
+      if (isAccessUser && user.status === 'inactive') return err(ErrorCode.ACCESS_USER_REVOKED);
 
       const updated = await applyProjectRole(projectId, userId, roleId, roleName, tx);
       return updated.ok ? ok({ grant: updated.data, user }) : updated;
@@ -311,7 +327,16 @@ export async function updateProjectUserRole(
     return err(ErrorCode.FORBIDDEN);
   }
 
-  const result = await changeProjectUserRole(projectId, userId, roleId, roleName);
+  const userResult = await usersService.getUsersByIds([userId]);
+  if (!userResult.ok) return err(ErrorCode.INTERNAL_ERROR);
+
+  const isAccessUser = isAccessUserOfProject(userResult.data[0], projectId);
+  const allowedRoles: readonly string[] = ACCESS_USER_ROLES;
+  if (isAccessUser && !allowedRoles.includes(roleName)) {
+    return err(ErrorCode.ACCESS_USER_ROLE_NOT_ALLOWED);
+  }
+
+  const result = await changeProjectUserRole(projectId, userId, roleId, roleName, isAccessUser);
   if (!result.ok) return result;
 
   const { grant, user } = result.data;
@@ -319,6 +344,7 @@ export async function updateProjectUserRole(
     ...grant,
     displayName: displayNameOf(user),
     status: user.status,
+    kind: user.kind,
     roleID: grant.roleId,
   });
 }

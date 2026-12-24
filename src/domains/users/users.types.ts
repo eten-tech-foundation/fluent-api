@@ -2,7 +2,7 @@ import { z } from '@hono/zod-openapi';
 
 import type { insertUsersSchema, patchUsersSchema, selectUsersSchema } from '@/db/schema';
 
-import { userKindEnum } from '@/db/schema';
+import { USER_KINDS, userKindEnum } from '@/db/schema';
 
 // ─── DB-derived types ─────────────────────────────────────────────────────────
 
@@ -45,6 +45,11 @@ export const userResponseSchema = z.object({
 });
 
 export type UserResponse = z.infer<typeof userResponseSchema>;
+
+// A Project-Level User has no real username, so they are shown by the name a manager gave them.
+export function displayNameOf(user: Pick<UserResponse, 'kind' | 'firstName' | 'username'>): string {
+  return user.kind === USER_KINDS.PROJECT_LEVEL ? (user.firstName ?? user.username) : user.username;
+}
 
 export const createUserRequestSchema = z.object({
   username: z.string().min(1).max(100),

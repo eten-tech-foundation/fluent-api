@@ -43,6 +43,32 @@ describe('org-users service', () => {
   });
 
   describe('updateOrgUserRole', () => {
+    beforeEach(() => {
+      vi.mocked(usersService.getUsersByIds).mockResolvedValue(ok([updatedUser]));
+    });
+
+    it('refuses a Project-Level User', async () => {
+      vi.mocked(getUserIdsInOrg).mockResolvedValue(new Set([TARGET]));
+      vi.mocked(usersService.getUsersByIds).mockResolvedValue(
+        ok([makeUserResponse({ id: TARGET, kind: 'project_level' })])
+      );
+
+      const result = await updateOrgUserRole(CALLER, ORG, TARGET, ROLE_ID);
+
+      expect(result).toEqual(err(ErrorCode.ACCESS_USER_ROLE_NOT_ALLOWED));
+      expect(repo.updateOrgUserRole).not.toHaveBeenCalled();
+    });
+
+    it('returns a failed lookup as it is', async () => {
+      vi.mocked(getUserIdsInOrg).mockResolvedValue(new Set([TARGET]));
+      vi.mocked(usersService.getUsersByIds).mockResolvedValue(err(ErrorCode.INTERNAL_ERROR));
+
+      const result = await updateOrgUserRole(CALLER, ORG, TARGET, ROLE_ID);
+
+      expect(result).toEqual(err(ErrorCode.INTERNAL_ERROR));
+      expect(repo.updateOrgUserRole).not.toHaveBeenCalled();
+    });
+
     it('rejects a caller changing their own org-level role (D2)', async () => {
       const result = await updateOrgUserRole(CALLER, ORG, CALLER, ROLE_ID);
 

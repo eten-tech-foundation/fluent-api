@@ -91,7 +91,7 @@ BetterAuth uses a specific salted hashing format. Standard `bcrypt` hashes gener
 
 ### Invitations
 
-The system supports magic links for invitations. This can be triggered via the `magicLink` plugin in the backend `src/lib/auth.ts`.
+The system supports magic links for invitations. This can be triggered via the `magicLink` plugin in the backend `src/lib/auth.ts`. No magic link is sent to a Project-Level User.
 
 ---
 
@@ -228,7 +228,7 @@ User-Agent: fluent-mobile
 }
 ```
 
-The server will send a password reset email. No Bearer token is required for this endpoint.
+The server sends a password reset email, unless no account has that address or it belongs to a Project-Level User. The response is the same in every case. No Bearer token is required for this endpoint.
 
 ### Axios Interceptor Example
 

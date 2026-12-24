@@ -57,7 +57,7 @@ const getProjectUsersRoute = createRoute({
   },
   summary: 'Get project users',
   description:
-    'Returns all users assigned to a project, each with a display name and a status. A Project-Level User shows the name a manager gave them.',
+    'Returns all users assigned to a project, each with a display name, a status and a kind. A Project-Level User shows the name a manager gave them.',
 });
 
 server.openapi(getProjectUsersRoute, async (c) => {
@@ -91,7 +91,7 @@ const addProjectUsersRoute = createRoute({
     ),
     [HttpStatusCodes.CONFLICT]: jsonContent(
       createMessageObjectSchema('Conflict'),
-      'User already in project'
+      'User already in project, or one of the users is a Project-Level User'
     ),
     [HttpStatusCodes.NOT_FOUND]: jsonContent(
       createMessageObjectSchema('Not Found'),
@@ -111,7 +111,8 @@ const addProjectUsersRoute = createRoute({
     ),
   },
   summary: 'Bulk add users to project',
-  description: 'Adds multiple users to the project in one request. Manager only.',
+  description:
+    'Adds multiple users to the project in one request. Manager only. A Project-Level User can only be a Translator or Observer, in the project they were created in, so a request that names one returns 409 and adds nobody.',
 });
 
 server.openapi(addProjectUsersRoute, async (c) => {
@@ -218,6 +219,10 @@ const updateProjectUserRoleRoute = createRoute({
       createMessageObjectSchema(HttpStatusPhrases.NOT_FOUND),
       'Project, User, or Role not found'
     ),
+    [HttpStatusCodes.CONFLICT]: jsonContent(
+      createMessageObjectSchema(ErrorMessages.ACCESS_USER_ROLE_NOT_ALLOWED),
+      'A Project-Level User is revoked, or the role is not Translator or Observer'
+    ),
     [HttpStatusCodes.INTERNAL_SERVER_ERROR]: jsonContent(
       createMessageObjectSchema(HttpStatusPhrases.INTERNAL_SERVER_ERROR),
       'Internal server error'
@@ -225,7 +230,7 @@ const updateProjectUserRoleRoute = createRoute({
   },
   summary: 'Update user role in project',
   description:
-    "Updates a project member's role. The new role replaces every role they have in the project. Manager only. Project Managers may not change their own role.",
+    "Updates a project member's role. The new role replaces every role they have in the project. Manager only. Project Managers may not change their own role. A Project-Level User can only be a Translator or Observer, in the project they were created in.",
 });
 
 server.openapi(updateProjectUserRoleRoute, async (c) => {

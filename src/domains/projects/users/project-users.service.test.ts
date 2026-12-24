@@ -133,6 +133,7 @@ describe('project-users service', () => {
             projectId,
             userId: 10,
             displayName: 'alice',
+            kind: 'standard',
             status: 'verified',
             roleID: 3,
             roleName: 'Project Translator',
@@ -142,6 +143,7 @@ describe('project-users service', () => {
             projectId,
             userId: 20,
             displayName: 'bob',
+            kind: 'standard',
             status: 'invited',
             roleID: 4,
             roleName: 'Project Observer',
@@ -338,6 +340,7 @@ describe('project-users service', () => {
             roleName,
             createdAt: null,
             displayName: 'alice',
+            kind: 'standard',
             status: 'verified',
             roleID: roleId,
           },
@@ -348,6 +351,7 @@ describe('project-users service', () => {
             roleName,
             createdAt: null,
             displayName: 'bob',
+            kind: 'standard',
             status: 'verified',
             roleID: roleId,
           },
@@ -366,6 +370,7 @@ describe('project-users service', () => {
     beforeEach(() => {
       vi.clearAllMocks();
       givenProjectRoles();
+      vi.mocked(usersService.getUsersByIds).mockResolvedValue(ok([userResponse(userId, 'alice')]));
       vi.mocked(repo.lockUser).mockResolvedValue(userResponse(userId, 'alice'));
     });
 
@@ -378,6 +383,7 @@ describe('project-users service', () => {
     });
 
     it('returns USER_NOT_FOUND if the target userId does not exist', async () => {
+      vi.mocked(usersService.getUsersByIds).mockResolvedValue(ok([]));
       vi.mocked(repo.lockUser).mockResolvedValue(null);
 
       const result = await updateProjectUserRole(createdBy, projectId, userId, roleId, roleName);
@@ -468,6 +474,8 @@ describe('project-users service', () => {
       vi.mocked(repo.updateProjectUserRole).mockResolvedValue(
         ok({ projectId, userId, roleId, roleName, createdAt: null })
       );
+      // Deactivated after the first read: the answer has the status of the locked row.
+      vi.mocked(repo.lockUser).mockResolvedValue(grantRow({ status: 'inactive' }));
 
       const result = await updateProjectUserRole(createdBy, projectId, userId, roleId, roleName);
 
@@ -480,7 +488,8 @@ describe('project-users service', () => {
           roleName,
           createdAt: null,
           displayName: 'alice',
-          status: 'verified',
+          kind: 'standard',
+          status: 'inactive',
           roleID: roleId,
         });
       }

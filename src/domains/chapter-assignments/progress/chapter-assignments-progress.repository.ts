@@ -2,6 +2,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import type { Provider } from '@/domains/bible-provider-resources/bible-provider-resources.types';
+import type { UserResponse } from '@/domains/users/users.types';
 import type { DbTransaction, Result } from '@/lib/types';
 
 import { db } from '@/db';
@@ -19,6 +20,7 @@ import {
   users,
 } from '@/db/schema';
 import { bibleKey } from '@/domains/bible-provider-resources/bible-provider-resources.identity';
+import { displayNameOf } from '@/domains/users/users.types';
 import { VERSE_AUDIO_CONFLICT_STATUS } from '@/domains/verse-audio/verse-audio.types';
 import { logger } from '@/lib/logger';
 import { err, ErrorCode, ok } from '@/lib/types';
@@ -26,10 +28,18 @@ import { err, ErrorCode, ok } from '@/lib/types';
 import type { ChapterAssignmentProgressInfo } from '../chapter-assignments.types';
 import type { ChapterAssignmentsProgressFilters } from './chapter-assignments-progress.types';
 
+type AssignmentPerson = Pick<UserResponse, 'kind' | 'firstName' | 'username'> | null;
+
 type AssignmentProgressRow = Omit<
   ChapterAssignmentProgressInfo,
-  'textBibleKey' | 'selectedRecordingKey' | 'stageEnteredAt'
+  | 'textBibleKey'
+  | 'selectedRecordingKey'
+  | 'stageEnteredAt'
+  | 'assignedUserDisplayName'
+  | 'peerCheckerDisplayName'
 > & {
+  assignedUser: AssignmentPerson;
+  peerChecker: AssignmentPerson;
   textBibleProvider: Provider;
   textBibleExternalId: string | null;
   selectedRecordingId: number | null;
@@ -43,6 +53,8 @@ type AssignmentProgressWithoutStageEnteredAt = Omit<
 >;
 
 function toAssignmentProgressInfo({
+  assignedUser,
+  peerChecker,
   textBibleProvider,
   textBibleExternalId,
   selectedRecordingId,
@@ -52,6 +64,8 @@ function toAssignmentProgressInfo({
 }: AssignmentProgressRow): AssignmentProgressWithoutStageEnteredAt {
   return {
     ...row,
+    assignedUserDisplayName: assignedUser && displayNameOf(assignedUser),
+    peerCheckerDisplayName: peerChecker && displayNameOf(peerChecker),
     textBibleKey:
       textBibleExternalId === null
         ? null
@@ -133,9 +147,19 @@ export async function findAssignmentsProgress(
             Number
           ),
         assignedUserId: chapter_assignments.assignedUserId,
-        assignedUserDisplayName: assignedUser.username,
+        // username comes first: Drizzle reads the whole object as null when its first column
+        // is null, and firstName can be null for a person who exists.
+        assignedUser: {
+          username: assignedUser.username,
+          firstName: assignedUser.firstName,
+          kind: assignedUser.kind,
+        },
         peerCheckerId: chapter_assignments.peerCheckerId,
-        peerCheckerDisplayName: peerChecker.username,
+        peerChecker: {
+          username: peerChecker.username,
+          firstName: peerChecker.firstName,
+          kind: peerChecker.kind,
+        },
         submittedTime: chapter_assignments.submittedTime,
         createdAt: chapter_assignments.createdAt,
         updatedAt: chapter_assignments.updatedAt,
@@ -221,8 +245,8 @@ export async function findAssignmentsProgress(
         sourceLang.langCodeIso6393,
         books.code,
         books.eng_display_name,
-        assignedUser.username,
-        peerChecker.username
+        assignedUser.id,
+        peerChecker.id
       )
       .orderBy(projects.name, books.eng_display_name, chapter_assignments.chapterNumber);
 

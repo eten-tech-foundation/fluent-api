@@ -80,7 +80,7 @@ const forgetPasswordRoute = createRoute({
   responses: {
     [HttpStatusCodes.OK]: jsonContent(
       z.object({ message: z.string() }),
-      'Password reset email sent'
+      'Request accepted. The answer is the same whether or not an email goes out'
     ),
     [HttpStatusCodes.BAD_REQUEST]: jsonContent(
       createMessageObjectSchema('Bad Request'),
@@ -89,7 +89,7 @@ const forgetPasswordRoute = createRoute({
   },
   summary: 'Request Password Reset',
   description:
-    'Sends a password reset email to the provided address. Works with Bearer token authentication for mobile clients.',
+    'Sends a password reset email to the provided address, unless no account has that address or it belongs to a Project-Level User. The response is the same in every case. Works with Bearer token authentication for mobile clients.',
 });
 
 server.openapi(forgetPasswordRoute, async (c) => {

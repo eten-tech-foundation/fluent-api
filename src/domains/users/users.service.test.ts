@@ -58,7 +58,9 @@ describe('user Service Functions', () => {
   describe('getAllUsers', () => {
     it('should return all users mapped to response shape', async () => {
       const mockUsers = [mockUser];
-      (db.select as any).mockReturnValue({ from: vi.fn().mockResolvedValue(mockUsers) });
+      (db.select as any).mockReturnValue({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(mockUsers) }),
+      });
 
       const result = await getAllUsers();
 
@@ -67,7 +69,9 @@ describe('user Service Functions', () => {
 
     it('should return an error result if db call throws', async () => {
       (db.select as any).mockReturnValue({
-        from: vi.fn().mockRejectedValue(new Error('DB error')),
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockRejectedValue(new Error('DB error')),
+        }),
       });
 
       const result = await getAllUsers();
