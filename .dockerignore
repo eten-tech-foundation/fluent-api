@@ -95,6 +95,7 @@ Thumbs.db
 
 # Test files
 test
+tests/license-reviewer
 **/*.test.ts
 **/*.spec.ts
 

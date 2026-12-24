@@ -1,0 +1,160 @@
+#save-reviewer-label {
+  width: min(100%, 25rem);
+}
+#save-reviewer {
+  width: min(100%, 28ch);
+}
+.save-actions {
+  align-items: center;
+}
+#save-readiness[data-busy='true']::before,
+#practice-preview-result[data-busy='true']::before {
+  content: '';
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-inline-end: 0.45rem;
+  border: 2px solid #acc2ce;
+  border-top-color: #164f6e;
+  border-radius: 50%;
+  animation: save-spin 0.8s linear infinite;
+}
+@keyframes save-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #save-readiness[data-busy='true']::before,
+  #practice-preview-result[data-busy='true']::before {
+    animation: none;
+  }
+}
+#changes-drawer {
+  margin: 0 0 0 auto;
+  height: 100dvh;
+  max-height: 100dvh;
+  width: min(44rem, 100%);
+  max-width: 100%;
+  padding: 1.25rem;
+  border: 0;
+  border-inline-start: 1px solid #9db8c7;
+  overflow-wrap: anywhere;
+}
+#changes-drawer header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+#changes-drawer pre,
+#preview-hashes,
+#receipt-hashes {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.change-field {
+  border-inline-start: 2px solid #bbccd5;
+  margin-block: 1rem;
+  padding-inline-start: 0.75rem;
+}
+.change-field h4,
+.change-field dl,
+.change-field dd,
+.change-field pre {
+  margin: 0;
+}
+.change-field dt {
+  margin-block-start: 0.35rem;
+  font-weight: bold;
+}
+
+.action-feedback:not(:empty) {
+  border-inline-start: 3px solid #245773;
+  padding: 0.3rem 0.55rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* Keep Save feedback at the existing line height above the report controls. */
+:is(#save-readiness, #save-result, #changes-availability).action-feedback:not(:empty) {
+  padding-block: 0;
+}
+
+.action-feedback[data-state='busy'] {
+  border-color: #af7713;
+  background: #fff9e8;
+}
+
+.action-feedback[data-state='ready'] {
+  border-color: #357753;
+}
+
+.action-feedback[data-state='error'] {
+  border-color: #a63730;
+  background: #fff3ef;
+}
+
+.download-trigger + .action-feedback {
+  display: inline-block;
+  max-inline-size: 100%;
+  margin: 0.25rem 0;
+  vertical-align: top;
+}
+
+.download-trigger {
+  vertical-align: top;
+}
+
+.download-trigger::after {
+  content: '';
+  display: inline-block;
+  width: 0.75em;
+  height: 0.75em;
+  margin-inline-start: 0.45em;
+  border: 2px solid transparent;
+  border-radius: 50%;
+}
+
+.download-trigger[aria-disabled='true'] {
+  background: #d8e0e4;
+  color: #4e606b;
+  cursor: wait;
+}
+
+.download-trigger[aria-disabled='true']::after {
+  border-color: #acc2ce;
+  border-top-color: #164f6e;
+  animation: save-spin 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .download-trigger[aria-disabled='true']::after {
+    animation: none;
+  }
+}
+
+:where(
+    #report-write,
+    #stop,
+    #reconcile-save,
+    #source-inspect,
+    #source-resolution button,
+    .review-editor button
+  )[aria-busy='true']::after {
+  content: '';
+  display: inline-block;
+  width: 0.75em;
+  height: 0.75em;
+  margin-inline-start: 0.45em;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: save-spin 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button[aria-busy='true']::after {
+    animation: none;
+  }
+}

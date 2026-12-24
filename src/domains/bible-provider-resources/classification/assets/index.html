@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>License workbench · Load</title>
+    <link rel="stylesheet" href="./app.css" />
+    <link rel="stylesheet" href="./review.css" />
+    <link rel="stylesheet" href="./save.css" />
+    <script type="module" src="./help.js"></script>
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <p id="ai-key" role="alert" hidden>GOOGLE_AI_API_KEY not set. AI assessment not available.</p>
+    <main>
+      <header>
+        <p class="eyebrow">Local developer tool</p>
+        <h1>License workbench</h1>
+        <p>Load a source to prepare free evidence and review its classifications.</p>
+      </header>
+      <nav aria-label="Workflow stages">
+        <ol>
+          <li><a href="?stage=load" data-route="load" aria-current="page">Load</a></li>
+          <li>
+            <a data-route="ai" aria-disabled="true" aria-describedby="ai-state">AI classification</a
+            ><small id="ai-state">No AI work needed</small>
+          </li>
+          <li><a href="?stage=review" data-route="review">Review</a></li>
+          <li><a href="?stage=save" data-route="save">Save</a></li>
+        </ol>
+      </nav>
+      <section id="practice-banner" class="notice" hidden aria-label="Practice mode">
+        <strong>Offline practice · JSON → JSON only</strong>
+        <p>Load copies the source into private scratch. The source stays unchanged.</p>
+        <p>Scratch saves remain incomplete. No model, database or attestation is available.</p>
+        <p id="practice-location">
+          Load allocates scratch. Restart for a fresh session. Discard scratch when finished.
+        </p>
+      </section>
+      <section id="workflow" aria-labelledby="setup-heading">
+        <h2 id="setup-heading" tabindex="-1">Load</h2>
+        <p id="stage-instructions">Choose a source and load its free evidence.</p>
+
+        <p id="shared-review-wait" class="notice" role="status" hidden>
+          Load your source to open the requested review.
+        </p>
+        <details data-stage="load" id="shared-review" hidden>
+          <summary>Open a shared review</summary>
+          <form id="shared-review-form">
+            <label>Shared review address <input name="address" type="url" required /></label>
+            <p>You can use an address from a different local port. It opens against your source.</p>
+            <button type="submit">Open review</button>
+          </form>
+        </details>
+
+        <form id="setup" novalidate hidden>
+          <div class="fields">
+            <label data-stage="load"
+              >Source
+              <select name="source" required>
+                <option value="">Choose source</option>
+                <option value="json">Saved JSON</option>
+                <option value="database">Configured database</option>
+              </select></label
+            >
+            <label data-stage="save"
+              >Destination
+              <select name="destination">
+                <option value="">Choose destination</option>
+                <option value="json">JSON file</option>
+                <option value="database">Configured database</option>
+                <option value="both">JSON and database</option>
+              </select></label
+            >
+            <label data-stage="load">Input JSON path <input name="input" required /></label>
+            <label data-stage="save">Output JSON path <input name="output" required /></label>
+            <label data-stage="ai">
+              <span>Model</span>
+              <input name="model" required pattern="google:[^ :]+" />
+            </label>
+            <label data-stage="ai">
+              <span>Samples</span>
+              <input name="samples" type="number" min="2" step="1" required />
+            </label>
+          </div>
+          <!-- prettier-ignore -->
+          <fieldset id="database-settings">
+            <legend id="connection-heading">Source database connection</legend>
+            <p>
+              Test the entered connection without changing the loaded source or destination.
+            </p>
+            <div class="fields">
+              <label hidden
+                >Database role
+                <select name="databaseRole">
+                  <option value="source">Source</option>
+                  <option value="destination">Destination</option>
+                </select>
+              </label>
+              <label
+                >Connection source
+                <select name="databaseMode" aria-describedby="database-target">
+                  <option value="environment">Existing environment connection</option>
+                  <option value="session">Enter connection for this session</option>
+                </select>
+              </label>
+            </div>
+            <p id="database-target" class="notice"></p>
+            <div id="session-database-fields" class="fields" hidden>
+              <label>Host <input name="databaseHost" autocomplete="off" maxlength="253" /></label>
+              <label>Port <input name="databasePort" type="number" min="1" max="65535" value="5432" /></label>
+              <label>Database <input name="databaseName" autocomplete="off" maxlength="128" /></label>
+              <label>Username <input name="databaseUsername" autocomplete="username" maxlength="128" /></label>
+              <label
+                >Password
+                <input name="databasePassword" type="password" autocomplete="current-password" maxlength="1024" aria-describedby="database-password-state"
+              /></label>
+              <label><input name="databaseClearPassword" type="checkbox" /> Clear retained password</label>
+              <label
+                >TLS
+                <select name="databaseTls">
+                  <option value="verify-full">Verify server certificate and host</option>
+                  <option value="disable">Disable TLS (local/trusted connections only)</option>
+                </select>
+              </label>
+              <p id="database-password-state" aria-live="polite"></p>
+            </div>
+            <p id="database-password-note">
+              The workbench keeps the password in server session memory for the same host, port, database, and username.
+              A blank field uses that password. Select Clear retained password or switch to the environment connection
+              to remove it.
+            </p>
+            <p>
+              Connection settings last for this server session. Your browser may offer to remember the username and
+              password.
+            </p>
+          </fieldset>
+          <details data-stage="ai save" open>
+            <summary>Advanced settings</summary>
+            <div class="fields">
+              <label data-stage="ai">
+                <span>Cache directory</span>
+                <input name="cacheDir" placeholder="Default cache" />
+              </label>
+              <label data-stage="save"
+                >Report formats
+                <select name="reportFormats">
+                  <option value="none">None</option>
+                  <option value="markdown">Markdown</option>
+                  <option value="html">HTML</option>
+                  <option value="markdown,html">Markdown and HTML</option>
+                </select></label
+              >
+              <label data-stage="save">
+                <span>Report directory</span>
+                <input name="reportDir" placeholder="Default" />
+              </label>
+              <label data-stage="ai">
+                <input type="checkbox" name="noCache" />
+                <span>Ignore cached requests</span>
+              </label>
+              <input type="checkbox" name="force" hidden />
+              <label data-stage="save">
+                <input type="checkbox" name="preserve" />
+                <span>Preserve status</span>
+              </label>
+            </div>
+          </details>
+          <p data-stage="load">Use paths on the workbench server.</p>
+          <label data-stage="load" id="discard-label" class="notice" hidden
+            ><input type="checkbox" name="discardReviewedState" /> Discard all unsaved edits</label
+          >
+          <div class="actions" role="group" aria-label="Review settings actions">
+            <!-- prettier-ignore -->
+            <button id="database-test" aria-describedby="database-test-result" type="button" disabled>Test connection</button>
+            <!-- prettier-ignore -->
+            <button data-stage="load" id="reload-source-connection" aria-describedby="settings-change-status" type="button" hidden>Use current source connection</button>
+            <!-- prettier-ignore -->
+            <button data-stage="save" id="retry-save-settings" aria-describedby="settings-change-status" type="button" hidden>Retry destination settings</button>
+            <!-- prettier-ignore -->
+            <button data-stage="save" id="current-save-settings" aria-describedby="settings-change-status" type="button" hidden>Use current destination settings</button>
+          </div>
+          <p id="settings-change-status" class="action-feedback" role="status"></p>
+          <p id="database-test-result" role="status" tabindex="-1"></p>
+        </form>
+        <details data-stage="load" id="cli-details">
+          <summary>Equivalent CLI command</summary>
+          <p id="cli-form-note"></p>
+          <p id="cli-connection-note">
+            Use these settings in terminal review. The CLI uses its environment database connection.
+          </p>
+          <p>With a DB source, CLI --plan-only may send model requests for uncached samples.</p>
+          <p>It may write JSON too, while leaving policy untouched.</p>
+          <pre id="cli-command"></pre>
+        </details>
+        <p id="status" tabindex="-1" role="status">Connecting…</p>
+        <p id="ai-scope-change" class="notice" role="status" hidden></p>
+        <p id="reassessment-source-change" class="notice" role="status" hidden></p>
+        <p class="stage-links" aria-label="Session activity">
+          <a id="source-test-status" href="?stage=load" hidden></a>
+          <a id="destination-test-status" href="?stage=save" hidden></a>
+          <a id="review-ready" href="?stage=review" hidden></a>
+          <a data-stage="review" id="back-results-top" hidden>Back to results (Escape)</a>
+          <a id="save-ready" href="?stage=save" hidden></a>
+        </p>
+        <div data-stage="load ai" id="inspection" hidden></div>
+        <p data-stage="ai" id="paid-notice" class="notice" hidden></p>
+        <label data-stage="ai" id="paid-human" hidden>
+          <input type="checkbox" aria-describedby="paid-notice" />
+          <span>Revert confirmed</span>
+        </label>
+        <div id="analysis-actions" class="actions">
+          <!-- prettier-ignore -->
+          <button data-stage="load" id="inspect" aria-describedby="settings-change-status status" type="button" disabled>Load source</button>
+          <!-- prettier-ignore -->
+          <button data-stage="ai" id="retry-estimate" aria-describedby="paid-reason" type="button" hidden></button>
+          <button data-stage="ai" id="paid" type="button" aria-describedby="paid-reason" disabled>
+            <span>Run paid classification</span>
+          </button>
+          <span data-stage="ai" id="paid-reason" class="action-feedback" role="status"></span>
+          <!-- prettier-ignore -->
+          <button data-stage="ai" id="cancel-selected" aria-describedby="paid-reason status" type="button" hidden><span>Cancel selected reassessment</span></button>
+          <!-- prettier-ignore -->
+          <button data-stage="ai" id="stop" aria-describedby="status" type="button" hidden>Stop after current key</button>
+        </div>
+        <div data-stage="load ai" id="analysis-progress" role="status">
+          <span class="analysis-spinner" aria-hidden="true" hidden></span>
+          <span id="analysis-progress-text"></span>
+        </div>
+        <p data-stage="load" id="inspect-help">Load reads the selected source and request cache.</p>
+        <p data-stage="ai" id="analysis-help">Preparing the estimate sends zero model requests.</p>
+        <section data-stage="review" id="review" hidden aria-labelledby="review-heading">
+          <h2 id="review-heading">Review classification evidence</h2>
+          <p>Search saved evidence and open a notice to see its details.</p>
+          <p>Reading evidence makes no model request or decision change.</p>
+          <p id="review-view-status" role="status" hidden></p>
+          <p id="review-filtered" class="notice" hidden></p>
+          <div id="review-results">
+            <form id="review-filter" class="review-filter">
+              <label>Search notice, Bible or identity <input name="search" type="search" /></label>
+              <label
+                >Decision
+                <select name="status">
+                  <option value="all">All</option>
+                  <option value="allowed">Allowed</option>
+                  <option value="forbidden">Forbidden</option>
+                  <option value="unknown">Unknown</option>
+                </select></label
+              >
+              <label
+                >Source
+                <select name="source">
+                  <option value="all">All</option>
+                  <option value="table">Table</option>
+                  <option value="rule">Rule</option>
+                  <option value="gemini">Gemini</option>
+                  <option value="manual">Manual</option>
+                </select></label
+              >
+              <label
+                >Review state
+                <select name="reviewState">
+                  <option value="all">All</option>
+                  <option value="unreviewed">Unreviewed</option>
+                  <option value="llm_reviewed">AI reviewed</option>
+                  <option value="human_reviewed">Human reviewed</option>
+                </select></label
+              >
+              <button type="submit">Search</button>
+            </form>
+            <p id="review-summary" role="status">Loading review results…</p>
+            <div class="actions review-pager" role="group" aria-label="Top review pages">
+              <p class="review-page-status" role="status" aria-atomic="true" tabindex="-1"></p>
+              <a role="link" name="previous">Previous page</a>
+              <a role="link" name="next">Next page</a>
+              <label
+                >Per page
+                <select name="pageSize">
+                  <option>1</option>
+                  <option>10</option>
+                  <option selected>25</option>
+                  <option>50</option>
+                  <option>100</option>
+                </select></label
+              >
+              <form class="page-jump">
+                <!-- prettier-ignore -->
+                <label
+                  >Go to page <input name="page" type="number" min="1" step="1" required
+                /></label>
+                <button type="submit">Go</button>
+              </form>
+            </div>
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Original notice preview</th>
+                    <th>Affected Bibles</th>
+                    <th>Source</th>
+                    <th>Decision</th>
+                    <th>Review state</th>
+                    <th>Saved model votes</th>
+                  </tr>
+                </thead>
+                <tbody id="review-rows"></tbody>
+              </table>
+            </div>
+            <div class="actions review-pager" role="group" aria-label="Bottom review pages">
+              <p class="review-page-status" tabindex="-1"></p>
+              <a role="link" name="previous">Previous page</a>
+              <a role="link" name="next">Next page</a>
+              <label
+                >Per page
+                <select name="pageSize">
+                  <option>1</option>
+                  <option>10</option>
+                  <option selected>25</option>
+                  <option>50</option>
+                  <option>100</option>
+                </select></label
+              >
+              <form class="page-jump">
+                <!-- prettier-ignore -->
+                <label
+                  >Go to page <input name="page" type="number" min="1" step="1" required
+                /></label>
+                <button type="submit">Go</button>
+              </form>
+            </div>
+          </div>
+          <div id="review-detail" hidden></div>
+        </section>
+        <a data-stage="review" id="back-results-bottom" hidden>Back to results</a>
+        <a id="stage-next" hidden>Next</a>
+        <label data-stage="save" id="save-reviewer-label" hidden
+          >Reviewer name for pending decisions
+          <input id="save-reviewer" maxlength="500" />
+        </label>
+        <section data-stage="save" id="normal-save" aria-label="Save decisions">
+          <!-- prettier-ignore -->
+          <label id="save-replacement" hidden
+            ><input id="save-replacement-agreement" type="checkbox" />
+            <span>I agree to replace policy.</span></label
+          >
+          <div class="actions save-actions">
+            <!-- prettier-ignore -->
+            <button id="normal-save-button" type="button" aria-describedby="save-readiness" disabled>Save previewed decisions</button>
+            <span id="save-readiness" class="action-feedback" role="status"></span>
+            <!-- prettier-ignore -->
+            <button id="retry-preview" aria-describedby="save-readiness" type="button" hidden>Prepare preview again</button>
+            <!-- prettier-ignore -->
+            <button id="view-changes" aria-describedby="changes-availability" type="button" disabled>View changes</button>
+            <!-- prettier-ignore -->
+            <button id="refresh-changes" aria-describedby="changes-availability" type="button" title="Refresh changes" aria-label="Refresh changes" disabled>↻</button>
+            <span id="changes-availability" class="action-feedback"></span>
+            <span id="refresh-changes-status" class="action-feedback" role="status"></span>
+          </div>
+        </section>
+        <p data-stage="save" id="save-result" class="action-feedback" role="status" hidden></p>
+        <details data-stage="save" id="receipt-technical" hidden>
+          <summary>Save receipt fingerprints</summary>
+          <p>These fingerprints identify the data and bytes written by this Save.</p>
+          <pre id="receipt-hashes"></pre>
+        </details>
+        <div data-stage="save" id="practice-review" hidden>
+          <h2>Practice output</h2>
+          <p id="practice-preview-result" role="status"></p>
+          <div class="actions">
+            <!-- prettier-ignore -->
+            <button id="practice-save" type="button" aria-describedby="practice-preview-result" disabled>Save incomplete scratch JSON</button>
+            <!-- prettier-ignore -->
+            <button id="retry-practice-preview" aria-describedby="practice-preview-result" type="button" hidden>Prepare preview again</button>
+          </div>
+        </div>
+        <details data-stage="save" id="preview-technical" hidden>
+          <summary>Technical details</summary>
+          <!-- prettier-ignore -->
+          <p>
+              SHA-256 fingerprints identify the reviewed content and exact file bytes. Save checks
+              the destination against the preview before writing.
+            </p>
+          <pre id="preview-hashes"></pre>
+        </details>
+        <section data-stage="save" id="normal-preview" hidden aria-labelledby="preview-heading">
+          <h2 id="preview-heading">Preview exact changes</h2>
+
+          <div id="preview-result" role="status"></div>
+          <details id="current-report">
+            <summary>View report, results and impact</summary>
+            <!-- prettier-ignore -->
+            <iframe name="current-report-frame" title="Current license report" sandbox="allow-scripts"></iframe>
+            <label
+              >Download format
+              <select id="current-format">
+                <option value="html">HTML</option>
+                <option value="markdown">Markdown</option>
+              </select></label
+            >
+            <!-- prettier-ignore -->
+            <button id="current-download" class="download-trigger" type="button" aria-describedby="current-download-status">Download report</button>
+            <p id="current-download-status" class="action-feedback" role="status"></p>
+          </details>
+          <details id="assertion-section" hidden>
+            <summary>Optional whole-file assertion</summary>
+            <form id="attestation">
+              <p>This assertion is optional and separate from named row decisions.</p>
+              <p>The assertion changes JSON bytes. The preview refreshes afterward.</p>
+              <label>Reviewer name <input name="reviewedBy" required maxlength="200" /></label>
+              <label>Reason <textarea name="reviewReason" required></textarea></label>
+              <label><input name="responsibility" type="checkbox" required /> I reviewed.</label>
+              <!-- prettier-ignore -->
+              <button type="submit" aria-describedby="attestation-status">Attest exact review hash</button>
+              <p id="attestation-status" class="action-feedback" role="status"></p>
+            </form>
+          </details>
+          <details id="report-export">
+            <summary>Export report to a file</summary>
+
+            <p>Choose a format and path. Export writes only the report.</p>
+            <label
+              >Format
+              <select id="report-format">
+                <option value="html">HTML</option>
+                <option value="markdown">Markdown</option>
+              </select></label
+            >
+            <label>Report path <input id="report-path" required /></label>
+            <!-- prettier-ignore -->
+            <button id="report-write" type="button" aria-describedby="report-target" disabled>Export report</button>
+            <p id="report-target" class="action-feedback" role="status"></p>
+            <div id="report-actions" hidden>
+              <p id="report-exported-file"></p>
+              <!-- prettier-ignore -->
+              <button id="report-open" type="button">Open report</button>
+              <!-- prettier-ignore -->
+              <button id="report-download" class="download-trigger" type="button" aria-describedby="report-download-status">Download report</button>
+              <p id="report-download-status" class="action-feedback" role="status"></p>
+            </div>
+          </details>
+        </section>
+        <section data-stage="save" id="source-drift" hidden>
+          <h3>The loaded source changed</h3>
+          <!-- prettier-ignore -->
+          <button type="button" id="source-inspect" aria-describedby="source-resolution-status">Compare source and session</button>
+          <form id="source-resolution" hidden></form>
+          <p id="source-resolution-status" class="action-feedback" role="status"></p>
+        </section>
+        <!-- prettier-ignore -->
+        <p data-stage="save" id="session-save-status" class="action-feedback" role="status" hidden></p>
+        <!-- prettier-ignore -->
+        <button data-stage="save" id="reconcile-save" aria-describedby="session-save-status" hidden>Check actual Save targets</button>
+      </section>
+      <section data-stage="save" aria-labelledby="operations-heading">
+        <details>
+          <summary id="operations-heading">What the selections mean</summary>
+          <!-- prettier-ignore -->
+          <ul>
+            <li>
+              Saving to the loaded JSON file overwrites that artifact. A different JSON file uses
+              sync.
+            </li>
+            <li>
+              A verified match to the loaded database overwrites selected policy rows. A different
+              or unverified database uses sync.
+            </li>
+            <li>
+              Sync retains omitted rows and preserves stronger destination decisions. Both applies
+              these rules to each target independently.
+            </li>
+          </ul>
+          <p id="alternatives-note">Both writes file and database targets.</p>
+        </details>
+      </section>
+    </main>
+    <!-- prettier-ignore -->
+    <dialog id="report-confirm" aria-labelledby="report-confirm-title" aria-describedby="report-confirm-path">
+      <h2 id="report-confirm-title">Overwrite this report?</h2>
+      <p id="report-confirm-path"></p>
+      <div class="actions">
+        <button id="report-cancel" type="button" autofocus>Cancel</button>
+        <button id="report-confirm-write" type="button">Overwrite report</button>
+      </div>
+    </dialog>
+    <dialog id="changes-drawer" aria-labelledby="changes-heading">
+      <header>
+        <h2 id="changes-heading">Preview changes</h2>
+        <button id="changes-close" type="button" autofocus>Close</button>
+      </header>
+      <p id="changes-status" class="action-feedback" role="status"></p>
+      <!-- prettier-ignore -->
+      <button id="changes-download" class="download-trigger" type="button" aria-describedby="changes-download-status" disabled>Download changes as JSON</button>
+      <p id="changes-download-status" class="action-feedback" role="status"></p>
+      <div id="changes-records"></div>
+    </dialog>
+    <dialog id="report-dialog" aria-label="Exported report">
+      <button id="report-close" type="button" autofocus>Close report</button>
+      <!-- prettier-ignore -->
+      <iframe name="license-report-frame" title="Exported license report" sandbox="allow-scripts"></iframe>
+    </dialog>
+  </body>
+</html>
