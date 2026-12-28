@@ -74,7 +74,7 @@ All endpoints are project-scoped and are authorized by a grant that includes PM 
 
 The reveal, regenerate, revoke, restore and PATCH routes take the `{userId}` of a PL User with a Translator or Observer role in the project; any other user gets 404. The create, reveal, regenerate and restore return the link with `Cache-Control: no-store`. Revoke returns 204, and the PATCH returns `{ user, role }`. A new role replaces every role the user has in the project. A display name another PL User of the project has gets 409. A revoked user gets 409 from every route but restore, and restore gets 409 for a user who is not revoked. Without `ACCESS_LINK_ENCRYPTION_KEY`, the routes that return a link answer 503. Regenerate, revoke and restore delete the user's sessions, and from then on a route that needs a signed-in user answers 401 to that session's cookie or bearer token.
 
-Auth plugin endpoint: `POST /api/auth/sign-in/access-link { token }`. It validates that the link is active and the user status is not `inactive`, creates a session, and then checks the link again: if a manager replaced or revoked it in the meantime, the session is deleted and the answer is the same 401 as for a revoked link. The endpoint is rate-limited like `/sign-in`. The response matches the email sign-in, and a request from the mobile app gets a bearer token and a 60-day session.
+Auth plugin endpoint: `POST /api/auth/sign-in/access-link { token, replaceSession? }`. It validates that the link is active and the user status is not `inactive`, creates a session, and then checks the link again: if a manager replaced or revoked it in the meantime, the session is deleted and the answer is the same 401 as for a revoked link. While a different user is signed in, a valid link gets 409 `OTHER_USER_SIGNED_IN` with both names (`currentUser.name` and `linkUser.name`), and nothing changes until the request comes with `replaceSession: true` (D21). The endpoint is rate-limited like `/sign-in`. The response matches the email sign-in, and a request from the mobile app gets a bearer token and a 60-day session.
 
 Changes to existing endpoints:
 
@@ -88,8 +88,8 @@ Changes to existing endpoints:
 ### fluent-web
 
 - **Route `/a/:token`:**
-  - If a different user is signed in, ask before switching (D21).
   - Call the sign-in endpoint.
+  - On a 409, a different user is signed in: ask before switching, then call it again with `replaceSession: true` (D21).
   - If the user has not accepted the current terms version, show the splash page (D19).
   - Then redirect to the normal post-login landing page.
   - If the link is invalid or revoked, show a plain message: "This link no longer works. Ask your project manager for a new one."

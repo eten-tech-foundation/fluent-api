@@ -14,6 +14,7 @@ import {
   revokeAccessUser,
 } from '@/domains/projects/access-users/access-users.service';
 import {
+  cookiesFrom,
   nextAddress,
   withoutTable,
 } from '@/domains/projects/access-users/access-users.test-fixtures';
@@ -60,13 +61,6 @@ function signIn(token: string, address = nextAddress()) {
     headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': address },
     body: JSON.stringify({ token }),
   });
-}
-
-function cookiesFrom(res: Response): string {
-  return res.headers
-    .getSetCookie()
-    .map((cookie) => cookie.split(';')[0])
-    .join('; ');
 }
 
 async function newAccessUser(displayName: string, role: AccessUserRole): Promise<AccessUser> {

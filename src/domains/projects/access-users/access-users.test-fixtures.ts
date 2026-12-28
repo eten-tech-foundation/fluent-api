@@ -35,6 +35,14 @@ export function nextAddress(): string {
   return `203.0.113.${lastAddress}`;
 }
 
+/** The cookies a response sets, ready to send back in a `cookie` header. */
+export function cookiesFrom(res: Response): string {
+  return res.headers
+    .getSetCookie()
+    .map((cookie) => cookie.split(';')[0])
+    .join('; ');
+}
+
 export interface Person {
   id: number;
   email: string;

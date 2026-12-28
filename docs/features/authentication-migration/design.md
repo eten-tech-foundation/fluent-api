@@ -180,6 +180,8 @@ User-Agent: fluent-mobile
 }
 ```
 
+Send no session token with it. While the request carries the session of a different user, the server signs nobody in and answers 409 `OTHER_USER_SIGNED_IN`.
+
 **Response** (200):
 
 The same as the email sign-in: the session token comes in the same two places, and the session has the same 60-day lifetime. `user.name` is the display name. `user.email` is a synthetic address: the app needs it to load the user with `GET /users/email/{email}`, as after any sign-in, but must never show it.
