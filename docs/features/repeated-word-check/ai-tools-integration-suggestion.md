@@ -11,7 +11,7 @@
 - [`ai-tools-integration-status.md`](ai-tools-integration-status.md) — **Implementation status.** What is already implemented in the tree (file-by-file) versus what remains to be done. Start here if you are an agent or developer picking this work up.
 - [`ai-tools-integration-summary.md`](ai-tools-integration-summary.md) — short reviewer orientation.
 
-**Predecessors on the fluent-ai side:** [`fluent-ai/greek-room-integration-summary.md`](../../../../fluent-ai/greek-room-integration-summary.md), [`fluent-ai/greek-room-integration-suggestion.md`](../../../../fluent-ai/greek-room-integration-suggestion.md), [`fluent-ai/greek-room-integration-decisions.md`](../../../../fluent-ai/greek-room-integration-decisions.md).
+**Predecessors on the fluent-ai side:** [`fluent-ai/docs/features/greek-room-integration/greek-room-integration-summary.md`](https://github.com/eten-tech-foundation/fluent-ai/blob/main/docs/features/greek-room-integration/greek-room-integration-summary.md), [`fluent-ai/docs/features/greek-room-integration/greek-room-integration-suggestion.md`](https://github.com/eten-tech-foundation/fluent-ai/blob/main/docs/features/greek-room-integration/greek-room-integration-suggestion.md), [`fluent-ai/docs/features/greek-room-integration/greek-room-integration-decisions.md`](https://github.com/eten-tech-foundation/fluent-ai/blob/main/docs/features/greek-room-integration/greek-room-integration-decisions.md).
 
 > **Note on document split.** This proposal was split into two files at the §10/§11 boundary so each stays under the repo's markdown line-count lint limit. Sections are numbered continuously across both files (Part 1 ends at §10; Part 2 begins at §11), so all internal "see §N" references remain valid across the pair.
 
@@ -205,7 +205,7 @@ The fluent-api codebase already has the right precedent for both pieces:
 
 ### 6.2 Why not a generic dispatcher
 
-A generic `POST /ai/dispatch` endpoint accepting `{tool: string, params: unknown}` was considered and rejected (this echoes the fluent-ai-side decision **D2** in [`fluent-ai/greek-room-integration-decisions.md`](../../../../fluent-ai/greek-room-integration-decisions.md)). The reasons are the same in TypeScript-land:
+A generic `POST /ai/dispatch` endpoint accepting `{tool: string, params: unknown}` was considered and rejected (this echoes the fluent-ai-side decision **D2** in [`fluent-ai/docs/features/greek-room-integration/greek-room-integration-decisions.md`](https://github.com/eten-tech-foundation/fluent-ai/blob/main/docs/features/greek-room-integration/greek-room-integration-decisions.md)). The reasons are the same in TypeScript-land:
 
 - OpenAPI/Scalar docs would degrade to `unknown` payloads.
 - Each new tool would lose its named, typed request/response in the docs.

@@ -1,15 +1,11 @@
-import type {
-  AquiferResourceDetails,
-  AquiferResourceMediaType,
-  AquiferResourceSearchItem,
-  AquiferResourceType,
-} from '@/lib/services/aquifer/aquifer.types';
+import type { AquiferResourceSearchItem } from '@/lib/services/aquifer/aquifer.types';
 import type { Result } from '@/lib/types';
 
 import { logger } from '@/lib/logger';
 import { getResource, searchAllResources } from '@/lib/services/aquifer/aquifer.client';
 import { ok } from '@/lib/types';
 
+import type { ChapterRange, ResourceSearchConfig } from './translation-resources.manifest-summary';
 import type {
   PrepareOfflineManifestItem,
   PrepareOfflineManifestResponse,
@@ -17,6 +13,13 @@ import type {
   TranslationNotesResponse,
   TranslationQuestionsResponse,
 } from './translation-resources.types';
+
+import {
+  buildManifestItem,
+  createManifestResourceFetcher,
+  extractAquiferAsset,
+  kindForMediaType,
+} from './translation-resources.manifest-summary';
 
 export const AQUIFER_RESOURCE_COLLECTIONS = {
   translationNotes: 'UWTranslationNotes',
@@ -31,14 +34,6 @@ const HYDRATE_CONCURRENCY = 5;
  * this verse count; mirrors fluent-mobile Prepare Offline (1–200).
  */
 const CHAPTER_RANGE_END_VERSE = 200;
-
-interface ResourceSearchConfig {
-  tier: 1 | 2 | 3;
-  resourceName: string;
-  required: boolean;
-  collectionCode?: string;
-  resourceType?: AquiferResourceType;
-}
 
 /**
  * Same catalog mobile Prepare Offline already searches via Aquifer directly
@@ -93,12 +88,6 @@ interface VerseRangeRef {
   languageCode: string;
 }
 
-interface ChapterRange {
-  bookCode: string;
-  startChapter: number;
-  endChapter: number;
-}
-
 /** Preserve first-seen order; Aquifer may repeat content ids across verse associations. */
 function dedupeSearchHitsById(items: AquiferResourceSearchItem[]): AquiferResourceSearchItem[] {
   const seen = new Set<number>();
@@ -109,85 +98,6 @@ function dedupeSearchHitsById(items: AquiferResourceSearchItem[]): AquiferResour
     unique.push(item);
   }
   return unique;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-interface ExtractedAquiferAsset {
-  url: string;
-  size?: number;
-  thumbnailUrl?: string;
-  caption?: string;
-  attribution?: string;
-}
-
-function ownString(record: Record<string, unknown>, fieldName: string): string | undefined {
-  const value = record[fieldName];
-  return typeof value === 'string' && value.length > 0 ? value : undefined;
-}
-
-/** Own-record url/href + optional media metadata; do not mix nested siblings. */
-function readAssetFromRecord(record: Record<string, unknown>): ExtractedAquiferAsset | undefined {
-  const url = ownString(record, 'url') ?? ownString(record, 'href');
-  if (!url) return undefined;
-  const size = typeof record.size === 'number' ? record.size : undefined;
-  const thumbnailUrl = ownString(record, 'thumbnailUrl');
-  const caption = ownString(record, 'caption');
-  const attribution = ownString(record, 'attribution');
-  return {
-    url,
-    ...(size !== undefined ? { size } : {}),
-    ...(thumbnailUrl ? { thumbnailUrl } : {}),
-    ...(caption ? { caption } : {}),
-    ...(attribution ? { attribution } : {}),
-  };
-}
-
-function extractAquiferAsset(value: unknown): ExtractedAquiferAsset | undefined {
-  if (Array.isArray(value)) {
-    for (const child of value) {
-      const found = extractAquiferAsset(child);
-      if (found) return found;
-    }
-    return undefined;
-  }
-  if (!isRecord(value)) return undefined;
-  const own = readAssetFromRecord(value);
-  if (own) return own;
-  for (const child of Object.values(value)) {
-    const found = extractAquiferAsset(child);
-    if (found) return found;
-  }
-  return undefined;
-}
-
-function utf8ByteLength(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
-}
-
-function jsonByteLength(value: unknown): { json: string; bytes: number } {
-  const json = JSON.stringify(value);
-  return { json, bytes: utf8ByteLength(json) };
-}
-
-function fileExtFromUrl(url: string, fallback: string): string {
-  const clean = url.split('?')[0] ?? url;
-  const ext = clean.split('.').pop()?.toLowerCase();
-  return ext && /^[a-z0-9]+$/.test(ext) ? ext : fallback;
-}
-
-function kindForMediaType(mediaType: AquiferResourceMediaType): PrepareOfflineManifestItem['kind'] {
-  if (mediaType === 'Audio') return 'audio';
-  if (mediaType === 'Image') return 'image';
-  return 'text';
-}
-
-function mediaFallbackExt(mediaType: AquiferResourceMediaType): string {
-  if (mediaType === 'Audio') return 'mp3';
-  if (mediaType === 'Image') return 'jpg';
-  return 'json';
 }
 
 /**
@@ -207,13 +117,20 @@ async function mapWithConcurrency<T, R>(
 
   const slots: Array<Result<R> | undefined> = Array.from({ length: items.length });
   let nextIndex = 0;
+  let aborted = false;
 
   async function worker(): Promise<void> {
     while (true) {
+      if (aborted) return;
       const current = nextIndex;
       nextIndex += 1;
       if (current >= items.length) return;
-      slots[current] = await mapper(items[current]!);
+      const result = await mapper(items[current]!);
+      slots[current] = result;
+      if (!result.ok && failurePolicy === 'fail') {
+        aborted = true;
+        return;
+      }
     }
   }
 
@@ -418,47 +335,6 @@ export async function getTranslationImages(
   return getTranslationImagesForRange(asSingleVerseRange(ref));
 }
 
-function buildManifestItem(params: {
-  config: ResourceSearchConfig;
-  searchItem: AquiferResourceSearchItem;
-  details: AquiferResourceDetails;
-  languageCode: string;
-  range: ChapterRange;
-  includeContent: boolean;
-}): PrepareOfflineManifestItem {
-  const { config, searchItem, details, languageCode, range, includeContent } = params;
-  const kind = kindForMediaType(searchItem.mediaType);
-  const asset = kind === 'text' ? undefined : extractAquiferAsset(details.content);
-  const sourceUrl = asset?.url;
-  const serialized = kind === 'text' ? jsonByteLength(details.content) : undefined;
-  const bytesTotal = kind === 'text' ? (serialized?.bytes ?? 0) : (asset?.size ?? 0);
-
-  return {
-    id: `aquifer-${searchItem.id}-${kind}`,
-    tier: config.tier,
-    kind,
-    resourceName: config.resourceName,
-    label: searchItem.localizedName || searchItem.name,
-    required: config.required,
-    removable: !config.required,
-    bytesTotal,
-    sourceUrl,
-    fileExt: sourceUrl ? fileExtFromUrl(sourceUrl, mediaFallbackExt(searchItem.mediaType)) : 'json',
-    aquiferContentId: searchItem.id,
-    languageCode,
-    bookCode: range.bookCode,
-    startChapter: range.startChapter,
-    endChapter: range.endChapter,
-    collectionCode: config.collectionCode ?? searchItem.grouping.collectionCode,
-    resourceType: config.resourceType ?? searchItem.grouping.type,
-    ...(includeContent && serialized ? { serializedContent: serialized.json } : {}),
-    // The offline consumer owes attribution too, even when content bodies are omitted.
-    ...(details.grouping.licenseInfo !== undefined
-      ? { licenseInfo: details.grouping.licenseInfo }
-      : {}),
-  };
-}
-
 /**
  * Full Prepare Offline resource manifest for a book chapter range.
  * Includes TN, TW, TQ, StudyNotes, and Images (mobile Aquifer offline catalog).
@@ -482,6 +358,7 @@ export async function getPrepareOfflineManifest(params: {
   const range: ChapterRange = { bookCode, startChapter, endChapter };
   const items: PrepareOfflineManifestItem[] = [];
   let truncated = false;
+  const fetchManifestResource = createManifestResourceFetcher(getResource, includeContent);
 
   for (const config of MANIFEST_SEARCH_CONFIGS) {
     const search = await searchAllResources({
@@ -520,25 +397,27 @@ export async function getPrepareOfflineManifest(params: {
       search.data.items,
       HYDRATE_CONCURRENCY,
       async (searchItem) => {
-        const details = await getResource(searchItem.id);
-        if (!details.ok) return details;
-        return ok({ searchItem, details: details.data });
+        const kind = kindForMediaType(searchItem.mediaType);
+        const summary = await fetchManifestResource(searchItem.id, kind === 'text');
+        if (!summary.ok) return summary;
+        return ok(
+          buildManifestItem({
+            config,
+            searchItem,
+            kind,
+            summary: summary.data,
+            languageCode,
+            range,
+            includeContent,
+          })
+        );
       },
       'fail'
     );
     if (!hydrated.ok) return hydrated;
 
-    for (const { searchItem, details } of hydrated.data) {
-      items.push(
-        buildManifestItem({
-          config,
-          searchItem,
-          details,
-          languageCode,
-          range,
-          includeContent,
-        })
-      );
+    for (const item of hydrated.data) {
+      items.push(item);
     }
   }
 

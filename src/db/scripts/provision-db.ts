@@ -59,15 +59,13 @@ import postgres from 'postgres';
 
 import type { DbProvisionConfig, EnvConfig } from '@/db/env-configs/types';
 
+import { PG_BOSS_SCHEMA } from '@/lib/pg-boss-schema';
+
+import { ident, reassignSchemaObjects } from './schema-ownership';
+
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 type Sql = postgres.Sql;
-
-/** Returns a server-side-quoted identifier (safe against injection). */
-async function ident(sql: Sql, name: string): Promise<string> {
-  const [row] = await sql`SELECT quote_ident(${name}) AS q`;
-  return row.q as string;
-}
 
 /** Returns a server-side-quoted string literal (safe against injection). */
 async function literal(sql: Sql, value: string): Promise<string> {
@@ -163,10 +161,10 @@ async function provision(cfg: DbProvisionConfig, dbName: string) {
     // that already has a pgboss schema (e.g. from the legacy model, still
     // owned by web_user) an explicit ALTER is needed too — otherwise this
     // step is silently a no-op on re-runs against an existing schema.
-    const pgbossS = await ident(sql, 'pgboss');
+    const pgbossS = await ident(sql, PG_BOSS_SCHEMA);
     await sql.unsafe(`CREATE SCHEMA IF NOT EXISTS ${pgbossS} AUTHORIZATION ${apiUser}`);
     await sql.unsafe(`ALTER SCHEMA ${pgbossS} OWNER TO ${apiUser}`);
-    console.log(`  Schema pgboss — owner: api_user`);
+    console.log(`  Schema ${PG_BOSS_SCHEMA} — owner: api_user`);
 
     // ── 3. Schema-level grants ──────────────────────────────────────────────
     console.log('\n[3/5] Applying schema usage grants...');
@@ -196,74 +194,12 @@ async function provision(cfg: DbProvisionConfig, dbName: string) {
     // before the role separation.
     console.log('\n[4/5] Reassigning ownership of existing objects to migrators...');
 
-    async function reassignSchemaObjects(schema: string, newOwner: string) {
-      const s = await ident(sql, schema);
-      const ownerIdent = await ident(sql, newOwner);
-
-      const tables = await sql`SELECT tablename FROM pg_tables WHERE schemaname = ${schema}`;
-      for (const { tablename } of tables) {
-        const t = await ident(sql, tablename as string);
-        await sql.unsafe(`ALTER TABLE ${s}.${t} OWNER TO ${ownerIdent}`);
-      }
-
-      const sequences =
-        await sql`SELECT sequencename FROM pg_sequences WHERE schemaname = ${schema}`;
-      for (const { sequencename } of sequences) {
-        const seq = await ident(sql, sequencename as string);
-        await sql.unsafe(`ALTER SEQUENCE ${s}.${seq} OWNER TO ${ownerIdent}`);
-      }
-
-      const views = await sql`SELECT viewname FROM pg_views WHERE schemaname = ${schema}`;
-      for (const { viewname } of views) {
-        const v = await ident(sql, viewname as string);
-        await sql.unsafe(`ALTER VIEW ${s}.${v} OWNER TO ${ownerIdent}`);
-      }
-
-      // pg_views excludes materialized views — handle them separately.
-      const matviews = await sql`SELECT matviewname FROM pg_matviews WHERE schemaname = ${schema}`;
-      for (const { matviewname } of matviews) {
-        const mv = await ident(sql, matviewname as string);
-        await sql.unsafe(`ALTER MATERIALIZED VIEW ${s}.${mv} OWNER TO ${ownerIdent}`);
-      }
-
-      const types = await sql`
-        SELECT t.typname
-        FROM pg_type t
-        JOIN pg_namespace n ON n.oid = t.typnamespace
-        WHERE n.nspname = ${schema} AND t.typtype = 'e'
-      `;
-      for (const { typname } of types) {
-        const ty = await ident(sql, typname as string);
-        await sql.unsafe(`ALTER TYPE ${s}.${ty} OWNER TO ${ownerIdent}`);
-      }
-
-      // pg_class/pg_tables/pg_views cover tables/sequences/views/matviews,
-      // but functions and procedures live in pg_proc and are missed by all
-      // of the above — e.g. pg-boss's own create_queue/delete_queue
-      // functions, still owned by the legacy web_user. `oid::regprocedure`
-      // renders each routine's fully schema- and argument-qualified
-      // signature (from the catalog, not user input), which ALTER
-      // FUNCTION/PROCEDURE needs to disambiguate overloads.
-      const routines = await sql`
-        SELECT p.oid::regprocedure::text AS signature, p.prokind
-        FROM pg_proc p
-        JOIN pg_namespace n ON n.oid = p.pronamespace
-        WHERE n.nspname = ${schema}
-      `;
-      for (const { signature, prokind } of routines) {
-        const kind = prokind === 'p' ? 'PROCEDURE' : 'FUNCTION';
-        await sql.unsafe(`ALTER ${kind} ${signature} OWNER TO ${ownerIdent}`);
-      }
-
-      console.log(`  Schema ${schema} — existing objects reassigned to ${newOwner}`);
-    }
-
-    await reassignSchemaObjects('public', 'api_migrator');
-    await reassignSchemaObjects('drizzle', 'api_migrator');
-    await reassignSchemaObjects('ai', 'ai_migrator');
+    await reassignSchemaObjects(sql, 'public', 'api_migrator');
+    await reassignSchemaObjects(sql, 'drizzle', 'api_migrator');
+    await reassignSchemaObjects(sql, 'ai', 'ai_migrator');
     // pgboss objects too — on a database migrating from the legacy model,
     // pg-boss's own tables/enums may still be owned by the legacy web_user.
-    await reassignSchemaObjects('pgboss', 'api_user');
+    await reassignSchemaObjects(sql, PG_BOSS_SCHEMA, 'api_user');
 
     // ── 5. Default privileges (for future tables) ───────────────────────────
     console.log('\n[5/5] Setting default privileges for future objects...');

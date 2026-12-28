@@ -1,5 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { Readable } from 'node:stream';
-import { PgBoss } from 'pg-boss';
+import { getConstructionPlans, PgBoss } from 'pg-boss';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -15,7 +16,15 @@ import {
 } from '@/lib/dead-letter-queues';
 import { migrateExclusiveWorkerQueue } from '@/lib/exclusive-worker-queue-migration';
 import { logger } from '@/lib/logger';
-import { ensureAiSuggestionQueue, ensureExportQueues, QUEUE_NAMES } from '@/lib/queue';
+import { assertPgBossDoctorHealthy } from '@/lib/pg-boss-lifecycle';
+import { PG_BOSS_RUNTIME_SCHEMA_VERSION, PG_BOSS_SCHEMA } from '@/lib/pg-boss-schema';
+import {
+  ensureAiSuggestionQueue,
+  ensureExportQueues,
+  initializeQueue,
+  QUEUE_NAMES,
+} from '@/lib/queue';
+import { stopQueueWithTimeout } from '@/lib/queue-shutdown';
 import { triggerAiSuggestions } from '@/lib/services/fluent-ai/fluent-ai.client';
 import { registerAiTriggerWorker } from '@/workers/ai-trigger.worker';
 import { registerUSFMExportWorker } from '@/workers/usfm-export.worker';
@@ -45,7 +54,9 @@ describe.skipIf(!connectionString)('dead-letter queues with PostgreSQL and pg-bo
     return (
       await boss
         .getDb()
-        .executeSql('SELECT * FROM pgboss.job WHERE name = $1 ORDER BY created_on, id', [name])
+        .executeSql(`SELECT * FROM ${PG_BOSS_SCHEMA}.job WHERE name = $1 ORDER BY created_on, id`, [
+          name,
+        ])
     ).rows;
   }
 
@@ -59,7 +70,7 @@ describe.skipIf(!connectionString)('dead-letter queues with PostgreSQL and pg-bo
     }
     boss = new PgBoss({
       connectionString,
-      schema: 'pgboss',
+      schema: PG_BOSS_SCHEMA,
       supervise: false,
       schedule: false,
       max: 2,
@@ -78,24 +89,81 @@ describe.skipIf(!connectionString)('dead-letter queues with PostgreSQL and pg-bo
     expect(errors).toEqual([]);
   });
 
+  it('recognizes an unfinished index in the installed pg-boss doctor output even on exit 0', async () => {
+    // Isolate the deliberately missing index from the live worker and its queues.
+    const schema = `${PG_BOSS_SCHEMA}_doctor_test`;
+    const sql = migrationSql;
+    await sql`CREATE SCHEMA ${sql(schema)}`;
+    try {
+      await sql.unsafe(getConstructionPlans(schema, { createSchema: false }));
+      await sql`DROP INDEX ${sql(schema)}.job_common_i14`;
+      await sql`
+        INSERT INTO ${sql(schema)}.bam (name, version, table_name, command)
+        VALUES ('test', ${PG_BOSS_RUNTIME_SCHEMA_VERSION}, 'job_common',
+          'CREATE INDEX CONCURRENTLY job_common_i14 ON job_common (name)')
+      `;
+      const output = execFileSync(
+        process.execPath,
+        ['node_modules/pg-boss/dist/cli.js', 'doctor', '--schema', schema],
+        { env: { ...process.env, PGBOSS_DATABASE_URL: connectionString }, encoding: 'utf8' }
+      );
+      expect(output).toContain('job_common_i14');
+      expect(() => assertPgBossDoctorHealthy(output)).toThrow(/incomplete async index builds/i);
+    } finally {
+      await sql`DROP SCHEMA ${sql(schema)} CASCADE`;
+    }
+  });
+
+  it('drains the running handler and leaves the next job for another worker on shutdown', async () => {
+    const name = 'shutdown-probe';
+    await boss.createQueue(name);
+    const first = await boss.send(name);
+    const finish = Promise.withResolvers<void>();
+    const handle = vi.fn(() => finish.promise);
+    vi.stubEnv('DATABASE_URL', connectionString);
+    try {
+      const worker = await initializeQueue();
+      await worker.work(name, { batchSize: 1 }, handle);
+      await vi.waitFor(() => expect(handle).toHaveBeenCalledOnce(), { timeout: 5_000 });
+      const stopping = stopQueueWithTimeout();
+      await vi.waitFor(() =>
+        expect(worker.getWipData()).toContainEqual(
+          expect.objectContaining({ name, state: 'stopping' })
+        )
+      );
+      const next = await boss.send(name);
+      finish.resolve();
+      await stopping;
+      expect((await boss.getJobById(name, first!))?.state).toBe('completed');
+      expect((await boss.getJobById(name, next!))?.state).toBe('created');
+      expect(handle).toHaveBeenCalledOnce();
+    } finally {
+      finish.resolve();
+      vi.unstubAllEnvs();
+      await stopQueueWithTimeout();
+    }
+  }, 15_000);
+
   it('keeps legacy source history and existing DLQ rows unchanged during setup', async () => {
-    await boss.createQueue(exportDlq);
-    await boss.createQueue(exportQueue, { policy: 'standard', retryLimit: 0 });
-    const oldSourceId = await boss.send(exportQueue, { projectUnitId: 10 });
-    await boss.fetch(exportQueue);
-    await boss.fail(exportQueue, oldSourceId!, new Error('legacy failure'));
-    await boss.send(exportDlq, { originalPayload: 'keep this evidence' });
-    const sourceBefore = await rows(exportQueue);
-    const dlqBefore = await rows(exportDlq);
-    await ensureExportQueues(boss);
-    await ensureExportQueues(boss);
-    expect(await rows(exportQueue)).toEqual(sourceBefore);
-    expect(await rows(exportDlq)).toEqual(dlqBefore);
-    expect(await boss.getQueue(exportQueue)).toMatchObject({
+    const source = 'legacy-history-probe';
+    const dlq = deadLetterQueueName(source);
+    await boss.createQueue(dlq);
+    await boss.createQueue(source, { policy: 'standard', retryLimit: 0 });
+    const oldSourceId = await boss.send(source, { projectUnitId: 10 });
+    await boss.fetch(source);
+    await boss.fail(source, oldSourceId!, new Error('legacy failure'));
+    await boss.send(dlq, { originalPayload: 'keep this evidence' });
+    const sourceBefore = await rows(source);
+    const dlqBefore = await rows(dlq);
+    await ensureWorkerQueue(boss, source, { policy: 'exclusive', retryLimit: 0 });
+    await ensureWorkerQueue(boss, source, { policy: 'exclusive', retryLimit: 0 });
+    expect(await rows(source)).toEqual(sourceBefore);
+    expect(await rows(dlq)).toEqual(dlqBefore);
+    expect(await boss.getQueue(source)).toMatchObject({
       policy: 'standard',
-      deadLetter: exportDlq,
+      deadLetter: dlq,
     });
-    expect(await boss.getQueue(exportDlq)).toMatchObject({
+    expect(await boss.getQueue(dlq)).toMatchObject({
       retentionSeconds: DLQ_RETENTION_SECONDS,
     });
   });
@@ -142,90 +210,31 @@ describe.skipIf(!connectionString)('dead-letter queues with PostgreSQL and pg-bo
     expect(await rows(destination)).toEqual(retained);
   });
 
-  it('migrates a legacy queue without losing history and enforces singleton dedupe', async () => {
-    const deferredId = await boss.send(
-      exportQueue,
-      { fixture: 'pending migration' },
-      {
-        startAfter: new Date(Date.now() + 60_000),
-      }
-    );
+  it('refuses the schema-26-only policy migration after the schema upgrade', async () => {
+    await ensureExportQueues(boss);
     const before = await rows(exportQueue);
-    const dlqBefore = await rows(exportDlq);
-    await expect(migrateExclusiveWorkerQueue(migrationSql, exportQueue)).resolves.toMatchObject({
-      changed: false,
-      previousPolicy: 'standard',
-      pendingJobs: 1,
-    });
-    expect(await rows(exportQueue)).toEqual(before);
+
     await expect(migrateExclusiveWorkerQueue(migrationSql, exportQueue, true)).rejects.toThrow(
-      'still has 1'
+      'Migration requires the pg-boss 12.1.1 schema version 26'
     );
-    expect((await boss.getQueue(exportQueue))?.policy).toBe('standard');
+
     expect(await rows(exportQueue)).toEqual(before);
-
-    await boss.cancel(exportQueue, deferredId!);
-    const drained = await rows(exportQueue);
-    await expect(
-      migrateExclusiveWorkerQueue(migrationSql, exportQueue, true)
-    ).resolves.toMatchObject({ changed: true });
-    expect(await rows(exportQueue)).toEqual(
-      drained.map((row) => ({ ...row, policy: 'exclusive' }))
-    );
-    expect(await rows(exportDlq)).toEqual(dlqBefore);
     expect((await boss.getQueue(exportQueue))?.policy).toBe('exclusive');
-    await expect(
-      migrateExclusiveWorkerQueue(migrationSql, exportQueue, true)
-    ).resolves.toMatchObject({ changed: false });
-
-    // The no-op re-run must decide before taking ACCESS EXCLUSIVE. Another
-    // session holding the lock an ordinary reader takes proves it never waits:
-    // locking first would fail here on the five-second lock_timeout.
-    const reader = postgres(connectionString!, { max: 1 });
-    let holding!: () => void;
-    const held = new Promise<void>((resolve) => {
-      holding = resolve;
-    });
-    let releaseReader!: () => void;
-    const released = new Promise<void>((resolve) => {
-      releaseReader = resolve;
-    });
-    const readerTransaction = reader.begin(async (tx) => {
-      await tx`LOCK TABLE pgboss.queue, pgboss.job IN ACCESS SHARE MODE`;
-      holding();
-      await released;
-    });
-    try {
-      await held;
-      await expect(
-        migrateExclusiveWorkerQueue(migrationSql, exportQueue, true)
-      ).resolves.toMatchObject({ changed: false });
-    } finally {
-      releaseReader();
-      await readerTransaction;
-      await reader.end();
-    }
-
-    const key = { singletonKey: 'migration-dedupe-proof' };
-    const first = await boss.send(exportQueue, { fixture: 'first' }, key);
-    expect(first).toBeTruthy();
-    expect(await boss.send(exportQueue, { fixture: 'duplicate' }, key)).toBeNull();
-    await boss.cancel(exportQueue, first!);
   });
 
-  it('adds the exclusive index when migrating a dedicated AI queue partition', async () => {
-    await boss.createQueue(QUEUE_NAMES.AI_SUGGESTIONS, { policy: 'standard', partition: true });
-    await expect(
-      migrateExclusiveWorkerQueue(migrationSql, QUEUE_NAMES.AI_SUGGESTIONS, true)
-    ).resolves.toMatchObject({ changed: true });
+  it('enforces exclusive singleton dedupe on shared and dedicated queues', async () => {
+    await ensureExportQueues(boss);
+    await boss.createQueue('exclusive-partition-probe', { policy: 'exclusive', partition: true });
     const options = { singletonKey: 'partition-dedupe-proof' };
-    const id = await boss.send(QUEUE_NAMES.AI_SUGGESTIONS, { fixture: 'partition' }, options);
-    expect(id).toBeTruthy();
-    expect(await boss.send(QUEUE_NAMES.AI_SUGGESTIONS, {}, options)).toBeNull();
-    await boss.cancel(QUEUE_NAMES.AI_SUGGESTIONS, id!);
+    for (const queueName of [exportQueue, 'exclusive-partition-probe']) {
+      const id = await boss.send(queueName, { fixture: 'dedupe' }, options);
+      expect(id).toBeTruthy();
+      expect(await boss.send(queueName, { fixture: 'duplicate' }, options)).toBeNull();
+      await boss.cancel(queueName, id!);
+    }
   });
 
-  it('reports a retry separately from a real terminal DLQ arrival and preserves payload/output', async () => {
+  it('tracks a terminal failure back to its source and clears the DLQ only after recovery', async () => {
     await ensureWorkerQueue(boss, 'retry-probe', { retryLimit: 1, retryDelay: 0 });
     const payload = { projectUnitId: 20, requestedBy: 7 };
     const id = await boss.send('retry-probe', payload);
@@ -244,7 +253,10 @@ describe.skipIf(!connectionString)('dead-letter queues with PostgreSQL and pg-bo
     expect(before[0]).toMatchObject({
       state: 'created',
       data: payload,
-      output: { message: 'terminal attempt' },
+      source_name: 'retry-probe',
+      source_id: id,
+      source_root_id: id,
+      source_output: { message: 'terminal attempt' },
     });
     expect(before[0].id).not.toBe(id);
     expect((before[0].keep_until.getTime() - before[0].created_on.getTime()) / 1000).toBeCloseTo(
@@ -262,6 +274,20 @@ describe.skipIf(!connectionString)('dead-letter queues with PostgreSQL and pg-bo
       expect.any(String)
     );
     expect(await rows('retry-probe-dlq')).toEqual(before);
+
+    await boss.retry('retry-probe', id!);
+    const [retried] = await boss.fetch('retry-probe');
+    expect(retried.id).toBe(id);
+    await boss.complete('retry-probe', retried.id);
+    expect((await boss.getJobById('retry-probe', id!))?.state).toBe('completed');
+    expect(await rows('retry-probe-dlq')).toEqual(before);
+    await boss.deleteJob('retry-probe-dlq', before[0].id);
+    expect(await rows('retry-probe-dlq')).toHaveLength(0);
+    vi.mocked(logger.metric).mockClear();
+    await reportDeadLetterQueues(boss);
+    expect(logger.metric).toHaveBeenCalledWith('worker_dlq_depth', 0, {
+      queueName: 'retry-probe-dlq',
+    });
   });
 
   it('runs the real export worker through an upload failure and exhausted retries', async () => {
@@ -286,7 +312,7 @@ describe.skipIf(!connectionString)('dead-letter queues with PostgreSQL and pg-bo
         expect.objectContaining({
           data: payload,
           state: 'created',
-          output: expect.objectContaining({
+          source_output: expect.objectContaining({
             message: expect.stringContaining('simulated R2 outage'),
           }),
         }),
@@ -364,7 +390,7 @@ describe.skipIf(!connectionString)('dead-letter queues with PostgreSQL and pg-bo
     await boss
       .getDb()
       .executeSql(
-        "UPDATE pgboss.job SET started_on = now() - interval '2 seconds' WHERE name = $1 AND id = $2",
+        `UPDATE ${PG_BOSS_SCHEMA}.job SET started_on = now() - interval '2 seconds' WHERE name = $1 AND id = $2`,
         ['expiry-probe', id]
       );
     await boss.supervise('expiry-probe');
@@ -377,12 +403,12 @@ describe.skipIf(!connectionString)('dead-letter queues with PostgreSQL and pg-bo
     await boss
       .getDb()
       .executeSql(
-        "UPDATE pgboss.job SET keep_until = now() - interval '1 second' WHERE name = $1",
+        `UPDATE ${PG_BOSS_SCHEMA}.job SET keep_until = now() - interval '1 second' WHERE name = $1`,
         ['expiry-probe-dlq']
       );
     await boss
       .getDb()
-      .executeSql('UPDATE pgboss.queue SET maintain_on = NULL WHERE name = $1', [
+      .executeSql(`UPDATE ${PG_BOSS_SCHEMA}.queue SET maintain_on = NULL WHERE name = $1`, [
         'expiry-probe-dlq',
       ]);
     await boss.supervise('expiry-probe-dlq');

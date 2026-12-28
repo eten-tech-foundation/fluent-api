@@ -85,16 +85,25 @@ The following table summarizes the five scheduled-query alert rules provisioned 
      | where depth > 0
      | project timestamp, queueName, depth, oldestCreatedOn
      ```
-  3. Using authorized, read-only database access, inspect the DLQ records in `pgboss.job`:
-     ```sql
-     SELECT id, name, data, output, retry_count, created_on, started_on, keep_until
-     FROM pgboss.job
-     WHERE name = '<failing-queue-dlq>'
-     ORDER BY created_on ASC
-     LIMIT 10;
-     ```
+  3. Inspect the retained DLQ jobs in the SuperAdmin queue dashboard (`/admin/queues`) or, as a fallback using authorized read-only database access, query `pgboss.job`:
+     - Schema `43` and newer (including current runtime schema `46`). Check `output` for pre-upgrade entries whose `source_output` is null.
+       ```sql
+       SELECT id, name, data, source_output, output, retry_count, created_on, started_on, keep_until
+       FROM pgboss.job
+       WHERE name = '<failing-queue-dlq>'
+       ORDER BY created_on ASC
+       LIMIT 10;
+       ```
+     - Legacy schemas older than `43` (for environments mid-rollout on schema `26`, where `source_output` does not exist):
+       ```sql
+       SELECT id, name, data, output, retry_count, created_on, started_on, keep_until
+       FROM pgboss.job
+       WHERE name = '<failing-queue-dlq>'
+       ORDER BY created_on ASC
+       LIMIT 10;
+       ```
   4. Identify the root cause (e.g. invalid USFM structure, external API timeout, schema mismatch).
-  5. After remediation, replay or resolve the jobs as described in the DLQ runbook.
+  5. After remediation, retry the failed source job. For a missing source, follow the [replacement rules](worker-dead-letter-queues.md#investigate-and-recover). USFM exports require a fresh request by the authorized user. Verify completion before deleting the retained DLQ entry via `/admin/queues`.
 
 ### 3. DLQ monitor error
 
