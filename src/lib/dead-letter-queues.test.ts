@@ -8,6 +8,7 @@ import {
   startDeadLetterMonitor,
 } from '@/lib/dead-letter-queues';
 import { logger } from '@/lib/logger';
+import { PG_BOSS_RUNTIME_SCHEMA_VERSION, PG_BOSS_SCHEMA } from '@/lib/pg-boss-schema';
 import { ensureAiSuggestionQueue, ensureExportQueues } from '@/lib/queue';
 import { fakeBoss, queueResult } from '@/test/utils/test-helpers';
 
@@ -161,7 +162,8 @@ describe('dead-letter monitoring', () => {
     fake.getQueues.mockResolvedValue([queueResult('slow-dlq'), queueResult('fast-dlq')]);
     let finish!: () => void;
     fake.executeSql.mockImplementation(async (query: string, parameters?: unknown[]) => {
-      if (query.includes('pgboss.version')) return { rows: [{ version: 26 }] };
+      if (query.includes(`${PG_BOSS_SCHEMA}.version`))
+        return { rows: [{ version: PG_BOSS_RUNTIME_SCHEMA_VERSION }] };
       if (parameters?.[0] === 'slow-dlq') {
         return new Promise((resolve) => {
           finish = () => resolve({ rows: [{ depth: 0 }] });
@@ -189,7 +191,8 @@ describe('dead-letter monitoring', () => {
       queueResult('failures'),
     ]);
     fake.executeSql.mockImplementation(async (query: string) => {
-      if (query.includes('pgboss.version')) return { rows: [{ version: 26 }] };
+      if (query.includes(`${PG_BOSS_SCHEMA}.version`))
+        return { rows: [{ version: PG_BOSS_RUNTIME_SCHEMA_VERSION }] };
       return {
         rows: [
           { depth: 3, queuedCount: 2, activeCount: 1, deferredCount: 2, oldestCreatedOn: null },
@@ -223,7 +226,8 @@ describe('dead-letter monitoring', () => {
     const fake = fakeBoss();
     fake.getQueues.mockResolvedValue([queueResult('one-dlq'), queueResult('two-dlq')]);
     fake.executeSql.mockImplementation(async (query: string, parameters?: unknown[]) => {
-      if (query.includes('pgboss.version')) return { rows: [{ version: 26 }] };
+      if (query.includes(`${PG_BOSS_SCHEMA}.version`))
+        return { rows: [{ version: PG_BOSS_RUNTIME_SCHEMA_VERSION }] };
       if (parameters?.[0] === 'one-dlq') throw new Error('database read failed');
       return {
         rows: [
@@ -262,10 +266,10 @@ describe('dead-letter monitoring', () => {
     expect(logger.error).toHaveBeenCalledWith(
       {
         event: 'worker_dlq_monitor_schema_mismatch',
-        expectedSchemaVersion: 26,
+        expectedSchemaVersion: PG_BOSS_RUNTIME_SCHEMA_VERSION,
         actualSchemaVersion: 25,
       },
-      'Worker dead-letter queue monitoring requires pg-boss schema version 26'
+      `Worker dead-letter queue monitoring requires pg-boss schema version ${PG_BOSS_RUNTIME_SCHEMA_VERSION}`
     );
   });
 
@@ -310,8 +314,8 @@ describe('dead-letter monitoring', () => {
     const fake = fakeBoss();
     fake.getQueues.mockResolvedValue([queueResult('stuck-dlq')]);
     fake.executeSql.mockImplementation((query: string) =>
-      query.includes('pgboss.version')
-        ? Promise.resolve({ rows: [{ version: 26 }] })
+      query.includes(`${PG_BOSS_SCHEMA}.version`)
+        ? Promise.resolve({ rows: [{ version: PG_BOSS_RUNTIME_SCHEMA_VERSION }] })
         : new Promise(() => {})
     );
     const stop = startDeadLetterMonitor(fake.boss);
@@ -334,7 +338,8 @@ describe('dead-letter queue depth metric emission', () => {
     const fake = fakeBoss();
     fake.getQueues.mockResolvedValue([queueResult('export-dlq'), queueResult('import-dlq')]);
     fake.executeSql.mockImplementation(async (query: string, parameters?: unknown[]) => {
-      if (query.includes('pgboss.version')) return { rows: [{ version: 26 }] };
+      if (query.includes(`${PG_BOSS_SCHEMA}.version`))
+        return { rows: [{ version: PG_BOSS_RUNTIME_SCHEMA_VERSION }] };
       if (parameters?.[0] === 'export-dlq') {
         return {
           rows: [
@@ -366,7 +371,8 @@ describe('dead-letter queue depth metric emission', () => {
     const fake = fakeBoss();
     fake.getQueues.mockResolvedValue([queueResult('empty-dlq')]);
     fake.executeSql.mockImplementation(async (query: string) => {
-      if (query.includes('pgboss.version')) return { rows: [{ version: 26 }] };
+      if (query.includes(`${PG_BOSS_SCHEMA}.version`))
+        return { rows: [{ version: PG_BOSS_RUNTIME_SCHEMA_VERSION }] };
       return {
         rows: [
           { depth: 0, queuedCount: 0, activeCount: 0, deferredCount: 0, oldestCreatedOn: null },
@@ -386,7 +392,8 @@ describe('dead-letter queue depth metric emission', () => {
     const fake = fakeBoss();
     fake.getQueues.mockResolvedValue([queueResult('failed-dlq'), queueResult('healthy-dlq')]);
     fake.executeSql.mockImplementation(async (query: string, parameters?: unknown[]) => {
-      if (query.includes('pgboss.version')) return { rows: [{ version: 26 }] };
+      if (query.includes(`${PG_BOSS_SCHEMA}.version`))
+        return { rows: [{ version: PG_BOSS_RUNTIME_SCHEMA_VERSION }] };
       if (parameters?.[0] === 'failed-dlq') throw new Error('database connection lost');
       return {
         rows: [
@@ -418,7 +425,8 @@ describe('dead-letter queue depth metric emission', () => {
     const fake = fakeBoss();
     fake.getQueues.mockResolvedValue([queueResult('has-jobs-dlq'), queueResult('empty-dlq')]);
     fake.executeSql.mockImplementation(async (query: string, parameters?: unknown[]) => {
-      if (query.includes('pgboss.version')) return { rows: [{ version: 26 }] };
+      if (query.includes(`${PG_BOSS_SCHEMA}.version`))
+        return { rows: [{ version: PG_BOSS_RUNTIME_SCHEMA_VERSION }] };
       if (parameters?.[0] === 'has-jobs-dlq') {
         return {
           rows: [

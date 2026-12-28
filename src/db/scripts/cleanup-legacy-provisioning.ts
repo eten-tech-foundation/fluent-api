@@ -3,14 +3,13 @@ import postgres from 'postgres';
 
 import type { EnvConfig } from '@/db/env-configs/types';
 
-async function ident(sql: postgres.Sql, name: string): Promise<string> {
-  const [row] = await sql`SELECT quote_ident(${name}) AS q`;
-  return row.q as string;
-}
+import { PG_BOSS_SCHEMA } from '@/lib/pg-boss-schema';
+
+import { ident } from './schema-ownership';
 
 async function verifyOwnershipReassigned(sql: postgres.Sql) {
   console.log('\n[1/2] Verifying pre-conditions...');
-  const schemas = ['public', 'ai', 'drizzle', 'pgboss'];
+  const schemas = ['public', 'ai', 'drizzle', PG_BOSS_SCHEMA];
   let issues = 0;
 
   for (const schema of schemas) {
@@ -36,7 +35,7 @@ async function verifyOwnershipReassigned(sql: postgres.Sql) {
     FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace
     JOIN pg_roles r ON c.relowner = r.oid
-    WHERE n.nspname IN ('public', 'ai', 'drizzle', 'pgboss')
+    WHERE n.nspname IN ${sql(schemas)}
     AND r.rolname IN ('db_admin', 'migrations', 'web_user');
   `;
 
@@ -57,14 +56,14 @@ async function verifyOwnershipReassigned(sql: postgres.Sql) {
     FROM pg_type t
     JOIN pg_namespace n ON n.oid = t.typnamespace
     JOIN pg_roles r ON t.typowner = r.oid
-    WHERE n.nspname IN ('public', 'ai', 'drizzle', 'pgboss')
+    WHERE n.nspname IN ${sql(schemas)}
     AND r.rolname IN ('db_admin', 'migrations', 'web_user')
     UNION ALL
     SELECT n.nspname AS schema, p.proname AS object_name, r.rolname AS owner, 'function' AS kind
     FROM pg_proc p
     JOIN pg_namespace n ON n.oid = p.pronamespace
     JOIN pg_roles r ON p.proowner = r.oid
-    WHERE n.nspname IN ('public', 'ai', 'drizzle', 'pgboss')
+    WHERE n.nspname IN ${sql(schemas)}
     AND r.rolname IN ('db_admin', 'migrations', 'web_user');
   `;
 

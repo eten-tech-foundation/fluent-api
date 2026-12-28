@@ -51,11 +51,22 @@ layout, layer responsibilities and sub-domain leaf rules.
    DATABASE_URL=postgresql://user:password@localhost:5432/scribe_dev
    ```
 
-4. **Run database migrations:**
+4. **Bootstrap roles, schemas, migrations, and seeds:**
+
+   With `BOOTSTRAP_DATABASE_URL`, `MIGRATIONS_DATABASE_URL`, and `DATABASE_URL`
+   set for your local Postgres database (the Compose entrypoint runs these
+   automatically), run:
 
    ```bash
-   npm run db:migrate
+   npm run db:bootstrap && npm run db:setup
    ```
+
+   `db:bootstrap` connects as a superuser to create `api_migrator` and
+   `api_user`, assign schema ownership (`pgboss` owned by `api_user`), and
+   grant privileges. `db:setup` runs Drizzle migrations, installs empty
+   `pgboss` tables at the runtime schema version as `api_user`, and seeds
+   reference data. Existing schema-26 databases are refused with a pointer to
+   the explicit `queue:migrate-schema` command.
 
 5. **Start development server:**
 
@@ -153,6 +164,97 @@ DATABASE_URL=postgresql://user:password@localhost:5432/dbname
 ```
 
 The app validates all required environment variables on startup and will fail if any are missing.
+
+### pg-boss schema and dashboard versions
+
+`pg-boss` and `@pg-boss/dashboard` are pinned as a compatible pair. The dashboard
+release is built for a specific pg-boss schema version; when bumping pg-boss
+across a schema version, bump the dashboard to its matching release in the same
+change. Current pair: pg-boss 12.38.2 / schema 46 and dashboard 1.13.1.
+
+Schema changes are operator-controlled. API and worker processes set
+`createSchema: false` and `migrate: false`; neither installs nor upgrades pg-boss
+tables at startup, keeping upgrade timing and `CREATE INDEX CONCURRENTLY` builds
+operator-controlled. Fresh databases install empty `pgboss` tables at schema 46
+during `npm run db:setup` (or `db:setup:dev` / `db:setup:qa`, after `db:bootstrap`
+or `db:provision:<env>` creates the `pgboss` schema owned by `api_user`). That
+step leaves schema 46 untouched and refuses schema 26 or partial unversioned
+schemas.
+
+For existing schema-26 databases, use `WORKER_QUEUE_MIGRATION_DATABASE_URL` with
+`npm run queue:migrate-schema` to inspect, and append `-- --apply` to apply. The
+apply connection must log in as the owner of `pgboss` (currently `api_user`).
+The script checks that the connected role matches the schema owner, runs
+`pg-boss doctor --schema pgboss` after apply and when re-run against schema 46
+(exiting non-zero with rebuild SQL if an index build failed), but does not
+validate ownership of every existing object or enforce the role name itself.
+Before applying, verify that the schema and all existing pg-boss relations,
+partitions, sequences, types, and routines are owned by `api_user` so the
+runtime can maintain objects and queue-stat partitions created by the migration.
+Follow the [queue cutover procedure](docs/runbooks/worker-dead-letter-queues.md#schema-cutover).
+Stop API and worker processes before applying and keep live traffic paused
+until controlled validation succeeds.
+
+Set `WORKER_QUEUE_MIGRATION_DATABASE_URL` explicitly for the maintenance
+command; the script never loads `.env` or falls back to `DATABASE_URL`.
+
+Compose also keeps separate named `node_modules` volumes for the API and worker.
+After a dependency change, rebuilding the image alone may leave the old
+dependencies mounted in those volumes. To refresh them safely, stop Compose
+without `-v`, remove only the two Compose module volumes, then rebuild and start:
+
+```bash
+docker compose down
+docker volume ls # identify this Compose project's fluent-api-node-modules and fluent-worker-node-modules volumes
+docker volume rm <api-node-modules-volume> <worker-node-modules-volume>
+docker compose up --build
+```
+
+Do not remove the `fluent-pgdata` volume; `docker compose down -v` deletes the
+local database.
+
+#### Accessing the queue dashboard
+
+The API serves the dashboard at `<API origin>/admin/queues`. Use the scheme,
+host and port of `BETTER_AUTH_URL` and drop its path. For example, if
+`BETTER_AUTH_URL=http://localhost:9999/api/auth`, open
+[http://localhost:9999/admin/queues](http://localhost:9999/admin/queues).
+The dashboard has no login page or link in fluent-web.
+
+1. **Sign in to fluent-web as an active SuperAdmin.**
+   - **Local** — `npm run db:setup` seeds `sa@fluent.local` and prints the
+     credentials when setup finishes. See [the local seed config](src/db/env-configs/local.ts).
+   - **Dev, QA and Prod** — Use an account with the global `SuperAdmin` role.
+     An authorized operator can create one against the target environment's
+     database with `npm run db:create-user -- <email> <password> <username> SuperAdmin`.
+2. **Open `<API origin>/admin/queues` directly in the same browser profile.**
+   The session cookie uses `SameSite=Lax`, which allows direct navigation.
+   - **Local** — Cookies are scoped to the host across ports. Sign in at
+     `http://localhost:5173` and open the dashboard on `http://localhost:9999`.
+     Use `localhost` consistently. Mixing it with `127.0.0.1` loses the session.
+   - **Hosted** — With `NODE_ENV=production`, Better Auth sets a secure cookie
+     on `BETTER_AUTH_COOKIE_DOMAIN` (for example, `.fluent.bible`). Both the web
+     and API hosts must share that domain and use HTTPS.
+3. **Troubleshoot the response.**
+   - **401 JSON** — There is no valid session for this host. Check the hostname
+     and sign in again. The API does not redirect to a login page.
+   - **403** — Check that the account is active and has the global SuperAdmin role.
+     Submissions to restricted queues also return 403, even for SuperAdmins.
+   - **Page loads but actions fail** — Check that the origin matches
+     `BETTER_AUTH_URL` exactly. Form submissions from an alternate origin
+     (such as the default Azure host instead of the custom domain) can fail.
+
+Every dashboard request, including assets, data requests and form actions,
+passes through `authenticateUser` and `requireSuperAdmin`. The API embeds the
+dashboard without basic auth or a standalone deployment.
+
+The dashboard still displays Send for USFM exports. The API blocks raw
+submissions, schedules and dead-letter routing to `usfm-export` and the
+internal scheduler queue that can forward jobs to it.
+An existing failed source job can be retried with its original payload.
+For a new USFM export the recipient must use
+`POST /project-units/{projectUnitId}/usfm/async`. That route checks project
+access and binds the request to the signed-in user.
 
 ### ⚠️ Rules
 

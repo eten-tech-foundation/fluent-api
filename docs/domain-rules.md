@@ -393,19 +393,28 @@ each job is one verse, and the worker sends five jobs at a time.
   **Grandfathered:** only the async export routes do (`src/domains/usfm/usfm.route.ts`); the AI
   queue endpoints answer 500. No test covers the startup order.
 - Shutdown runs once: it stops the timers, stops taking connections while Assistant streams
-  finish, stops the queue and exits. Tests: `src/index.signals.test.ts` › "drains and exits only
-  once when both shutdown signals arrive repeatedly"; `src/index.shutdown.test.ts` › "stops
-  listener admission before settling active Assistant responses" and "force-closes connections and
-  finishes when normal drain exceeds its bound".
+  finish, then closes the queue dashboard's pool and stops the queue side by side and exits. The
+  drain gets 5 seconds and the two pools at most 45 more (`src/lib/with-timeout.ts`); a pool that
+  fails or hangs doesn't stop the other from closing, and the process then exits 1. Tests:
+  `src/index.signals.test.ts` › "drains and exits only once when both shutdown signals arrive
+  repeatedly", "still stops the runtime queue when closing the dashboard rejects" and "allows five
+  seconds to drain and at most 45 more for both pools to close"; `src/index.shutdown.test.ts` ›
+  "stops listener admission before settling active Assistant responses" and "force-closes
+  connections and finishes when normal drain exceeds its bound".
 - The worker fails fast instead of half running: it exits unless the R2 credentials are set and the
   exports bucket answers, so without R2 the AI trigger and the Bible text ingestion stop too. Every
-  app instance runs a worker, and pg-boss hands each job to one of them. No test covers
-  `src/workers/standalone-worker.ts`.
-- Each queue in `QUEUE_NAMES` (`src/lib/queue.ts`) dead-letters into `<name>-dlq`. `usfm-export`,
+  app instance runs a worker, and pg-boss hands each job to one of them. On Azure the worker stops
+  when Kudu creates the `WEBJOBS_SHUTDOWN_FILE`, checked at startup and every second, as well as on
+  a signal, and its queue close is bounded to fit the WebJob's 60-second stop wait
+  (`src/workers/standalone-worker.ts`). Tests: `src/workers/standalone-worker.test.ts` › "honors a
+  Kudu stop file created %s worker startup" and "drains recovery once and bounds a stalled queue
+  close within the WebJob grace period".
+- Each queue in `QUEUE_NAMES` (`src/lib/queue-names.ts`) dead-letters into `<name>-dlq`. `usfm-export`,
   `ai-suggestions` and `usfm-import-materialize` are exclusive, with fixed retries and expiry; the
   two DBL ingest queues use pg-boss's defaults. Setting up a queue never deletes one, never
   shortens retention and never changes a policy: a mismatch is logged and fixed offline with
-  `npm run queue:migrate-policy` (see the [dead-letter runbook](runbooks/worker-dead-letter-queues.md)).
+  `npm run queue:migrate-policy`, which runs only on schema 26, so it has to happen before the
+  schema upgrade (see the [dead-letter runbook](runbooks/worker-dead-letter-queues.md)).
   Tests: `src/lib/dead-letter-queues.test.ts` › "adds a DLQ to the current AI queue and keeps its
   retry contract", "creates the DLQ first and converges routing on an existing source queue" and
   "preserves longer retention and never updates immutable source policy".
@@ -420,12 +429,27 @@ each job is one verse, and the worker sends five jobs at a time.
   accepted. Tests: `src/domains/ai-suggestions/ai-suggestions.service.test.ts` › "sends one job
   per verse, deduplicated per verse"; `src/workers/ingest-bible-text.worker.test.ts` › "accepts a
   duplicate materialisation retry that is already queued". No test covers the export's 409.
-- Code that reads pg-boss's tables directly checks that the schema is version 26 and does nothing
-  on any other (`src/lib/pg-boss-schema.ts`). **Grandfathered:** the heartbeat's count of pending
-  jobs (`src/workers/queue-heartbeat.ts`) doesn't check. Tests:
-  `src/lib/dead-letter-queues.test.ts` › "reports an explicit error and skips job queries for an
-  unsupported schema"; `src/workers/usfm-import-recovery.test.ts` › "does not inspect or enqueue
-  against an unsupported pg-boss schema".
+- Code that reads pg-boss's tables directly checks that the schema is version 46
+  (`PG_BOSS_RUNTIME_SCHEMA_VERSION` in `src/lib/pg-boss-schema.ts`) and does nothing on any other.
+  **Exception:** the offline policy migration (`src/lib/exclusive-worker-queue-migration.ts`)
+  accepts only schema 26 and refuses 46. **Grandfathered:** the heartbeat's count of pending jobs
+  (`src/workers/queue-heartbeat.ts`) doesn't check. Tests: `src/lib/dead-letter-queues.test.ts` ›
+  "reports an explicit error and skips job queries for an unsupported schema";
+  `src/workers/usfm-import-recovery.test.ts` › "does not inspect or enqueue against an unsupported
+  pg-boss schema"; `src/lib/dead-letter-queues.integration.test.ts` › "refuses the
+  schema-26-only policy migration after the schema upgrade".
+- The queue dashboard at `/admin/queues` is for global SuperAdmins only: every request, including
+  assets, data requests and form actions, passes `authenticateUser` and then `requireSuperAdmin`
+  (`src/routes/admin-queues.route.ts`). Its actions aren't audited per user. It can't send or
+  schedule a job to `usfm-export`, route a dead-letter queue to it, or use pg-boss's
+  `__pgboss__send-it` queue, and an unreadable or ambiguous form is refused too, with 403
+  (`src/lib/queue-dashboard.ts`). The export worker trusts the job's `requestedBy`, and the
+  download checks only that, so only the project route may queue an export. Retry, cancel, resume
+  and delete stay allowed because they reuse the job's existing payload. The block reads dashboard
+  1.13.1's form fields, so check it again whenever `@pg-boss/dashboard` moves. Tests:
+  `src/routes/admin-queues.route.test.ts` › "returns 401 without an authenticated user", "returns
+  403 for an authenticated non-SuperAdmin", "denies raw delivery via %s even to a SuperAdmin" and
+  "rejects unreadable or ambiguous submissions".
 - Bible text ingestion can safely run again: verses upsert, a book counts as ingested only once all
   its chapters landed, and a failed chapter fails the whole job so it retries
   (`src/workers/ingest-bible-text.worker.ts`). Tests:
@@ -528,6 +552,16 @@ each job is one verse, and the worker sends five jobs at a time.
   instrumentation before starting". No test covers the trusted origins or which origins CORS
   allows.
 - Nothing migrates the database or creates a schema at boot. pg-boss runs with
-  `createSchema: false`, `src/db/scripts/bootstrap.ts` and `src/db/scripts/provision-db.ts` create
-  the schemas and roles, and migrations run with `npm run db:migrate`
-  ([db-provisioning-and-setup.md](db-provisioning-and-setup.md)). No test covers this.
+  `createSchema: false` and `migrate: false`, and `src/db/scripts/bootstrap.ts` and
+  `src/db/scripts/provision-db.ts` create the schemas and roles: the empty `pgboss` namespace is
+  created by the superuser and owned by `api_user`, and no other role gets access.
+  `npm run db:setup` runs the Drizzle migrations, then installs the pg-boss tables as the schema
+  owner, under an advisory lock, and only into an empty namespace (`src/lib/pg-boss-lifecycle.ts`).
+  It refuses a non-owner, a partial schema and schema 26. `npm run db:migrate` alone leaves the queue
+  unable to start. Upgrading an existing schema 26 to 46 is a separate, owner-run step,
+  `npm run queue:migrate-schema` ([db-provisioning-and-setup.md](db-provisioning-and-setup.md)).
+  Tests: `src/lib/pg-boss-lifecycle.test.ts` › "installs schema under an advisory lock and treats
+  reruns as a no-op", "serializes concurrent installs so the second caller sees
+  already-installed", "refuses installation when the connected role is not the pgboss schema
+  owner" and "releases the advisory lock when refusing legacy schema-26 upgrades". No test covers
+  the boot path itself.

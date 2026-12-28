@@ -1,8 +1,6 @@
-import type { Server } from 'node:http';
-
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { closeHttpServer, stopHttpAdmissionAndDrain } from '@/lib/http-shutdown';
+import { stopHttpAdmissionAndDrain } from '@/lib/http-shutdown';
 
 describe('http shutdown', () => {
   afterEach(() => vi.useRealTimers());
@@ -14,9 +12,9 @@ describe('http shutdown', () => {
         drained = callback;
         return listener;
       }),
-    } as unknown as Server;
+    };
     let settled = false;
-    const closing = closeHttpServer(listener, 100).then((outcome) => {
+    const closing = stopHttpAdmissionAndDrain(listener, async () => {}, 100).then((outcome) => {
       settled = true;
       return outcome;
     });
@@ -37,7 +35,7 @@ describe('http shutdown', () => {
         drained = callback;
         return listener;
       }),
-    } as unknown as Server;
+    };
 
     const outcome = await stopHttpAdmissionAndDrain(listener, async () => {
       order.push('producer-shutdown');
@@ -49,8 +47,8 @@ describe('http shutdown', () => {
 
   it('reports a timeout without claiming a forced close when the method is unavailable', async () => {
     vi.useFakeTimers();
-    const listener = { close: vi.fn(() => listener) } as unknown as Server;
-    const closing = closeHttpServer(listener, 50);
+    const listener = { close: vi.fn() };
+    const closing = stopHttpAdmissionAndDrain(listener, async () => {}, 50);
     await vi.advanceTimersByTimeAsync(50);
     await expect(closing).resolves.toBe('timed_out');
   });
@@ -60,13 +58,34 @@ describe('http shutdown', () => {
     const listener = {
       close: vi.fn(() => listener),
       closeAllConnections: vi.fn(),
-    } as unknown as Server;
-    const closing = closeHttpServer(listener, 50);
+    };
+    const closing = stopHttpAdmissionAndDrain(listener, async () => {}, 50);
 
     await vi.advanceTimersByTimeAsync(49);
     expect(listener.closeAllConnections).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     await expect(closing).resolves.toBe('forced');
     expect(listener.closeAllConnections).toHaveBeenCalledOnce();
+  });
+
+  it('bounds producer shutdown even if the listener already drained', async () => {
+    vi.useFakeTimers();
+    const listener = { close: (callback: () => void) => callback() };
+    const closing = stopHttpAdmissionAndDrain(listener, () => new Promise(() => {}));
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expect(closing).resolves.toBe('timed_out');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('propagates the listener error and clears the deadline without forcing a close', async () => {
+    vi.useFakeTimers();
+    const error = new Error('listener close failed');
+    const listener = {
+      close: (callback: (error: Error) => void) => callback(error),
+      closeAllConnections: vi.fn(),
+    };
+    await expect(stopHttpAdmissionAndDrain(listener, async () => {})).rejects.toBe(error);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(listener.closeAllConnections).not.toHaveBeenCalled();
   });
 });
