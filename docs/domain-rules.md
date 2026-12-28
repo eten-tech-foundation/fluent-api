@@ -102,10 +102,14 @@ these bullets are the invariants a change must keep.
   with `role:assign:org_manager` in the organization, and the three project roles with
   `role:assign:project` on that project
   ([canAssignRole](permissions.md#role-assignment-rules-canassignrole)). Nobody changes their own
-  role in an organization or a project. Org Member is only granted org-wide (403 with a
-  `projectId`), and `POST /users` and `POST /users/invite` answer 404 when the `projectId` isn't a
-  project of `orgId`, both before any user or grant is written. Tests:
-  `src/lib/services/permissions/authorize.test.ts` ›
+  role in an organization or a project. On `POST /users` and `POST /users/invite`
+  (`src/domains/users/user-auth.middleware.ts`), Org Member is only granted org-wide (403 with a
+  `projectId`), and a `projectId` that isn't a project of `orgId` answers 404, both before any user
+  or grant is written. On `POST /projects/:projectId/users` and
+  `PATCH /projects/:projectId/users/:userId` (`src/domains/projects/users/project-users.route.ts`),
+  any unknown or non-project role (including Org Member) answers 400, and a caller lacking
+  `role:assign:project` on that project answers 403 via `canAssignRole`, both before any grant is
+  written. Tests: `src/lib/services/permissions/authorize.test.ts` ›
   "org-scoped Org Manager can assign Org Manager in their org (#337)" and "a project-pinned assign
   grant cannot assign into a different project or different org";
   `src/domains/organizations/users/org-users.service.test.ts` › "rejects a caller changing their own
@@ -113,7 +117,11 @@ these bullets are the invariants a change must keep.
   FORBIDDEN if the caller tries to change their own role";
   `src/domains/users/users-invite.integration.test.ts` › "rejects a project of another
   organization and grants nothing" and "refuses an Org Member role pinned to a project and grants
-  nothing".
+  nothing"; `src/domains/projects/users/project-users.route.integration.test.ts` › "rejects %s with
+  400 and persists no grant for Project Manager", "rejects a caller without role:assign:project with
+  403 and persists nothing", "rejects %s with 400 and leaves existing grants unchanged for Project
+  Manager" and "rejects a caller without role:assign:project with 403 and leaves existing grants
+  unchanged".
 - Reading, queueing and recording the use of AI suggestions needs `project:view` or
   `content:update` on the project ([AiSuggestionsPolicy](permissions.md#aisuggestionspolicy));
   queueing also needs the chapter's AI switch on (see [Async jobs](#async-jobs)). **Exception:**

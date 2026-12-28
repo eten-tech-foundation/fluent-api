@@ -228,10 +228,13 @@ describe('project-users service', () => {
       expect(repo.insertProjectUsers).not.toHaveBeenCalled();
     });
 
-    it('returns NOT_FOUND for a role that is not a project role', async () => {
+    it.each([
+      ['non-project role name', ROLE_IDS[ROLES.PROJECT_TRANSLATOR], 'Org Manager'],
+      ['non-project roleId with valid project roleName', 99, ROLES.PROJECT_TRANSLATOR],
+    ])('returns NOT_FOUND for %s', async (_label, badRoleId, badRoleName) => {
       vi.mocked(usersService.getUsersByIds).mockResolvedValue(ok(mockUsers as any));
 
-      const result = await addProjectUsers(createdBy, projectId, userIds, 99, 'Org Manager');
+      const result = await addProjectUsers(createdBy, projectId, userIds, badRoleId, badRoleName);
 
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.error.code).toBe(ErrorCode.NOT_FOUND);
@@ -399,10 +402,13 @@ describe('project-users service', () => {
       expect(repo.clearUserAssignments).not.toHaveBeenCalled();
     });
 
-    it('returns NOT_FOUND for a role that is not a project role', async () => {
+    it.each([
+      ['non-project role name', ROLE_IDS[ROLES.PROJECT_TRANSLATOR], 'Org Manager'],
+      ['non-project roleId with valid project roleName', 99, ROLES.PROJECT_TRANSLATOR],
+    ])('returns NOT_FOUND for %s', async (_label, rid, rname) => {
       vi.mocked(usersService.getUsersByIds).mockResolvedValue(ok([userResponse(userId, 'alice')]));
 
-      const result = await updateProjectUserRole(createdBy, projectId, userId, 99, 'Org Manager');
+      const result = await updateProjectUserRole(createdBy, projectId, userId, rid, rname);
 
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.error.code).toBe(ErrorCode.NOT_FOUND);
