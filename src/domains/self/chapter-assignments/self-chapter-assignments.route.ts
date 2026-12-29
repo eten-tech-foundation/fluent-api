@@ -42,7 +42,7 @@ const getSelfChapterAssignmentsAllRoute = createRoute({
   },
   summary: 'Get all chapter assignments for the current user',
   description:
-    "Session-scoped list of chapter assignments across the authenticated user's projects, including unassigned ones. Authenticates only.",
+    "Session-scoped list of chapter assignments across the authenticated user's projects, including unassigned ones. Each chapter carries hasConflict (a passage is in conflict), the same value GET /self/chapter-assignments returns. Authenticates only.",
 });
 
 server.openapi(getSelfChapterAssignmentsAllRoute, async (c) => {

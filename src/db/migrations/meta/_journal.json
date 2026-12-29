@@ -302,6 +302,13 @@
       "when": 1794344008998,
       "tag": "0042_assistant_artifacts",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798544127923,
+      "tag": "0043_chapter_updated_at_on_verse_conflict",
+      "breakpoints": true
     }
   ]
 }

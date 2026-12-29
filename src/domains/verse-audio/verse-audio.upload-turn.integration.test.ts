@@ -357,7 +357,13 @@ describe('upload rule (#552, production service on PGlite)', () => {
 
       expectState(resolved, joaoTake.takeId!, 'resolved');
       const after = await readChapter(chapterId);
-      expect(after).toEqual(before);
+      // Resolving settles the claim flags (#553) but never the owner or the stage.
+      expect(after).toEqual({
+        ...before,
+        hasClaimConflict: false,
+        claimConflictUserId: null,
+        updatedAt: after.updatedAt,
+      });
       expect(after.assignedUserId).toBe(maria);
     });
 

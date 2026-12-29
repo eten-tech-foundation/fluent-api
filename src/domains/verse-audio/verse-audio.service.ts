@@ -1,6 +1,7 @@
 import type { Result } from '@/lib/types';
 
 import { runInTransaction } from '@/db/transaction';
+import * as chapterAssignmentService from '@/domains/chapter-assignments/chapter-assignments.service';
 import env from '@/env';
 import { deleteVerseAudio } from '@/lib/audio-storage';
 import { logger } from '@/lib/logger';
@@ -105,27 +106,41 @@ export async function resolveConflict(
     return err(ErrorCode.VERSE_AUDIO_NOT_IN_CONFLICT);
   }
 
-  const updated = await repo.updateRecordingStateIfVersion(
-    recording.data.id,
-    recording.data.versionToken,
-    {
-      uploadedBy: take.data.uploadedBy,
-      storageObjectId: take.data.storageObjectId,
-      contentType: take.data.contentType,
-      sizeBytes: take.data.sizeBytes,
-      durationSeconds: take.data.durationSeconds,
-      activeTakeId: take.data.id,
-      conflictStatus: VERSE_AUDIO_CONFLICT_STATUS.RESOLVED,
-      versionToken: recording.data.versionToken + 1,
-      ...shapeFromTake(take.data),
+  // The recording and the chapter's claim flags settle together: a phone must never see
+  // the passage resolved while the chapter still warns about a conflict that is gone.
+  const settled = await runInTransaction(async (tx) => {
+    const updated = await repo.updateRecordingStateIfVersion(
+      recording.data.id,
+      recording.data.versionToken,
+      {
+        uploadedBy: take.data.uploadedBy,
+        storageObjectId: take.data.storageObjectId,
+        contentType: take.data.contentType,
+        sizeBytes: take.data.sizeBytes,
+        durationSeconds: take.data.durationSeconds,
+        activeTakeId: take.data.id,
+        conflictStatus: VERSE_AUDIO_CONFLICT_STATUS.RESOLVED,
+        versionToken: recording.data.versionToken + 1,
+        ...shapeFromTake(take.data),
+      },
+      { tx }
+    );
+    if (!updated.ok) {
+      return updated;
     }
-  );
-  if (!updated.ok) {
-    return updated;
-  }
-  if (!updated.data.applied) {
-    // Concurrent upload advanced the token — client should reload and retry.
-    return err(ErrorCode.VERSE_AUDIO_VERSION_CONFLICT);
+    if (!updated.data.applied) {
+      // Concurrent upload advanced the token — client should reload and retry.
+      return err(ErrorCode.VERSE_AUDIO_VERSION_CONFLICT);
+    }
+
+    return chapterAssignmentService.clearClaimConflictWhenResolved(
+      input.projectUnitId,
+      input.bibleTextId,
+      tx
+    );
+  });
+  if (!settled.ok) {
+    return settled;
   }
 
   return loadUnitResponse(input.projectUnitId, input.bibleTextId);
@@ -177,7 +192,19 @@ export async function deleteRecording(
   // Row first (cascades takes), bytes second. If the row write fails nothing has
   // been destroyed and the caller can retry; if an object delete then fails, the
   // storage row is an orphan and the sweep collects it.
-  const removed = await repo.remove(projectUnitId, bibleTextId);
+  // #553: deleting a passage that was in conflict ends that conflict, so the chapter is
+  // settled in the same transaction as a resolve would. A passage that was not in conflict
+  // leaves the claim flags alone: they may belong to a claim race with no passage involved.
+  const removed = await runInTransaction(async (tx) => {
+    const deleted = await repo.remove(projectUnitId, bibleTextId, tx);
+    if (!deleted.ok) {
+      return deleted;
+    }
+    if (deleted.data.conflictStatus !== VERSE_AUDIO_CONFLICT_STATUS.CONFLICT) {
+      return ok(undefined);
+    }
+    return chapterAssignmentService.clearClaimConflictWhenResolved(projectUnitId, bibleTextId, tx);
+  });
   if (!removed.ok) {
     return removed;
   }

@@ -77,7 +77,11 @@ these bullets are the invariants a change must keep.
   (`content:update` without `content:assign`) may claim an unassigned chapter in Not started. A
   claim on a chapter someone else holds in Not started (an assigned chapter) or in Draft flags a
   claim conflict and keeps the owner; past Draft it answers 200 with the current stage and owner
-  and flags nothing (S6, #552). Tests:
+  and flags nothing (S6, #552). Submit is
+  refused with 409 `CHAPTER_ASSIGNMENT_HAS_CONFLICT` while any passage of the chapter has
+  `conflict_status = 'conflict'` (#553), for everyone including the PM; the stage and its history
+  do not change, and only resolving the passages lifts it. Reassigning and the reset to Not started
+  stay allowed with a conflict open. Tests:
   `src/domains/chapter-assignments/chapter-assignments.policy.test.ts` › "does not let a
   content:assign manager use translator Peer Check rules", "allows a translator with content:update
   on an unassigned not_started chapter" and "denies a PM/org manager with content:assign";
@@ -370,8 +374,21 @@ these bullets are the invariants a change must keep.
   conflict, and none at all gets last write wins. `x-client-type` is set by the client, so a Bearer
   caller that leaves out `mobileV2` chooses the older rule; every upload logs which rule ran
   (`verse_audio_upload_rule_selected`, `rule` is `turn` or `token`). Only
-  `POST /verse-audio/:projectUnitId/:bibleTextId/resolve` clears a conflict, as a compare and swap.
-  Tests: `src/domains/verse-audio/verse-audio.upload-turn.integration.test.ts` › "keeps the
+  `POST /verse-audio/:projectUnitId/:bibleTextId/resolve` clears a conflict, as a compare and swap,
+  and in the same transaction it clears the chapter's `has_claim_conflict` and
+  `claim_conflict_user_id` when that was the last passage of the chapter in conflict (#553); the
+  owner and peer checker never change. `DELETE /verse-audio/:projectUnitId/:bibleTextId` of a
+  recording that was in conflict does the same in its own transaction; deleting a recording that was
+  not in conflict leaves the claim flags alone. A trigger (migration 0043) bumps the chapter's
+  `updated_at` whenever a recording's `conflict_status` changes, is inserted as `conflict`, or a
+  conflicted recording is deleted, so `GET /self/chapter-assignments/all?updatedAfter=` re-sends the
+  chapter; each row of that list carries `hasConflict`, the same rollup as
+  `GET /self/chapter-assignments`. Tests:
+  `src/domains/chapter-assignments/conflict/chapter-assignments-conflict.integration.test.ts` ›
+  "clears both flags and moves updatedAt when the last conflicted passage is resolved", "keeps the
+  flags while another passage of the chapter is still in conflict", "refuses the PM as well",
+  "advances after the PM resolves the last conflict" and "clears both flags and moves updatedAt when
+  the last conflicted passage is deleted"; `src/domains/verse-audio/verse-audio.upload-turn.integration.test.ts` › "keeps the
   winner's take and stores the loser's as an alternate, with a conflict (S2)", "lets the first
   reviewer replace the drafter's take and flags the second", "keeps the new owner's primary when
   the chapter moves after the gate" and "does not flag a neighbouring passage when an alternate

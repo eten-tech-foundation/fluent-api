@@ -4,6 +4,7 @@ import { findGrantsByUserId } from '@/domains/user-roles/user-roles.repository';
 import { getUserByEmail } from '@/domains/users/users.service';
 import { auth } from '@/lib/auth';
 import { PERMISSIONS } from '@/lib/permissions';
+import { err, ErrorCode } from '@/lib/types';
 import { server } from '@/server/server';
 
 import * as chapterAssignmentService from './chapter-assignments.service';
@@ -249,5 +250,17 @@ describe('PATCH /chapter-assignments/:id/submit', () => {
 
     expect(res.status).toBe(200);
     expect(chapterAssignmentService.submitChapterAssignment).toHaveBeenCalledWith(1, 10);
+  });
+
+  it('answers 409 when a passage of the chapter is in conflict (#553)', async () => {
+    asUser(TRANSLATOR, [PERMISSIONS.CONTENT_UPDATE]);
+    vi.mocked(chapterAssignmentService.submitChapterAssignment).mockResolvedValue(
+      err(ErrorCode.CHAPTER_ASSIGNMENT_HAS_CONFLICT)
+    );
+
+    const res = await server.request('/chapter-assignments/1/submit', { method: 'PATCH' });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ message: expect.stringContaining('conflict') });
   });
 });

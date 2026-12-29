@@ -103,6 +103,7 @@ export const memberChapterAssignmentResponseSchema = z.object({
   stageEnteredAt: stageEnteredAtSchema,
   hasClaimConflict: z.boolean(),
   claimConflictUserId: z.number().int().nullable(),
+  hasConflict: z.boolean(),
 });
 
 export const memberChapterAssignmentsResponseSchema = z.object({

@@ -15,6 +15,7 @@ import {
   project_units,
   projects,
 } from '@/db/schema';
+import { hasConflictRollupSql } from '@/domains/chapter-assignments/chapter-assignments.service';
 import { logger } from '@/lib/logger';
 import { err, ErrorCode, ok } from '@/lib/types';
 
@@ -195,6 +196,7 @@ export async function getByProjects(
         claimConflictUserId: chapter_assignments.claimConflictUserId,
         createdAt: chapter_assignments.createdAt,
         updatedAt: chapter_assignments.updatedAt,
+        hasConflict: hasConflictRollupSql().mapWith(Boolean),
       })
       .from(chapter_assignments)
       .innerJoin(project_units, eq(chapter_assignments.projectUnitId, project_units.id))

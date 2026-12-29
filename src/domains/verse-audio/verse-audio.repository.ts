@@ -1,6 +1,6 @@
 import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
 
-import type { Result } from '@/lib/types';
+import type { DbTransaction, Result } from '@/lib/types';
 
 import { db } from '@/db';
 import { bible_texts, verse_audio_recordings, verse_audio_takes } from '@/db/schema';
@@ -12,6 +12,7 @@ import type { RecordingStatePatch } from './verse-audio.coverage-writes';
 import type {
   InsertTakeInput,
   UpsertVerseAudioInput,
+  VerseAudioConflictStatus,
   VerseAudioRecord,
   VerseAudioTakeRecord,
 } from './verse-audio.types';
@@ -38,10 +39,11 @@ interface BibleTextAnchor {
 
 export async function get(
   projectUnitId: number,
-  bibleTextId: number
+  bibleTextId: number,
+  tx?: DbTransaction
 ): Promise<Result<VerseAudioRecord>> {
   try {
-    const [recording] = await db
+    const [recording] = await (tx ?? db)
       .select(recordSelection)
       .from(verse_audio_recordings)
       .innerJoin(bible_texts, eq(verse_audio_recordings.bibleTextId, bible_texts.id))
@@ -323,6 +325,8 @@ export async function createFirstRecordingWithTake(
 export interface UpdateIfVersionOptions {
   /** First-take link: only succeed while no active take is set yet. */
   requireNullActiveTake?: boolean;
+  /** Join the caller's transaction (resolve clears the chapter's claim flags in it). */
+  tx?: DbTransaction;
 }
 
 /**
@@ -344,7 +348,7 @@ export async function updateRecordingStateIfVersion(
       predicates.push(isNull(verse_audio_recordings.activeTakeId));
     }
 
-    const [row] = await db
+    const [row] = await (options?.tx ?? db)
       .update(verse_audio_recordings)
       .set({ ...patch, updatedAt: new Date() })
       .where(and(...predicates))
@@ -354,7 +358,7 @@ export async function updateRecordingStateIfVersion(
       return ok({ applied: false, record: null });
     }
 
-    const result = await get(row.projectUnitId, row.bibleTextId);
+    const result = await get(row.projectUnitId, row.bibleTextId, options?.tx);
     if (!result.ok) {
       return err(ErrorCode.INTERNAL_ERROR);
     }
@@ -364,7 +368,12 @@ export async function updateRecordingStateIfVersion(
     logger.error({
       cause: error,
       message: 'Failed to conditionally update verse audio recording state',
-      context: { recordingId, expectedVersionToken, patch, options },
+      context: {
+        recordingId,
+        expectedVersionToken,
+        patch,
+        requireNullActiveTake: options?.requireNullActiveTake,
+      },
     });
     if (hasPostgresErrorCode(error, '23503')) {
       return mapForeignKeyViolation(error);
@@ -432,9 +441,18 @@ export async function markConflictPreservingActive(
   }
 }
 
-export async function remove(projectUnitId: number, bibleTextId: number): Promise<Result<void>> {
+/**
+ * Deletes the recording row (takes cascade). Returns the status the row had, so the
+ * caller knows whether a conflict just went away (#553). Pass `tx` to settle the
+ * chapter in the same transaction.
+ */
+export async function remove(
+  projectUnitId: number,
+  bibleTextId: number,
+  tx?: DbTransaction
+): Promise<Result<{ conflictStatus: VerseAudioConflictStatus }>> {
   try {
-    const deleted = await db
+    const deleted = await (tx ?? db)
       .delete(verse_audio_recordings)
       .where(
         and(
@@ -442,13 +460,14 @@ export async function remove(projectUnitId: number, bibleTextId: number): Promis
           eq(verse_audio_recordings.bibleTextId, bibleTextId)
         )
       )
-      .returning({ id: verse_audio_recordings.id });
+      .returning({ conflictStatus: verse_audio_recordings.conflictStatus });
 
-    if (deleted.length === 0) {
+    const [row] = deleted;
+    if (!row) {
       return err(ErrorCode.VERSE_AUDIO_NOT_FOUND);
     }
 
-    return ok(undefined);
+    return ok({ conflictStatus: row.conflictStatus });
   } catch (error) {
     logger.error({
       cause: error,

@@ -316,6 +316,7 @@ function toMemberChapterAssignmentResponse(
     stageEnteredAt,
     hasClaimConflict: record.hasClaimConflict,
     claimConflictUserId: record.claimConflictUserId,
+    hasConflict: record.hasConflict,
   };
 }
 
