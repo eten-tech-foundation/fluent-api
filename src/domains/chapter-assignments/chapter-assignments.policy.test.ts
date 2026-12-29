@@ -247,3 +247,58 @@ describe('chapterAssignmentPolicy.edit / submit — post-peer and custom stages'
     expect(ChapterAssignmentPolicy.edit(manager, unlistedAssignment, true, stages)).toBe(false);
   });
 });
+
+describe('chapterAssignmentPolicy.uploadAudio', () => {
+  const stages = [
+    { defaultName: 'not_started' },
+    { defaultName: 'draft' },
+    { defaultName: 'peer_check' },
+    { defaultName: 'community_review' },
+    { defaultName: 'complete' },
+  ];
+  const draftOfOther = {
+    ...baseAssignment,
+    assignedUserId: 42,
+    status: CHAPTER_ASSIGNMENT_STATUS.DRAFT,
+  };
+  const translator = grant(1, 10, [PERMISSIONS.CONTENT_UPDATE], 7);
+
+  it('lets a translator who lost the claim upload to a Draft owned by someone else', () => {
+    expect(ChapterAssignmentPolicy.uploadAudio(translator, draftOfOther, true, stages)).toBe(true);
+  });
+
+  it('lets the drafter upload to a Peer Check that has a peer checker', () => {
+    const drafter = grant(1, 10, [PERMISSIONS.CONTENT_UPDATE], 42);
+    const peerCheck = {
+      ...draftOfOther,
+      peerCheckerId: 88,
+      status: CHAPTER_ASSIGNMENT_STATUS.PEER_CHECK,
+    };
+    expect(ChapterAssignmentPolicy.uploadAudio(drafter, peerCheck, true, stages)).toBe(true);
+  });
+
+  it('denies a translator who is not a project member', () => {
+    expect(ChapterAssignmentPolicy.uploadAudio(translator, draftOfOther, false, stages)).toBe(
+      false
+    );
+  });
+
+  it('denies a user without content:update', () => {
+    const viewer = grant(1, 10, [PERMISSIONS.CONTENT_VIEW], 7);
+    expect(ChapterAssignmentPolicy.uploadAudio(viewer, draftOfOther, true, stages)).toBe(false);
+  });
+
+  it('keeps a content:assign manager on the edit rules in Draft', () => {
+    const manager = grant(1, 10, [PERMISSIONS.CONTENT_ASSIGN, PERMISSIONS.CONTENT_UPDATE], 7);
+    expect(ChapterAssignmentPolicy.uploadAudio(manager, draftOfOther, true, stages)).toBe(false);
+  });
+
+  it.each([CHAPTER_ASSIGNMENT_STATUS.NOT_STARTED, CHAPTER_ASSIGNMENT_STATUS.COMPLETE])(
+    'denies everyone in %s',
+    (status) => {
+      expect(
+        ChapterAssignmentPolicy.uploadAudio(translator, { ...draftOfOther, status }, true, stages)
+      ).toBe(false);
+    }
+  );
+});

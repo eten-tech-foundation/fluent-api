@@ -16,8 +16,15 @@ import {
   requireEditVerseAudioAccess,
   requireReadVerseAudioAccess,
   requireResolveVerseAudioConflictAccess,
+  requireUploadVerseAudioAccess,
 } from './verse-audio-auth.middleware';
-import { VERSE_AUDIO_ID_SOURCES } from './verse-audio.types';
+import {
+  CLIENT_TYPE_HEADER,
+  MOBILE_CLIENT_TYPE,
+  SYNC_CONTRACT_HEADER,
+  SYNC_CONTRACT_VERSION,
+  VERSE_AUDIO_ID_SOURCES,
+} from './verse-audio.types';
 
 vi.mock('@/domains/projects/projects.service', () => ({
   getProjectById: vi.fn(),
@@ -339,5 +346,141 @@ describe('requireEditVerseAudioAccess and requireResolveVerseAudioConflictAccess
       expect(resolveIsProjectMember).toHaveBeenCalledWith(PROJECT_ID, MEMBER_EDITOR.id);
       expect(projectService.getProjectById).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('requireUploadVerseAudioAccess', () => {
+  const BIBLE_TEXT_ID = 10;
+  const OWNER_ID = 99;
+
+  function translator(id: number) {
+    return {
+      id,
+      grants: [
+        {
+          orgId: ORG,
+          projectId: PROJECT_ID,
+          permissions: new Set([PERMISSIONS.PROJECT_VIEW, PERMISSIONS.CONTENT_UPDATE]),
+        },
+      ],
+    };
+  }
+  const OWNER = translator(OWNER_ID);
+  const CLAIM_LOSER = translator(2);
+  const PROJECT_MANAGER = {
+    id: 3,
+    grants: [
+      {
+        orgId: ORG,
+        projectId: PROJECT_ID,
+        permissions: new Set([
+          PERMISSIONS.PROJECT_VIEW,
+          PERMISSIONS.CONTENT_ASSIGN,
+          PERMISSIONS.CONTENT_UPDATE,
+        ]),
+      },
+    ],
+  };
+
+  const draftOfOwner: PolicyChapterAssignment = {
+    organizationId: ORG,
+    projectId: PROJECT_ID,
+    assignedUserId: OWNER_ID,
+    peerCheckerId: null,
+    status: 'draft',
+  };
+
+  const PRE_CONTRACT_MOBILE = { [CLIENT_TYPE_HEADER]: MOBILE_CLIENT_TYPE };
+  const CONTRACT_MOBILE = {
+    [CLIENT_TYPE_HEADER]: MOBILE_CLIENT_TYPE,
+    [SYNC_CONTRACT_HEADER]: SYNC_CONTRACT_VERSION,
+  };
+
+  function send(user: object, headers: Record<string, string> = {}) {
+    const app = new Hono<AppEnv>();
+
+    app.use('*', async (c, next) => {
+      c.set('user', user as never);
+      return next();
+    });
+
+    app.put(
+      '/verse-audio/:projectUnitId/:bibleTextId',
+      requireUploadVerseAudioAccess(VERSE_AUDIO_ID_SOURCES.PARAMS),
+      (c) => c.json({ reached: true, turn: c.get('verseAudioUploadTurn') ?? null })
+    );
+
+    return app.request(`/verse-audio/${PROJECT_UNIT_ID}/${BIBLE_TEXT_ID}`, {
+      method: 'PUT',
+      headers,
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(chapterAssignmentService.getAssignmentForVerse).mockResolvedValue(ok(draftOfOwner));
+    vi.mocked(resolveIsProjectMember).mockResolvedValue(true);
+    vi.mocked(getWorkflowStagesByProjectId).mockResolvedValue([]);
+  });
+
+  it('lets the claim loser upload from web, without the turn', async () => {
+    const res = await send(CLAIM_LOSER);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      reached: true,
+      turn: { assignment: draftOfOwner, stages: [], uploaderHasTurn: false },
+    });
+  });
+
+  it('lets the claim loser upload from a mobile build on the sync contract', async () => {
+    const res = await send(CLAIM_LOSER, CONTRACT_MOBILE);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ turn: { uploaderHasTurn: false } });
+  });
+
+  it('hands the owner the turn', async () => {
+    const res = await send(OWNER);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ turn: { uploaderHasTurn: true } });
+  });
+
+  it('keeps the 403 for the claim loser on an older mobile build', async () => {
+    const res = await send(CLAIM_LOSER, PRE_CONTRACT_MOBILE);
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ message: 'Forbidden' });
+  });
+
+  it('lets the owner on an older mobile build through without a turn context', async () => {
+    const res = await send(OWNER, PRE_CONTRACT_MOBILE);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ reached: true, turn: null });
+  });
+
+  it('rejects a translator who is not on the project', async () => {
+    vi.mocked(resolveIsProjectMember).mockResolvedValue(false);
+
+    const res = await send(CLAIM_LOSER);
+
+    expect(res.status).toBe(403);
+  });
+
+  it('returns the same 404 when the caller cannot read the project', async () => {
+    vi.mocked(resolveIsProjectMember).mockResolvedValue(false);
+
+    const res = await send(OTHER_ORG_MANAGER);
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ message: ErrorMessages.VERSE_AUDIO_NOT_FOUND });
+  });
+
+  it('keeps a manager out of Draft', async () => {
+    const res = await send(PROJECT_MANAGER);
+
+    expect(res.status).toBe(403);
   });
 });

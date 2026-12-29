@@ -238,7 +238,7 @@ const claimChapterAssignmentRoute = createRoute({
   responses: {
     [HttpStatusCodes.OK]: jsonContent(
       chapterAssignmentResponseSchema,
-      'Claim result: clean claim, same-user DRAFT idempotent retry, or durable conflict (hasClaimConflict=true; claimConflictUserId=first losing claimant; assignedUserId unchanged)'
+      'Claim result: clean claim, same-user DRAFT idempotent retry, durable conflict on a rival DRAFT (hasClaimConflict=true; claimConflictUserId=first losing claimant; assignedUserId unchanged), or, past DRAFT, the current status and assignee with no conflict flagged'
     ),
     [HttpStatusCodes.BAD_REQUEST]: jsonContent(
       createMessageObjectSchema('Bad Request'),
@@ -263,7 +263,7 @@ const claimChapterAssignmentRoute = createRoute({
   },
   summary: 'Translator self-claim on first recording',
   description:
-    '200 is a clean claim, a same-user DRAFT retry, or a conflict: another user holds non-terminal work (hasClaimConflict; claimConflictUserId = first losing claimant; assignee unchanged). 403 is a claim denied on an assignment the caller can view (content:assign, missing content:update, same user past DRAFT, rival on complete). 404 is a missing id, an assignment the caller cannot view, or a claim not applied because the assignment changed during the request. Permissions are unchanged.',
+    '200 is a clean claim, a same-user DRAFT retry, a conflict when another user holds the DRAFT (hasClaimConflict; claimConflictUserId = first losing claimant; assignee unchanged), or, when another user holds work past DRAFT and before complete, the current status and assignee with no conflict flagged. 403 is a claim denied on an assignment the caller can view (content:assign, missing content:update, same user past DRAFT, rival on complete). 404 is a missing id, an assignment the caller cannot view, or a claim not applied because the assignment changed during the request. Permissions are unchanged.',
 });
 
 server.openapi(claimChapterAssignmentRoute, async (c) => {

@@ -1,20 +1,10 @@
-import type { Buffer } from 'node:buffer';
-
-import { createHash } from 'node:crypto';
-
 import type { Result } from '@/lib/types';
 
-import { audioBlobName, audioBucket, uploadVerseAudio } from '@/lib/audio-storage';
 import { logger } from '@/lib/logger';
-import { err, ErrorCode, ok } from '@/lib/types';
+import { err, ErrorCode } from '@/lib/types';
 
-import type {
-  UploadRecordingInput,
-  VerseAudioCoverageShape,
-  VerseAudioWithUrl,
-} from './verse-audio.types';
+import type { UploadRecordingInput, VerseAudioWithUrl } from './verse-audio.types';
 
-import * as storageRepo from './storage-objects.repository';
 import { coverageFromActive, rangesEqual } from './verse-audio.coverage';
 import * as repo from './verse-audio.repository';
 import { loadUnitResponse } from './verse-audio.responses';
@@ -24,147 +14,20 @@ import {
   VERSE_AUDIO_CONFLICT_STATUS,
   VERSE_COVERAGE_SHAPE,
 } from './verse-audio.types';
-
-function contentHashOf(data: Buffer): string {
-  return createHash('sha256').update(data).digest('hex');
-}
-
-function withTakeId(result: Result<VerseAudioWithUrl>, takeId: number): Result<VerseAudioWithUrl> {
-  return result.ok ? ok({ ...result.data, takeId }) : result;
-}
-
-async function applyCoverageConflictsAfterUpload(
-  projectUnitId: number,
-  bibleTextId: number,
-  shape: VerseAudioCoverageShape
-): Promise<Result<void>> {
-  const bibleText = await repo.getBibleTextById(bibleTextId);
-  if (!bibleText.ok) {
-    return bibleText;
-  }
-
-  const coverage = coverageFromActive(
-    shape,
-    bibleText.data.chapterNumber,
-    bibleText.data.verseNumber
-  );
-
-  const marked = await repo.markIntersectingCoverageConflicts({
-    projectUnitId,
-    selfBibleTextId: bibleTextId,
-    bookId: bibleText.data.bookId,
-    coverage,
-  });
-  if (!marked.ok) {
-    return marked;
-  }
-  return ok(undefined);
-}
-
-/**
- * Load the unit response after upload. When `scanCoverageConflicts` is true,
- * mark intersecting same-book recordings (and self) as conflict. Skip when the
- * upload did not change active geometric coverage and did not insert a new
- * contender (e.g. same-shape retry or activeTakeId-only promote). `takeId` is
- * the take this upload wrote or matched, echoed on the response.
- */
-async function finishUploadResponse(
-  projectUnitId: number,
-  bibleTextId: number,
-  shape: VerseAudioCoverageShape,
-  options: { scanCoverageConflicts: boolean; takeId: number }
-): Promise<Result<VerseAudioWithUrl>> {
-  if (options.scanCoverageConflicts) {
-    const conflicts = await applyCoverageConflictsAfterUpload(projectUnitId, bibleTextId, shape);
-    if (!conflicts.ok) {
-      return conflicts;
-    }
-  }
-  return withTakeId(await loadUnitResponse(projectUnitId, bibleTextId), options.takeId);
-}
-
-async function storeTakeBytes(
-  projectUnitId: number,
-  bibleTextId: number,
-  contentHash: string,
-  data: Buffer,
-  contentType: string
-): Promise<Result<{ storageObjectId: number; key: string }>> {
-  const key = audioBlobName(projectUnitId, bibleTextId, contentHash);
-  const claim = await storageRepo.claim(audioBucket(), key);
-  if (!claim.ok) {
-    return claim;
-  }
-
-  try {
-    await uploadVerseAudio(key, data, contentType);
-  } catch (error) {
-    logger.error({
-      cause: error,
-      message: 'Failed to upload verse audio object',
-      context: { key, contentType, sizeBytes: data.length },
-    });
-    return err(ErrorCode.INTERNAL_ERROR);
-  }
-
-  return ok({ storageObjectId: claim.data.id, key });
-}
-
-/**
- * `activate: false` on an existing unit: add the take (or match identical
- * bytes) and leave activeTakeId, versionToken, conflictStatus, and coverage
- * untouched. versionToken guards the active selection, so a take that is not
- * selected must not stale the client's base token for its next activating upload.
- */
-async function storeInactiveTake(
-  input: UploadRecordingInput,
-  recordingId: number,
-  shape: VerseAudioCoverageShape,
-  contentHash: string,
-  durationSeconds: number | null
-): Promise<Result<VerseAudioWithUrl>> {
-  const duplicate = await repo.findTakeByContentHash(recordingId, contentHash);
-  if (!duplicate.ok) {
-    return duplicate;
-  }
-  if (duplicate.data) {
-    return withTakeId(
-      await loadUnitResponse(input.projectUnitId, input.bibleTextId),
-      duplicate.data.id
-    );
-  }
-
-  const stored = await storeTakeBytes(
-    input.projectUnitId,
-    input.bibleTextId,
-    contentHash,
-    input.data,
-    input.contentType
-  );
-  if (!stored.ok) {
-    return stored;
-  }
-
-  const take = await repo.insertTake({
-    recordingId,
-    uploadedBy: input.uploadedBy,
-    storageObjectId: stored.data.storageObjectId,
-    contentType: input.contentType,
-    sizeBytes: input.data.length,
-    durationSeconds,
-    contentHash,
-    ...shape,
-  });
-  if (!take.ok) {
-    return take;
-  }
-
-  return withTakeId(await loadUnitResponse(input.projectUnitId, input.bibleTextId), take.data.id);
-}
+import {
+  contentHashOf,
+  finishUploadResponse,
+  storeInactiveTake,
+  storeTakeBytes,
+  withTakeId,
+} from './verse-audio.upload-shared';
+import { uploadByTurn } from './verse-audio.upload-turn.service';
 
 /**
  * Every successful response carries `takeId`: the take this upload wrote or
- * matched. `activate: false` stores the take without selecting it.
+ * matched. `activate: false` stores the take without selecting it. With `turn`
+ * (web, and mobile on the sync contract) the upload rule decides the primary and
+ * the conflict (#552); without it (older mobile builds) the token rule below does.
  */
 export async function uploadRecording(
   input: UploadRecordingInput
@@ -175,7 +38,18 @@ export async function uploadRecording(
   if (input.data.length === 0) {
     return err(ErrorCode.EMPTY_AUDIO_FILE);
   }
+  if (input.turn) {
+    return uploadByTurn(input, input.turn);
+  }
+  return uploadByToken(input);
+}
 
+/**
+ * The token rule, kept for mobile builds that predate the sync contract: a
+ * matching `baseVersionToken` replaces the active take, an omitted one does the
+ * same, and a stale one keeps both takes and flags a conflict.
+ */
+async function uploadByToken(input: UploadRecordingInput): Promise<Result<VerseAudioWithUrl>> {
   const shape = shapeFields(input.shape ?? VERSE_COVERAGE_SHAPE);
   const contentHash = contentHashOf(input.data);
   const durationSeconds = input.durationSeconds ?? null;
@@ -246,7 +120,7 @@ export async function uploadRecording(
       // path so this activating upload can promote via duplicate-hash / token
       // rules instead of marking conflict with nothing to preserve.
       if (created.data.record.activeTakeId == null) {
-        return uploadRecording(input);
+        return uploadByToken(input);
       }
       if (createdTakeId !== created.data.record.activeTakeId) {
         const marked = await repo.markConflictPreservingActive(created.data.record.id);

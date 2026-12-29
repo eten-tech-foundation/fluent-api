@@ -57,6 +57,7 @@ vi.mock('./verse-audio-auth.middleware', async () => {
     requireReadVerseAudioAccess: allow,
     requireEditVerseAudioAccess: allow,
     requireResolveVerseAudioConflictAccess: allow,
+    requireUploadVerseAudioAccess: allow,
   };
 });
 

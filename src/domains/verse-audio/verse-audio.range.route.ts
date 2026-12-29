@@ -9,7 +9,7 @@ import { isAudioStorageAvailable } from '@/lib/audio-storage';
 import { authenticateUser } from '@/middlewares/role-auth';
 import { server } from '@/server/server';
 
-import { requireEditVerseAudioAccess } from './verse-audio-auth.middleware';
+import { requireUploadVerseAudioAccess } from './verse-audio-auth.middleware';
 import * as rangeAudioService from './verse-audio.range.service';
 import {
   activateFormField,
@@ -48,7 +48,7 @@ const uploadRangeVerseAudioRoute = createRoute({
       onError: (c) =>
         c.json({ message: 'Audio file exceeds the 30 MB limit' }, HttpStatusCodes.REQUEST_TOO_LONG),
     }),
-    requireEditVerseAudioAccess(VERSE_AUDIO_ID_SOURCES.FORM),
+    requireUploadVerseAudioAccess(VERSE_AUDIO_ID_SOURCES.FORM),
   ] as const,
   request: {
     params: projectUnitIdParamSchema,
@@ -112,7 +112,7 @@ const uploadRangeVerseAudioRoute = createRoute({
   },
   summary: 'Upload a pericope / verse-range audio take',
   description:
-    'Accepts granularity=pericope with start/end chapter and verse. bibleTextId is the anchor (first verse) and must match startChapter/startVerse on bible_texts. Version/CAS semantics match single-verse upload, including activate=false (identical bytes return the existing takeId even when that take is already active). After a successful upload, other same-book recordings whose active coverage intersects this range are marked conflict without bumping their versionToken.',
+    'Accepts granularity=pericope with start/end chapter and verse. bibleTextId is the anchor (first verse) and must match startChapter/startVerse on bible_texts. Who may upload, the upload rule and the older-mobile token rule match single-verse upload (only takes of the same granularity count as the primary), including activate=false (identical bytes return the existing takeId even when that take is already active). After a successful upload, other same-book recordings whose active coverage intersects this range are marked conflict without bumping their versionToken.',
 });
 
 server.openapi(uploadRangeVerseAudioRoute, async (c) => {
@@ -174,6 +174,7 @@ server.openapi(uploadRangeVerseAudioRoute, async (c) => {
     durationSeconds,
     baseVersionToken: baseToken.value,
     activate: parseActivate(body.activate),
+    turn: c.get('verseAudioUploadTurn'),
     granularity: 'pericope',
     startChapter,
     startVerse,

@@ -36,6 +36,8 @@ For optional fields that change write semantics (e.g. `baseVersionToken`):
 
 None of these clears an existing conflict; see concurrency rule 5.
 
+Verse audio uploads under the sync contract (web, and mobile sending `x-sync-contract: 2`, #552) ignore `baseVersionToken`: the upload rule in `verse-audio.upload-rule.ts` picks the primary and the conflict from the turn. The table above still applies to older mobile builds. The token keeps guarding concurrent writes inside the API: a lost CAS re-reads and decides again.
+
 The omitted-token legacy path is a **deprecated** compatibility hatch. Upload logs `verse_audio_upload_legacy_no_token` so we can measure remaining use before removing it.
 
 - Document all four in OpenAPI and add a legacy-client test (omitted field).

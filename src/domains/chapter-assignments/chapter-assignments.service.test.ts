@@ -261,6 +261,45 @@ describe('claimChapterAssignment', () => {
     expect(repo.claimIfUnassigned).toHaveBeenCalled();
   });
 
+  it('answers 200 with the current stage and owner, without a conflict, once the chapter left Draft (S6)', async () => {
+    const reviewed = {
+      ...baseRecord,
+      assignedUserId: 7,
+      peerCheckerId: 88,
+      status: CHAPTER_ASSIGNMENT_STATUS.PEER_CHECK,
+    };
+    vi.mocked(repo.claimIfUnassigned).mockResolvedValue({ claimed: false, record: null });
+    vi.mocked(repo.findById).mockResolvedValue(reviewed);
+
+    const result = await claimChapterAssignment(1, 5);
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.status).toBe(CHAPTER_ASSIGNMENT_STATUS.PEER_CHECK);
+      expect(result.data.assignedUserId).toBe(7);
+      expect(result.data.hasClaimConflict).toBe(false);
+    }
+    expect(repo.flagClaimConflict).not.toHaveBeenCalled();
+    expect(repo.insertStatusHistory).not.toHaveBeenCalled();
+  });
+
+  it('answers 200 without a conflict when the chapter leaves Draft during the claim (S6)', async () => {
+    const draft = { ...baseRecord, assignedUserId: 7, status: CHAPTER_ASSIGNMENT_STATUS.DRAFT };
+    const advanced = { ...draft, status: CHAPTER_ASSIGNMENT_STATUS.PEER_CHECK };
+    vi.mocked(repo.claimIfUnassigned).mockResolvedValue({ claimed: false, record: null });
+    vi.mocked(repo.findById).mockResolvedValueOnce(draft).mockResolvedValueOnce(advanced);
+    vi.mocked(repo.flagClaimConflict).mockResolvedValue(null);
+
+    const result = await claimChapterAssignment(1, 5);
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.status).toBe(CHAPTER_ASSIGNMENT_STATUS.PEER_CHECK);
+      expect(result.data.hasClaimConflict).toBe(false);
+    }
+    expect(repo.flagClaimConflict).toHaveBeenCalledTimes(1);
+  });
+
   it('returns not found when the assignment does not exist after losing the race', async () => {
     vi.mocked(repo.claimIfUnassigned).mockResolvedValue({ claimed: false, record: null });
     vi.mocked(repo.findById).mockResolvedValue(null);
@@ -337,52 +376,14 @@ describe('claimChapterAssignment', () => {
     expect(repo.flagClaimConflict).not.toHaveBeenCalled();
   });
 
-  it('returns a conflict-shaped response when the rival has left DRAFT', async () => {
-    const priorRival = {
-      ...baseRecord,
-      assignedUserId: 7,
-      status: CHAPTER_ASSIGNMENT_STATUS.DRAFT,
-    };
-    const advanced = {
-      ...priorRival,
-      status: CHAPTER_ASSIGNMENT_STATUS.PEER_CHECK,
-      peerCheckerId: 88,
-      hasClaimConflict: false,
-      claimConflictUserId: null,
-    };
-    const conflictRecord = {
-      ...advanced,
-      hasClaimConflict: true,
-      claimConflictUserId: 5,
-    };
-    vi.mocked(repo.claimIfUnassigned).mockResolvedValue({ claimed: false, record: null });
-    vi.mocked(repo.findById).mockResolvedValueOnce(priorRival);
-    // flagClaimConflict allows non-terminal rivals — a PEER_CHECK rival still persists.
-    vi.mocked(repo.flagClaimConflict).mockResolvedValue(conflictRecord);
-
-    const result = await claimChapterAssignment(1, 5);
-
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.data.assignedUserId).toBe(7);
-      expect(result.data.status).toBe(CHAPTER_ASSIGNMENT_STATUS.PEER_CHECK);
-      expect(result.data.hasClaimConflict).toBe(true);
-      expect(result.data.claimConflictUserId).toBe(5);
-    }
-    expect(repo.flagClaimConflict).toHaveBeenCalledTimes(1);
-  });
-
   it('retries flagClaimConflict after a CAS miss when a rival assignee is still visible', async () => {
     const priorRival = {
       ...baseRecord,
       assignedUserId: 7,
       status: CHAPTER_ASSIGNMENT_STATUS.DRAFT,
     };
-    const stillRival = {
-      ...priorRival,
-      status: CHAPTER_ASSIGNMENT_STATUS.PEER_CHECK,
-      peerCheckerId: 88,
-    };
+    // Still a Draft rival: a PM set the peer checker between the two reads.
+    const stillRival = { ...priorRival, peerCheckerId: 88 };
     const conflictRecord = {
       ...stillRival,
       hasClaimConflict: true,
@@ -410,7 +411,7 @@ describe('claimChapterAssignment', () => {
       assignedUserId: 7,
       status: CHAPTER_ASSIGNMENT_STATUS.DRAFT,
     };
-    const stillRival = { ...priorRival, status: CHAPTER_ASSIGNMENT_STATUS.PEER_CHECK };
+    const stillRival = { ...priorRival, peerCheckerId: 88 };
     vi.mocked(repo.claimIfUnassigned).mockResolvedValue({ claimed: false, record: null });
     vi.mocked(repo.findById).mockResolvedValueOnce(priorRival).mockResolvedValueOnce(stillRival);
     vi.mocked(repo.flagClaimConflict).mockResolvedValue(null);

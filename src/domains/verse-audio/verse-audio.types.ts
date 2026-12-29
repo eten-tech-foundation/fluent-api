@@ -2,6 +2,7 @@ import type { Buffer } from 'node:buffer';
 
 import { z } from '@hono/zod-openapi';
 
+import type { PolicyChapterAssignment } from '@/domains/chapter-assignments/chapter-assignments.policy';
 import type { AppPolicyUser, AuthScope } from '@/lib/types';
 
 // ── Limits & formats ─────────────────────────────────────────────────────────
@@ -20,6 +21,17 @@ export const ALLOWED_AUDIO_CONTENT_TYPES = new Set([
   'audio/wav',
   'audio/ogg',
 ]);
+
+/**
+ * A mobile build sends `x-sync-contract: 2` once it handles the upload rule's
+ * responses (#552, fluent-mobile #1094). Without it, an upload with
+ * `x-client-type: mobile` keeps the token rule and the turn check, so older builds
+ * never see an alternate stored with no conflict.
+ */
+export const SYNC_CONTRACT_HEADER = 'x-sync-contract';
+export const SYNC_CONTRACT_VERSION = '2';
+export const CLIENT_TYPE_HEADER = 'x-client-type';
+export const MOBILE_CLIENT_TYPE = 'mobile';
 
 export const VERSE_AUDIO_CONFLICT_STATUS = {
   CLEAN: 'clean',
@@ -203,6 +215,21 @@ export interface UploadRecordingInput {
    * Mobile uses this for non-selected takes (#465 / fluent-mobile #716).
    */
   activate?: boolean;
+  /**
+   * Present for clients on the sync contract (web, and mobile sending
+   * `x-sync-contract`): the upload rule picks the primary and the conflict from the
+   * turn (#552), and `baseVersionToken` takes no part. Absent for an older mobile
+   * build, which keeps the token rule.
+   */
+  turn?: UploadTurnContext;
+}
+
+/** Who has the turn on the verse's chapter, for the upload rule (#552). */
+export interface UploadTurnContext {
+  assignment: PolicyChapterAssignment;
+  stages: Array<{ defaultName: string }>;
+  /** `ChapterAssignmentPolicy.edit` for the uploader. */
+  uploaderHasTurn: boolean;
 }
 
 export interface UploadRangeRecordingInput {
@@ -215,6 +242,8 @@ export interface UploadRangeRecordingInput {
   baseVersionToken?: number;
   /** Default true. See UploadRecordingInput.activate. */
   activate?: boolean;
+  /** See UploadRecordingInput.turn. */
+  turn?: UploadTurnContext;
   granularity: typeof VERSE_AUDIO_GRANULARITY.PERICOPE;
   startChapter: number;
   startVerse: number;
