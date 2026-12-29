@@ -20,6 +20,7 @@ import type {
 
 import * as storageRepo from './storage-objects.repository';
 import * as takesRepo from './verse-audio-takes.repository';
+import { findRecording } from './verse-audio.lookup';
 import * as repo from './verse-audio.repository';
 import { buildRecordingResponses, loadUnitResponse } from './verse-audio.responses';
 import { shapeFromTake } from './verse-audio.shapes';
@@ -52,7 +53,7 @@ async function findRecordingAndTake(
   takeId: number
 ): Promise<Result<{ recording: VerseAudioRecord; take: VerseAudioTakeRecord }>> {
   const take = await takesRepo.getTakeById(takeId);
-  const recording = await repo.get(
+  const recording = await findRecording(
     projectUnitId,
     bibleTextId,
     take.ok ? take.data.granularity : undefined
@@ -81,7 +82,7 @@ export async function getCurrentVersionToken(
     const take = await takesRepo.getTakeById(takeId);
     type = take.ok ? take.data.granularity : undefined;
   }
-  const recording = await repo.get(projectUnitId, bibleTextId, type);
+  const recording = await findRecording(projectUnitId, bibleTextId, type);
   if (!recording.ok) {
     return recording;
   }
@@ -217,7 +218,7 @@ export async function deleteRecording(
   bibleTextId: number,
   granularity?: VerseAudioGranularity
 ): Promise<Result<void>> {
-  const existing = await repo.get(projectUnitId, bibleTextId, granularity);
+  const existing = await findRecording(projectUnitId, bibleTextId, granularity);
   if (!existing.ok) {
     return existing;
   }

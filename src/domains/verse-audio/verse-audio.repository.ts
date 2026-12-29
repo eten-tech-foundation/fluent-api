@@ -39,14 +39,13 @@ interface BibleTextAnchor {
 }
 
 /**
- * One recording per verse and type (#554). With `granularity` it is exactly that row.
- * Without it (the older identity: just the verse) it is the verse row, or the pericope
- * row when the verse has none.
+ * One recording per verse and type (#554): exactly the row of `granularity`. The older
+ * identity (just the verse, no type) is resolved by the service, not here.
  */
 export async function get(
   projectUnitId: number,
   bibleTextId: number,
-  granularity?: VerseAudioGranularity,
+  granularity: VerseAudioGranularity,
   tx?: DbTransaction
 ): Promise<Result<VerseAudioRecord>> {
   try {
@@ -58,11 +57,9 @@ export async function get(
         and(
           eq(verse_audio_recordings.projectUnitId, projectUnitId),
           eq(verse_audio_recordings.bibleTextId, bibleTextId),
-          granularity ? eq(verse_audio_recordings.granularity, granularity) : undefined
+          eq(verse_audio_recordings.granularity, granularity)
         )
       )
-      // The enum is declared verse first, so the verse row wins when both exist.
-      .orderBy(asc(verse_audio_recordings.granularity))
       .limit(1);
 
     if (!recording) {
@@ -107,7 +104,9 @@ export async function listByChapter(
           eq(bible_texts.chapterNumber, chapterNumber)
         )
       )
-      .orderBy(asc(bible_texts.verseNumber));
+      // A verse and a pericope anchored on it share a verse number (#554): the type keeps the
+      // order stable, verse first (the enum is declared verse first).
+      .orderBy(asc(bible_texts.verseNumber), asc(verse_audio_recordings.granularity));
 
     return ok(recordings as VerseAudioRecord[]);
   } catch (error) {

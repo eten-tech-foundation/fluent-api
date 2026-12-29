@@ -400,13 +400,17 @@ these bullets are the invariants a change must keep.
   `DELETE /verse-audio/:projectUnitId/:bibleTextId` take an optional `?granularity=`; without it
   they act on the verse recording, or on the pericope when the verse has none. `resolve` and the
   take delete find the recording from the take's own type. The same rule applies to the older token
-  rule. Tests:
+  rule. Migration 0044 splits the old rows that held both types and clears the conflicts only the
+  type difference caused; it must ship in the same release as the upload rule (#552) and the
+  chapter conflict rollup (#553), because after #552 a single-take `conflict` can be legitimate.
+  Tests:
   `src/domains/verse-audio/verse-audio.granularity.integration.test.ts` › "keeps both as primary
   when the verse is the first verse of the pericope, verse first" and "flags the loser's verse and
   leaves the winner's pericope clean (S4, two claims)";
   `src/domains/verse-audio/verse-audio.granularity-migration.integration.test.ts` › "splits a row
   that holds both types into a verse recording and a pericope recording" and "clears the conflict
-  that only the type difference caused";
+  that only the type difference caused" and "flags the split-off pericope that overlaps a pericope in
+  conflict";
   `src/domains/chapter-assignments/conflict/chapter-assignments-conflict.integration.test.ts` ›
   "clears both flags and moves updatedAt when the last conflicted passage is resolved", "keeps the
   flags while another passage of the chapter is still in conflict", "refuses the PM in Community Review, where the PM can submit",

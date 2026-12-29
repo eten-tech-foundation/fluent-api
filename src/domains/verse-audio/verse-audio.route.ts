@@ -288,7 +288,7 @@ const resolveVerseAudioRoute = createRoute({
     ),
     [HttpStatusCodes.BAD_REQUEST]: jsonContent(
       createMessageObjectSchema('Bad request'),
-      "Invalid parameters, or the unit is not currently in conflict (conflictStatus must be 'conflict')"
+      "Invalid parameters, or the recording is not currently in conflict (conflictStatus must be 'conflict')"
     ),
     [HttpStatusCodes.CONFLICT]: jsonContent(
       verseAudioVersionConflictSchema,
@@ -298,7 +298,7 @@ const resolveVerseAudioRoute = createRoute({
   },
   summary: 'Resolve a verse-audio conflict by selecting the active take',
   description:
-    "Designates takeId as active via compare-and-swap on versionToken, sets conflictStatus to 'resolved', and advances the token. The unit must currently have conflictStatus 'conflict'; resolving a clean or already-resolved unit returns 400. When that was the last passage of the chapter in conflict, the same transaction clears the chapter's hasClaimConflict and claimConflictUserId (the owner and peer checker stay) and the chapter's updatedAt moves, so the chapter advance is no longer refused. This is the only way a conflict is resolved; uploads never resolve one. Non-selected takes are retained until the unit has been settled for the take retention window. Returns 409 if another writer advanced the token first.",
+    "Designates takeId as active via compare-and-swap on versionToken, sets conflictStatus to 'resolved', and advances the token. The recording (the verse or the pericope, picked by the take's own type) must currently have conflictStatus 'conflict'; resolving a clean or already-resolved recording returns 400. When that was the last passage of the chapter in conflict, the same transaction clears the chapter's hasClaimConflict and claimConflictUserId (the owner and peer checker stay) and the chapter's updatedAt moves, so the chapter advance is no longer refused. This is the only way a conflict is resolved; uploads never resolve one. Non-selected takes are retained until the recording has been settled for the take retention window. Returns 409 if another writer advanced the token first.",
 });
 
 server.openapi(resolveVerseAudioRoute, async (c) => {
@@ -411,7 +411,7 @@ const deleteVerseAudioTakeRoute = createRoute({
   },
   summary: 'Delete a single audio take',
   description:
-    "Allowed for the take's uploader or a holder of content:assign on the project; other project readers get 403 (non-readers get 404). Removes the take row and its blob. Deleting the active take is a versionToken CAS: matching optional baseVersionToken (or a legacy omitted token snapshotted under the recording lock) promotes the newest remaining take or clears activeTakeId, advancing versionToken; a present-but-stale token returns 409 with currentVersionToken. conflictStatus is left unchanged (delete-while-conflict does not re-check coverage). Deleting a non-active take leaves activeTakeId and versionToken unchanged and does not require a token. The whole-unit DELETE is unchanged.",
+    "Allowed for the take's uploader or a holder of content:assign on the project; other project readers get 403 (non-readers get 404). Removes the take row and its blob. Deleting the active take is a versionToken CAS: matching optional baseVersionToken (or a legacy omitted token snapshotted under the recording lock) promotes the newest remaining take or clears activeTakeId, advancing versionToken; a present-but-stale token returns 409 with currentVersionToken. conflictStatus is left unchanged (delete-while-conflict does not re-check coverage). Deleting a non-active take leaves activeTakeId and versionToken unchanged and does not require a token. The take belongs to one recording, found by the take's own type.",
 });
 
 server.openapi(deleteVerseAudioTakeRoute, async (c) => {

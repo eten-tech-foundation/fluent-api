@@ -145,7 +145,7 @@ describe('migration 0044: one recording per verse and type', () => {
     // whole row was flagged only because of the type difference.
     const mixed = await recording(1, 'conflict');
     const mixedVerse = await take('mixed-verse', mixed, 1, 'verse', null, T0);
-    await take('mixed-pericope', mixed, 2, 'pericope', { start: 1, end: 5 }, T1);
+    await take('mixed-pericope', mixed, 2, 'pericope', { start: 1, end: 4 }, T1);
     await makeActive(mixed, mixedVerse);
 
     // Verse 3: two takes of the same verse by two people: a real conflict.
@@ -165,6 +165,13 @@ describe('migration 0044: one recording per verse and type', () => {
       overlapB,
       await take('overlap-b', overlapB, 2, 'pericope', { start: 6, end: 8 }, T0)
     );
+
+    // Verse 8: a verse and a pericope 8-9, in a row flagged because of the type difference. The
+    // pericope overlaps the pericope 6-8 above, which is in conflict: it joins that conflict.
+    const joining = await recording(8, 'conflict');
+    const joiningVerse = await take('joining-verse', joining, 1, 'verse', null, T0);
+    await take('joining-pericope', joining, 2, 'pericope', { start: 8, end: 9 }, T1);
+    await makeActive(joining, joiningVerse);
 
     // Verse 10: a verse and two pericope takes by two people, the PM had not decided.
     const several = await recording(10, 'conflict');
@@ -204,7 +211,7 @@ describe('migration 0044: one recording per verse and type', () => {
       startChapter: 1,
       startVerse: 1,
       endChapter: 1,
-      endVerse: 5,
+      endVerse: 4,
       uploadedBy: 2,
     });
     expect(pericope.takeIds).toEqual([takeIds['mixed-pericope']]);
@@ -222,6 +229,17 @@ describe('migration 0044: one recording per verse and type', () => {
 
   it('keeps a conflict between two overlapping pericopes', async () => {
     expect((await rowsAt(5))[0].conflictStatus).toBe('conflict');
+    expect((await rowsAt(6))[0].conflictStatus).toBe('conflict');
+  });
+
+  it('flags the split-off pericope that overlaps a pericope in conflict', async () => {
+    const [verse, pericope] = await rowsAt(8);
+
+    expect(verse.conflictStatus).toBe('clean');
+    expect(pericope.granularity).toBe('pericope');
+    expect(pericope.takeIds).toEqual([takeIds['joining-pericope']]);
+    expect(pericope.conflictStatus).toBe('conflict');
+    // The pericope 6-8 it overlaps stays in conflict.
     expect((await rowsAt(6))[0].conflictStatus).toBe('conflict');
   });
 
