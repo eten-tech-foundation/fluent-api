@@ -437,7 +437,12 @@ describe('verse-audio routes', () => {
       const res = await upload('3');
 
       expect(res.status).toBe(409);
-      expect(verseAudioService.getCurrentVersionToken).toHaveBeenCalledWith(1, 10);
+      expect(verseAudioService.getCurrentVersionToken).toHaveBeenCalledWith(
+        1,
+        10,
+        'verse',
+        undefined
+      );
       expect(await res.json()).toEqual({
         message:
           'Verse audio changed concurrently; use currentVersionToken from this response as baseVersionToken and retry',
@@ -535,7 +540,7 @@ describe('verse-audio routes', () => {
       const res = await resolve();
 
       expect(res.status).toBe(409);
-      expect(verseAudioService.getCurrentVersionToken).toHaveBeenCalledWith(1, 10);
+      expect(verseAudioService.getCurrentVersionToken).toHaveBeenCalledWith(1, 10, undefined, 11);
       expect(await res.json()).toEqual({
         message:
           'Verse audio changed concurrently; use currentVersionToken from this response as baseVersionToken and retry',

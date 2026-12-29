@@ -298,6 +298,7 @@ describe('verse-audio repository', () => {
       const result = await repo.markIntersectingCoverageConflicts({
         projectUnitId: 12,
         selfBibleTextId: 100,
+        selfGranularity: 'verse',
         bookId: 40,
         coverage,
       });
@@ -343,6 +344,7 @@ describe('verse-audio repository', () => {
       const result = await repo.markIntersectingCoverageConflicts({
         projectUnitId: 12,
         selfBibleTextId: 200,
+        selfGranularity: 'verse',
         bookId: 40,
         coverage,
       });
@@ -388,6 +390,7 @@ describe('verse-audio repository', () => {
       const result = await repo.markIntersectingCoverageConflicts({
         projectUnitId: 12,
         selfBibleTextId: 300,
+        selfGranularity: 'verse',
         bookId: 40,
         coverage,
       });
@@ -395,6 +398,43 @@ describe('verse-audio repository', () => {
       // Overlap still marks the non-resolved peer; resolved self stays resolved.
       expect(result).toEqual(ok({ markedIds: [21] }));
       expect(tx.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores recordings of the other type: a verse and a pericope never flag each other (#554)', async () => {
+      const verse = {
+        id: 30,
+        bibleTextId: 400,
+        bookId: 40,
+        chapterNumber: 1,
+        verseNumber: 1,
+        conflictStatus: 'clean',
+        granularity: 'verse',
+        startChapter: null,
+        startVerse: null,
+        endChapter: null,
+        endVerse: null,
+      };
+      const pericopeOnSameVerse = {
+        ...verse,
+        id: 31,
+        granularity: 'pericope',
+        startChapter: 1,
+        startVerse: 1,
+        endChapter: 1,
+        endVerse: 5,
+      };
+      const { tx } = mockLockedRows([verse, pericopeOnSameVerse]);
+
+      const result = await repo.markIntersectingCoverageConflicts({
+        projectUnitId: 12,
+        selfBibleTextId: 400,
+        selfGranularity: 'verse',
+        bookId: 40,
+        coverage,
+      });
+
+      expect(result).toEqual(ok({ markedIds: [] }));
+      expect(tx.update).not.toHaveBeenCalled();
     });
   });
 
@@ -417,7 +457,7 @@ describe('verse-audio repository', () => {
 
     function mockSelect(record: any) {
       const limit = vi.fn().mockResolvedValue(record ? [record] : []);
-      const where = vi.fn().mockReturnValue({ limit });
+      const where = vi.fn().mockReturnValue({ limit, orderBy: vi.fn().mockReturnValue({ limit }) });
       const innerJoin = vi.fn().mockReturnValue({ where });
       const from = vi.fn().mockReturnValue({ innerJoin, where });
       vi.mocked(db.select).mockReturnValue({ from } as never);

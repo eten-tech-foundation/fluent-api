@@ -231,6 +231,7 @@ describe('uploadRangeRecording', () => {
     expect(repo.markIntersectingCoverageConflicts).toHaveBeenCalledWith({
       projectUnitId: 12,
       selfBibleTextId: 3401,
+      selfGranularity: 'pericope',
       bookId: 40,
       coverage: { start: { chapter: 1, verse: 3 }, end: { chapter: 1, verse: 8 } },
     });

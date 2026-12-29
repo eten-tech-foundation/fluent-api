@@ -10,6 +10,8 @@ import type { AppError } from '@/lib/types';
 
 import { ErrorCode, getHttpStatus } from '@/lib/types';
 
+import type { VerseAudioGranularity } from './verse-audio.types';
+
 import * as verseAudioService from './verse-audio.service';
 
 const STORAGE_UNAVAILABLE_MESSAGE = 'Audio storage is unavailable';
@@ -36,6 +38,24 @@ export const verseAudioParamsSchema = projectUnitIdParamSchema.extend({
       param: { name: 'bibleTextId', in: 'path', required: true },
       description: 'bible_texts.id of the verse',
       example: 3401,
+    }),
+});
+
+/**
+ * Optional `?granularity=` for the routes that identify a recording by project unit and
+ * verse alone (#554). A verse and a pericope that start on the same verse are two
+ * recordings; without it the verse recording answers, or the pericope one when the verse
+ * has none.
+ */
+export const granularityQuerySchema = z.object({
+  granularity: z
+    .enum(['verse', 'pericope'])
+    .optional()
+    .openapi({
+      param: { name: 'granularity', in: 'query', required: false },
+      description:
+        'Which recording of the verse: the verse take or the pericope that starts here. Omitted: the verse recording, or the pericope one when there is no verse recording',
+      example: 'pericope',
     }),
 });
 
@@ -100,7 +120,9 @@ export async function respondVerseAudioError(
   c: Context,
   projectUnitId: number,
   bibleTextId: number,
-  error: AppError
+  error: AppError,
+  /** Which recording the request touched, to read its token: the type, or one of its takes. */
+  recording: { granularity?: VerseAudioGranularity; takeId?: number } = {}
 ) {
   const status = getHttpStatus(error);
   const body: { message: string; currentVersionToken?: number } = {
@@ -108,7 +130,12 @@ export async function respondVerseAudioError(
   };
 
   if (error.code === ErrorCode.VERSE_AUDIO_VERSION_CONFLICT) {
-    const current = await verseAudioService.getCurrentVersionToken(projectUnitId, bibleTextId);
+    const current = await verseAudioService.getCurrentVersionToken(
+      projectUnitId,
+      bibleTextId,
+      recording.granularity,
+      recording.takeId
+    );
     if (current.ok) {
       body.currentVersionToken = current.data;
     }

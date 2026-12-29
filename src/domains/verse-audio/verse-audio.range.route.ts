@@ -24,6 +24,7 @@ import {
 } from './verse-audio.route-shared';
 import {
   MAX_AUDIO_BYTES,
+  VERSE_AUDIO_GRANULARITY,
   VERSE_AUDIO_ID_SOURCES,
   verseAudioResponseSchema,
   verseAudioVersionConflictSchema,
@@ -183,7 +184,9 @@ server.openapi(uploadRangeVerseAudioRoute, async (c) => {
   });
 
   if (!result.ok) {
-    return respondVerseAudioError(c, projectUnitId, bibleTextId, result.error);
+    return respondVerseAudioError(c, projectUnitId, bibleTextId, result.error, {
+      granularity: VERSE_AUDIO_GRANULARITY.PERICOPE,
+    });
   }
 
   return c.json(result.data, HttpStatusCodes.OK);

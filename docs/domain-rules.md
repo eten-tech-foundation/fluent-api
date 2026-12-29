@@ -391,7 +391,22 @@ these bullets are the invariants a change must keep.
   resolved. `markIntersectingCoverageConflicts` locks the chapters it flags in `id` order first.
   That move makes `GET /self/chapter-assignments/all?updatedAfter=` re-send the
   chapter; each row of that list carries `hasConflict`, the same rollup as
-  `GET /self/chapter-assignments`. Tests:
+  `GET /self/chapter-assignments`. A verse and a pericope are different types (#554): a pericope is
+  anchored at its first verse, so there is one recording per project unit, verse **and**
+  `granularity` (unique index `uq_verse_audio_per_bible_text_granularity`, migration 0044). Each has
+  its own primary take, `version_token` and `conflict_status`; only recordings of the same type
+  conflict, so a verse inside a pericope, or on its first verse, never flags it, and the loser of a
+  claim still gets a conflict on their own verse. A recording keeps its type for life. `GET` and
+  `DELETE /verse-audio/:projectUnitId/:bibleTextId` take an optional `?granularity=`; without it
+  they act on the verse recording, or on the pericope when the verse has none. `resolve` and the
+  take delete find the recording from the take's own type. The same rule applies to the older token
+  rule. Tests:
+  `src/domains/verse-audio/verse-audio.granularity.integration.test.ts` › "keeps both as primary
+  when the verse is the first verse of the pericope, verse first" and "flags the loser's verse and
+  leaves the winner's pericope clean (S4, two claims)";
+  `src/domains/verse-audio/verse-audio.granularity-migration.integration.test.ts` › "splits a row
+  that holds both types into a verse recording and a pericope recording" and "clears the conflict
+  that only the type difference caused";
   `src/domains/chapter-assignments/conflict/chapter-assignments-conflict.integration.test.ts` ›
   "clears both flags and moves updatedAt when the last conflicted passage is resolved", "keeps the
   flags while another passage of the chapter is still in conflict", "refuses the PM in Community Review, where the PM can submit",

@@ -13,6 +13,7 @@ import type {
   InsertTakeInput,
   UpsertVerseAudioInput,
   VerseAudioConflictStatus,
+  VerseAudioGranularity,
   VerseAudioRecord,
   VerseAudioTakeRecord,
 } from './verse-audio.types';
@@ -37,9 +38,15 @@ interface BibleTextAnchor {
   verseNumber: number;
 }
 
+/**
+ * One recording per verse and type (#554). With `granularity` it is exactly that row.
+ * Without it (the older identity: just the verse) it is the verse row, or the pericope
+ * row when the verse has none.
+ */
 export async function get(
   projectUnitId: number,
   bibleTextId: number,
+  granularity?: VerseAudioGranularity,
   tx?: DbTransaction
 ): Promise<Result<VerseAudioRecord>> {
   try {
@@ -50,9 +57,12 @@ export async function get(
       .where(
         and(
           eq(verse_audio_recordings.projectUnitId, projectUnitId),
-          eq(verse_audio_recordings.bibleTextId, bibleTextId)
+          eq(verse_audio_recordings.bibleTextId, bibleTextId),
+          granularity ? eq(verse_audio_recordings.granularity, granularity) : undefined
         )
       )
+      // The enum is declared verse first, so the verse row wins when both exist.
+      .orderBy(asc(verse_audio_recordings.granularity))
       .limit(1);
 
     if (!recording) {
@@ -64,7 +74,7 @@ export async function get(
     logger.error({
       cause: error,
       message: 'Failed to get verse audio recording',
-      context: { projectUnitId, bibleTextId },
+      context: { projectUnitId, bibleTextId, granularity },
     });
     return err(ErrorCode.INTERNAL_ERROR);
   }
@@ -163,7 +173,11 @@ export async function createFirstRecordingWithTake(
         .insert(verse_audio_recordings)
         .values(recording)
         .onConflictDoNothing({
-          target: [verse_audio_recordings.projectUnitId, verse_audio_recordings.bibleTextId],
+          target: [
+            verse_audio_recordings.projectUnitId,
+            verse_audio_recordings.bibleTextId,
+            verse_audio_recordings.granularity,
+          ],
         })
         .returning();
 
@@ -178,7 +192,8 @@ export async function createFirstRecordingWithTake(
           .where(
             and(
               eq(verse_audio_recordings.projectUnitId, recording.projectUnitId),
-              eq(verse_audio_recordings.bibleTextId, recording.bibleTextId)
+              eq(verse_audio_recordings.bibleTextId, recording.bibleTextId),
+              eq(verse_audio_recordings.granularity, recording.granularity)
             )
           )
           .limit(1);
@@ -358,7 +373,7 @@ export async function updateRecordingStateIfVersion(
       return ok({ applied: false, record: null });
     }
 
-    const result = await get(row.projectUnitId, row.bibleTextId, options?.tx);
+    const result = await get(row.projectUnitId, row.bibleTextId, row.granularity, options?.tx);
     if (!result.ok) {
       return err(ErrorCode.INTERNAL_ERROR);
     }
@@ -419,14 +434,14 @@ export async function markConflictPreservingActive(
         return err(ErrorCode.VERSE_AUDIO_NOT_FOUND);
       }
 
-      const result = await get(existing.projectUnitId, existing.bibleTextId);
+      const result = await get(existing.projectUnitId, existing.bibleTextId, existing.granularity);
       if (!result.ok) {
         return err(ErrorCode.INTERNAL_ERROR);
       }
       return ok(result.data);
     }
 
-    const result = await get(row.projectUnitId, row.bibleTextId);
+    const result = await get(row.projectUnitId, row.bibleTextId, row.granularity);
     if (!result.ok) {
       return err(ErrorCode.INTERNAL_ERROR);
     }
@@ -442,13 +457,14 @@ export async function markConflictPreservingActive(
 }
 
 /**
- * Deletes the recording row (takes cascade). Returns the status the row had, so the
- * caller knows whether a conflict just went away (#553). Pass `tx` to settle the
- * chapter in the same transaction.
+ * Deletes the recording row of one granularity (takes cascade). Returns the status the
+ * row had, so the caller knows whether a conflict just went away (#553). Pass `tx` to
+ * settle the chapter in the same transaction.
  */
 export async function remove(
   projectUnitId: number,
   bibleTextId: number,
+  granularity: VerseAudioGranularity,
   tx?: DbTransaction
 ): Promise<Result<{ conflictStatus: VerseAudioConflictStatus }>> {
   try {
@@ -457,7 +473,8 @@ export async function remove(
       .where(
         and(
           eq(verse_audio_recordings.projectUnitId, projectUnitId),
-          eq(verse_audio_recordings.bibleTextId, bibleTextId)
+          eq(verse_audio_recordings.bibleTextId, bibleTextId),
+          eq(verse_audio_recordings.granularity, granularity)
         )
       )
       .returning({ conflictStatus: verse_audio_recordings.conflictStatus });
@@ -472,7 +489,7 @@ export async function remove(
     logger.error({
       cause: error,
       message: 'Failed to delete verse audio recording',
-      context: { projectUnitId, bibleTextId },
+      context: { projectUnitId, bibleTextId, granularity },
     });
     return err(ErrorCode.INTERNAL_ERROR);
   }

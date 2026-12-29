@@ -21,6 +21,7 @@ import {
   baseVersionTokenFormField,
   baseVersionTokenQueryParam,
   commonErrorResponses,
+  granularityQuerySchema,
   parseActivate,
   parseOptionalBaseVersionToken,
   respondVerseAudioError,
@@ -31,6 +32,7 @@ import * as verseAudioService from './verse-audio.service';
 import {
   MAX_AUDIO_BYTES,
   resolveConflictBodySchema,
+  VERSE_AUDIO_GRANULARITY,
   VERSE_AUDIO_ID_SOURCES,
   verseAudioListResponseSchema,
   verseAudioResponseSchema,
@@ -150,7 +152,9 @@ server.openapi(uploadVerseAudioRoute, async (c) => {
   });
 
   if (!result.ok) {
-    return respondVerseAudioError(c, projectUnitId, bibleTextId, result.error);
+    return respondVerseAudioError(c, projectUnitId, bibleTextId, result.error, {
+      granularity: VERSE_AUDIO_GRANULARITY.VERSE,
+    });
   }
 
   return c.json(result.data, HttpStatusCodes.OK);
@@ -168,6 +172,7 @@ const getVerseAudioRoute = createRoute({
   ] as const,
   request: {
     params: verseAudioParamsSchema,
+    query: granularityQuerySchema,
   },
   responses: {
     [HttpStatusCodes.OK]: jsonContent(
@@ -182,7 +187,7 @@ const getVerseAudioRoute = createRoute({
   },
   summary: 'Get the audio recording for a verse',
   description:
-    'Selected-canonical unit hydration: stable projectUnitId + bibleTextId (anchor) identity, explicit granularity and full coverage anchors (startChapter/startVerse/endChapter/endVerse; verse units hydrate inclusive bible_texts anchors on read), conflictStatus preserved, and takes[] each with contentHash + short-lived downloadUrl (~15 minutes). Top-level downloadUrl is set only when activeTakeId exactly matches a take — null when active is null or unmatched (no last-take invent fallback). A conflicted unit keeps every take until it is resolved; on a settled clean unit, non-active takes are pruned once they fall outside the take retention window (AUDIO_TAKE_RETENTION_MS, 7 days by default), so takes[] collapses to the active take. Matching-base/legacy upload may advance activeTakeId while conflictStatus remains conflict; POST .../resolve is what marks resolved. No invented playback policy.',
+    'A verse and a pericope that start on the same verse are two recordings (one primary take and one conflict state each); the optional granularity query picks one, and omitted it answers the verse recording, or the pericope one when there is no verse recording. Selected-canonical unit hydration: stable projectUnitId + bibleTextId (anchor) identity, explicit granularity and full coverage anchors (startChapter/startVerse/endChapter/endVerse; verse units hydrate inclusive bible_texts anchors on read), conflictStatus preserved, and takes[] each with contentHash + short-lived downloadUrl (~15 minutes). Top-level downloadUrl is set only when activeTakeId exactly matches a take — null when active is null or unmatched (no last-take invent fallback). A conflicted unit keeps every take until it is resolved; on a settled clean unit, non-active takes are pruned once they fall outside the take retention window (AUDIO_TAKE_RETENTION_MS, 7 days by default), so takes[] collapses to the active take. Matching-base/legacy upload may advance activeTakeId while conflictStatus remains conflict; POST .../resolve is what marks resolved. No invented playback policy.',
 });
 
 server.openapi(getVerseAudioRoute, async (c) => {
@@ -191,8 +196,9 @@ server.openapi(getVerseAudioRoute, async (c) => {
   }
 
   const { projectUnitId, bibleTextId } = c.req.valid('param');
+  const { granularity } = c.req.valid('query');
 
-  const result = await verseAudioService.getRecording(projectUnitId, bibleTextId);
+  const result = await verseAudioService.getRecording(projectUnitId, bibleTextId, granularity);
   if (!result.ok) {
     return c.json({ message: result.error.message }, getHttpStatus(result.error) as never);
   }
@@ -309,7 +315,7 @@ server.openapi(resolveVerseAudioRoute, async (c) => {
     takeId,
   });
   if (!result.ok) {
-    return respondVerseAudioError(c, projectUnitId, bibleTextId, result.error);
+    return respondVerseAudioError(c, projectUnitId, bibleTextId, result.error, { takeId });
   }
 
   return c.json(result.data, HttpStatusCodes.OK);
@@ -327,6 +333,7 @@ const deleteVerseAudioRoute = createRoute({
   ] as const,
   request: {
     params: verseAudioParamsSchema,
+    query: granularityQuerySchema,
   },
   responses: {
     [HttpStatusCodes.OK]: jsonContent(
@@ -341,7 +348,7 @@ const deleteVerseAudioRoute = createRoute({
   },
   summary: 'Delete the audio recording for a verse',
   description:
-    "Removes the unit, all takes, and their blobs. Gated like editing the verse text. When the deleted unit was in conflict and was the last one of its chapter, the same transaction clears the chapter's hasClaimConflict and claimConflictUserId, as a resolve does.",
+    "Removes the recording, all its takes, and their blobs. A verse and a pericope that start on the same verse are two recordings: granularity picks one; omitted, it is the verse recording, or the pericope one when there is no verse recording. Gated like editing the verse text. When the deleted recording was in conflict and was the last one of its chapter, the same transaction clears the chapter's hasClaimConflict and claimConflictUserId, as a resolve does.",
 });
 
 server.openapi(deleteVerseAudioRoute, async (c) => {
@@ -350,8 +357,9 @@ server.openapi(deleteVerseAudioRoute, async (c) => {
   }
 
   const { projectUnitId, bibleTextId } = c.req.valid('param');
+  const { granularity } = c.req.valid('query');
 
-  const result = await verseAudioService.deleteRecording(projectUnitId, bibleTextId);
+  const result = await verseAudioService.deleteRecording(projectUnitId, bibleTextId, granularity);
   if (!result.ok) {
     return c.json({ message: result.error.message }, getHttpStatus(result.error) as never);
   }
@@ -432,7 +440,7 @@ server.openapi(deleteVerseAudioTakeRoute, async (c) => {
     baseVersionToken: baseToken.value,
   });
   if (!result.ok) {
-    return respondVerseAudioError(c, projectUnitId, bibleTextId, result.error);
+    return respondVerseAudioError(c, projectUnitId, bibleTextId, result.error, { takeId });
   }
 
   return c.json(result.data, HttpStatusCodes.OK);

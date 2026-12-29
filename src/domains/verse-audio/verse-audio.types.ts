@@ -166,7 +166,8 @@ export interface UpsertVerseAudioInput {
   versionToken: number;
   conflictStatus: VerseAudioConflictStatus;
   activeTakeId: number | null;
-  granularity?: VerseAudioGranularity;
+  /** With the project unit and the verse, the identity of the recording (#554). */
+  granularity: VerseAudioGranularity;
   startChapter?: number | null;
   startVerse?: number | null;
   endChapter?: number | null;

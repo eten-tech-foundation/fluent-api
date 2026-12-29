@@ -429,7 +429,7 @@ describe('verse-audio service', () => {
 
       const result = await deleteRecording(12, 3401);
 
-      expect(repo.remove).toHaveBeenCalledWith(12, 3401, mockTx);
+      expect(repo.remove).toHaveBeenCalledWith(12, 3401, 'verse', mockTx);
       expect(chapterAssignmentService.clearClaimConflictWhenResolved).not.toHaveBeenCalled();
       expect(storageRepo.reclaimOrphanIfUnreferenced).toHaveBeenCalledTimes(2);
       expect(deleteVerseAudio).toHaveBeenCalledTimes(2);

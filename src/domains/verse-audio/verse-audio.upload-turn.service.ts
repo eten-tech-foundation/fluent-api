@@ -133,7 +133,7 @@ function logDecision(
   );
 }
 
-/** First upload for the verse: the take becomes primary (case 2), flagged when it isn't the uploader's turn. */
+/** First upload for the verse and type: the take becomes primary (case 2), flagged when it isn't the uploader's turn. */
 async function createFirstRecording(
   state: UploadState,
   activate: boolean
@@ -354,7 +354,7 @@ async function decideAndApply(
 /** Every attempt lost a race: keep the stored take as an alternate and flag it for the PM. */
 async function settleAfterRetries(state: UploadState): Promise<Result<VerseAudioWithUrl>> {
   const { input, shape, contentHash } = state;
-  const unit = await repo.get(input.projectUnitId, input.bibleTextId);
+  const unit = await repo.get(input.projectUnitId, input.bibleTextId, shape.granularity);
   if (!unit.ok) {
     return unit;
   }
@@ -429,7 +429,11 @@ export async function uploadByTurn(
         return fresh;
       }
     }
-    const existing = await repo.get(input.projectUnitId, input.bibleTextId);
+    const existing = await repo.get(
+      input.projectUnitId,
+      input.bibleTextId,
+      state.shape.granularity
+    );
     if (!existing.ok && existing.error.code !== ErrorCode.VERSE_AUDIO_NOT_FOUND) {
       return existing;
     }

@@ -65,7 +65,7 @@ async function uploadByToken(input: UploadRecordingInput): Promise<Result<VerseA
   const contentHash = contentHashOf(input.data);
   const durationSeconds = input.durationSeconds ?? null;
   const activate = input.activate ?? true;
-  const existing = await repo.get(input.projectUnitId, input.bibleTextId);
+  const existing = await repo.get(input.projectUnitId, input.bibleTextId, shape.granularity);
 
   if (!existing.ok && existing.error.code !== ErrorCode.VERSE_AUDIO_NOT_FOUND) {
     return existing;
@@ -287,7 +287,7 @@ async function uploadByToken(input: UploadRecordingInput): Promise<Result<VerseA
         // may have won the CAS, so reopening its clean or resolved state would
         // undo an explicit adjudication without introducing any new contender.
         return withTakeId(
-          await loadUnitResponse(input.projectUnitId, input.bibleTextId),
+          await loadUnitResponse(input.projectUnitId, input.bibleTextId, shape.granularity),
           duplicate.data.id
         );
       }

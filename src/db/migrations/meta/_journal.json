@@ -309,6 +309,13 @@
       "when": 1798544127923,
       "tag": "0043_chapter_updated_at_on_verse_conflict",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798548288039,
+      "tag": "0044_verse_audio_per_granularity",
+      "breakpoints": true
     }
   ]
 }

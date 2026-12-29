@@ -96,6 +96,8 @@ export async function decideUpload(input: UploadRuleInput): Promise<UploadRuleDe
     return decision(KEEP, false, UPLOAD_RULE_CASE.SAME_AUDIO);
   }
 
+  // A recording holds one type since #554, so this is the same check as "has a primary"; the
+  // type stays as a guard for rows that predate migration 0044.
   const hasPrimaryOfSameType =
     recording.activeTakeId != null && recording.granularity === input.takeGranularity;
   if (!hasPrimaryOfSameType) {

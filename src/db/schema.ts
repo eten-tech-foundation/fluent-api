@@ -697,8 +697,10 @@ export const verse_audio_recordings = pgTable(
     versionToken: integer('version_token').notNull().default(1),
     conflictStatus: verseAudioConflictStatusEnum('conflict_status').notNull().default('clean'),
     /**
-     * Coverage of the active take (denormalized). Per-take shape lives on
-     * verse_audio_takes so conflicted non-active takes keep their own range.
+     * The recording's type, part of its identity with the project unit and the verse (#554):
+     * it never changes, and every take in it has the same type. Coverage of the active take
+     * (denormalized): per-take shape lives on verse_audio_takes, so a pericope re-recorded with
+     * other bounds keeps each take's own range.
      */
     granularity: verseAudioGranularityEnum('granularity').notNull().default('verse'),
     startChapter: integer('start_chapter'),
@@ -717,7 +719,13 @@ export const verse_audio_recordings = pgTable(
       .notNull(),
   },
   (table) => [
-    uniqueIndex('uq_verse_audio_per_bible_text').on(table.projectUnitId, table.bibleTextId),
+    // One recording per verse AND per type (#554): a verse and a pericope that start on the
+    // same verse are two recordings, each with its own primary take and conflict state.
+    uniqueIndex('uq_verse_audio_per_bible_text_granularity').on(
+      table.projectUnitId,
+      table.bibleTextId,
+      table.granularity
+    ),
     index('idx_verse_audio_recordings_project_unit').on(table.projectUnitId),
   ]
 );
