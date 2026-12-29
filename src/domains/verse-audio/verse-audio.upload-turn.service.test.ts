@@ -8,6 +8,7 @@ import type { UploadTurnContext, VerseAudioRecord } from './verse-audio.types';
 
 import * as repo from './verse-audio.repository';
 import { record, recordWithUrl, take, uploadInput } from './verse-audio.test-fixtures';
+import { VERSE_AUDIO_CONFLICT_STATUS } from './verse-audio.types';
 import { finishUploadResponse, storeTakeBytes } from './verse-audio.upload-shared';
 import { uploadByTurn } from './verse-audio.upload-turn.service';
 
@@ -107,7 +108,9 @@ describe('uploadByTurn races', () => {
 
     expect(result.ok).toBe(true);
     expect(repo.updateRecordingStateIfVersion).toHaveBeenCalledTimes(3);
-    expect(repo.flagConflictKeepingActive).toHaveBeenCalledWith(record.id);
+    expect(repo.flagConflictKeepingActive).toHaveBeenCalledWith(record.id, {
+      expectedVersionToken: 2,
+    });
     expect(finishUploadResponse).toHaveBeenCalledWith(
       reviewerUpload.projectUnitId,
       reviewerUpload.bibleTextId,
@@ -116,11 +119,43 @@ describe('uploadByTurn races', () => {
     );
   });
 
+  describe('after every attempt loses', () => {
+    beforeEach(() => {
+      vi.mocked(repo.updateRecordingStateIfVersion).mockResolvedValue(
+        ok({ applied: false, record: null })
+      );
+      vi.mocked(repo.findTakeByContentHash)
+        .mockResolvedValueOnce(ok(null))
+        .mockResolvedValue(ok({ ...take, id: NEW_TAKE_ID, uploadedBy: REVIEWER }));
+    });
+
+    it('asks the client to send it again when the recording changed after the read', async () => {
+      vi.mocked(repo.get).mockResolvedValue(unitAt(2));
+      vi.mocked(repo.flagConflictKeepingActive).mockResolvedValue(ok({ applied: false }));
+
+      const result = await uploadByTurn(reviewerUpload, peerCheckTurn);
+
+      expect(result).toEqual(err(ErrorCode.VERSE_AUDIO_VERSION_CONFLICT));
+      expect(finishUploadResponse).not.toHaveBeenCalled();
+    });
+
+    it('stores the take as an alternate without flagging a passage the PM resolved', async () => {
+      vi.mocked(repo.get).mockResolvedValue(
+        unitAt(2, { conflictStatus: VERSE_AUDIO_CONFLICT_STATUS.RESOLVED })
+      );
+
+      const result = await uploadByTurn(reviewerUpload, peerCheckTurn);
+
+      expect(result.ok).toBe(true);
+      expect(repo.flagConflictKeepingActive).not.toHaveBeenCalled();
+    });
+  });
+
   it('does not flag a conflict when the PM resolved between the read and the flag', async () => {
     const noTurn = { ...peerCheckTurn, uploaderHasTurn: false };
     vi.mocked(repo.get)
       .mockResolvedValueOnce(unitAt(2))
-      .mockResolvedValueOnce(unitAt(3, { conflictStatus: 'resolved' }));
+      .mockResolvedValueOnce(unitAt(3, { conflictStatus: VERSE_AUDIO_CONFLICT_STATUS.RESOLVED }));
     vi.mocked(repo.flagConflictKeepingActive).mockResolvedValueOnce(ok({ applied: false }));
 
     const result = await uploadByTurn(reviewerUpload, noTurn);

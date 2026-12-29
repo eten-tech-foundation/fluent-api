@@ -353,14 +353,14 @@ these bullets are the invariants a change must keep.
   after the transaction has committed" and "keeps the draft saved when the backfill throws".
 - Only verse audio carries a version token (`verse_audio_recordings.version_token`); editor state,
   `/self/settings`, book metadata and verses all keep the last write. Version-token writes follow
-  `.claude/skills/versioned-resource-writers/SKILL.md`. Verse audio uploads from web and from mobile
-  builds sending `x-sync-contract: 2` follow the upload rule (#552): any translator on the project
+  `.claude/skills/versioned-resource-writers/SKILL.md`. Verse audio uploads from web (the session
+  cookie) and from mobile builds sending `x-client-type: mobileV2` follow the upload rule (#552): any translator on the project
   may upload in Draft or Peer Check (`ChapterAssignmentPolicy.uploadAudio`), and the API picks the
   primary and the conflict from the turn (`edit`), who recorded the primary and `conflictStatus`,
   never from `baseVersionToken`. Audio from someone without the turn is kept and the PM sees the
   conflict; once the PM resolved a passage, a late take stays an alternate. Flagging a conflict
-  without changing the primary keeps the token. Older mobile builds (`x-client-type: mobile` without
-  that header) keep the token rule and the 403 without the turn: the current `baseVersionToken`
+  without changing the primary keeps the token. Older mobile builds (a Bearer token without
+  `mobileV2`; the installed app sends no `x-client-type` on an upload) keep the token rule and the 403 without the turn: the current `baseVersionToken`
   replaces the active take, a stale one keeps both takes and marks a conflict, and none at all gets
   last write wins. Only `POST /verse-audio/:projectUnitId/:bibleTextId/resolve` clears a conflict,
   as a compare and swap. Tests:

@@ -77,14 +77,14 @@ function logDecision(
   state: UploadState,
   recordingId: number,
   takeId: number,
-  d: UploadRuleDecision
+  decision: UploadRuleDecision
 ) {
   logger.info(
     {
       event: 'verse_audio_upload_rule',
-      ruleCase: d.ruleCase,
-      action: d.action,
-      flagConflict: d.flagConflict,
+      ruleCase: decision.ruleCase,
+      action: decision.action,
+      flagConflict: decision.flagConflict,
       projectUnitId: state.input.projectUnitId,
       bibleTextId: state.input.bibleTextId,
       recordingId,
@@ -318,10 +318,26 @@ async function settleAfterRetries(state: UploadState): Promise<Result<VerseAudio
     message: 'Upload rule lost every race; storing the take as an alternate with a conflict',
     context: { recordingId: unit.data.id, takeId: take.data.id, attempts: MAX_DECISION_ATTEMPTS },
   });
-  if (unit.data.activeTakeId !== take.data.id) {
-    const flagged = await repo.flagConflictKeepingActive(unit.data.id);
+  const alreadySettled = unit.data.conflictStatus === VERSE_AUDIO_CONFLICT_STATUS.RESOLVED;
+  if (unit.data.activeTakeId !== take.data.id && !alreadySettled) {
+    const flagged = await repo.flagConflictKeepingActive(unit.data.id, {
+      expectedVersionToken: unit.data.versionToken,
+    });
     if (!flagged.ok) {
       return flagged;
+    }
+    if (!flagged.data.applied) {
+      // The recording moved on after the read (a resolve, or another upload): the client sends
+      // the same bytes again and the rule decides against the current state.
+      logger.warn({
+        message: 'Upload rule could not flag the conflict: the recording changed after it was read',
+        context: {
+          recordingId: unit.data.id,
+          takeId: take.data.id,
+          readVersionToken: unit.data.versionToken,
+        },
+      });
+      return err(ErrorCode.VERSE_AUDIO_VERSION_CONFLICT);
     }
   }
   return finishUploadResponse(input.projectUnitId, input.bibleTextId, shape, {

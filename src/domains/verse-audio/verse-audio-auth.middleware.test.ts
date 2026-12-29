@@ -9,6 +9,7 @@ import * as chapterAssignmentService from '@/domains/chapter-assignments/chapter
 import * as projectService from '@/domains/projects/projects.service';
 import { resolveIsProjectMember } from '@/domains/projects/users/project-users.service';
 import { getWorkflowStagesByProjectId } from '@/domains/projects/workflow-stages/workflow-stages.repository';
+import { CLIENT_TYPE, CLIENT_TYPE_HEADER } from '@/lib/client-type';
 import { PERMISSIONS } from '@/lib/permissions';
 import { err, ErrorCode, ErrorMessages, ok } from '@/lib/types';
 
@@ -18,13 +19,7 @@ import {
   requireResolveVerseAudioConflictAccess,
   requireUploadVerseAudioAccess,
 } from './verse-audio-auth.middleware';
-import {
-  CLIENT_TYPE_HEADER,
-  MOBILE_CLIENT_TYPE,
-  SYNC_CONTRACT_HEADER,
-  SYNC_CONTRACT_VERSION,
-  VERSE_AUDIO_ID_SOURCES,
-} from './verse-audio.types';
+import { VERSE_AUDIO_ID_SOURCES } from './verse-audio.types';
 
 vi.mock('@/domains/projects/projects.service', () => ({
   getProjectById: vi.fn(),
@@ -390,11 +385,12 @@ describe('requireUploadVerseAudioAccess', () => {
     status: 'draft',
   };
 
-  const PRE_CONTRACT_MOBILE = { [CLIENT_TYPE_HEADER]: MOBILE_CLIENT_TYPE };
-  const CONTRACT_MOBILE = {
-    [CLIENT_TYPE_HEADER]: MOBILE_CLIENT_TYPE,
-    [SYNC_CONTRACT_HEADER]: SYNC_CONTRACT_VERSION,
-  };
+  // The web sends the session cookie. The installed app sends a Bearer token and, on an
+  // upload, no `x-client-type` at all; the build on the upload rule adds `mobileV2`.
+  const WEB = { cookie: 'better-auth.session_token=abc' };
+  const INSTALLED_APP = { authorization: 'Bearer abc' };
+  const OLDER_APP_WITH_CLIENT_TYPE = { ...INSTALLED_APP, [CLIENT_TYPE_HEADER]: CLIENT_TYPE.MOBILE };
+  const APP_ON_THE_RULE = { ...INSTALLED_APP, [CLIENT_TYPE_HEADER]: CLIENT_TYPE.MOBILE_V2 };
 
   function send(user: object, headers: Record<string, string> = {}) {
     const app = new Hono<AppEnv>();
@@ -424,7 +420,7 @@ describe('requireUploadVerseAudioAccess', () => {
   });
 
   it('lets the claim loser upload from web, without the turn', async () => {
-    const res = await send(CLAIM_LOSER);
+    const res = await send(CLAIM_LOSER, WEB);
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
@@ -433,29 +429,32 @@ describe('requireUploadVerseAudioAccess', () => {
     });
   });
 
-  it('lets the claim loser upload from a mobile build on the sync contract', async () => {
-    const res = await send(CLAIM_LOSER, CONTRACT_MOBILE);
+  it('lets the claim loser upload from a mobile build sending mobileV2', async () => {
+    const res = await send(CLAIM_LOSER, APP_ON_THE_RULE);
 
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ turn: { uploaderHasTurn: false } });
   });
 
   it('hands the owner the turn', async () => {
-    const res = await send(OWNER);
+    const res = await send(OWNER, WEB);
 
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ turn: { uploaderHasTurn: true } });
   });
 
-  it('keeps the 403 for the claim loser on an older mobile build', async () => {
-    const res = await send(CLAIM_LOSER, PRE_CONTRACT_MOBILE);
+  it.each([
+    ['the installed app, which sends only the Bearer token', INSTALLED_APP],
+    ['an older build that sends x-client-type: mobile', OLDER_APP_WITH_CLIENT_TYPE],
+  ])('keeps the 403 for the claim loser on %s', async (_name, headers) => {
+    const res = await send(CLAIM_LOSER, headers);
 
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ message: 'Forbidden' });
   });
 
   it('lets the owner on an older mobile build through without a turn context', async () => {
-    const res = await send(OWNER, PRE_CONTRACT_MOBILE);
+    const res = await send(OWNER, INSTALLED_APP);
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ reached: true, turn: null });
@@ -464,7 +463,7 @@ describe('requireUploadVerseAudioAccess', () => {
   it('rejects a translator who is not on the project', async () => {
     vi.mocked(resolveIsProjectMember).mockResolvedValue(false);
 
-    const res = await send(CLAIM_LOSER);
+    const res = await send(CLAIM_LOSER, WEB);
 
     expect(res.status).toBe(403);
   });

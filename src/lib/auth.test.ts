@@ -145,4 +145,21 @@ describe('betterAuth configuration - hooks.after', () => {
     expect(actualTime).toBeGreaterThanOrEqual(expectedTime);
     expect(actualTime).toBeLessThanOrEqual(afterHookTime + 60 * 24 * 60 * 60 * 1000);
   });
+
+  it('should treat x-client-type: mobileV2 with user-agent: fluent-mobile as a mobile sign-in', async () => {
+    const ctx = {
+      path: '/sign-in/email',
+      context: {
+        newSession: {
+          session: { id: 'session-123' },
+        },
+      },
+      headers: new Headers({ 'x-client-type': 'mobileV2', 'user-agent': 'fluent-mobile' }),
+    };
+
+    await hook(ctx);
+
+    expect(mockDbUpdate).toHaveBeenCalled();
+    expect(mockUpdateChain.set.mock.calls[0][0].isMobile).toBe(true);
+  });
 });

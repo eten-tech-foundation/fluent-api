@@ -155,28 +155,25 @@ export async function markIntersectingCoverageConflicts(input: {
 /**
  * Flag a conflict without touching the active take or `versionToken` (#552): the
  * primary didn't change, so no client's token goes stale (versioned-resource-writers
- * rule 3). With `expectedVersionToken` it is a CAS, and `applied: false` means the
- * recording moved on, so the caller decides again. Without it, it never reopens a
- * `resolved` unit.
+ * rule 3). It is a CAS on `expectedVersionToken`, and `applied: false` means the
+ * recording moved on, so the caller decides again. It never reopens a `resolved` unit,
+ * whatever the token.
  */
 export async function flagConflictKeepingActive(
   recordingId: number,
-  options: { expectedVersionToken?: number } = {}
+  options: { expectedVersionToken: number }
 ): Promise<Result<{ applied: boolean }>> {
   try {
-    const predicates = [eq(verse_audio_recordings.id, recordingId)];
-    if (options.expectedVersionToken !== undefined) {
-      predicates.push(eq(verse_audio_recordings.versionToken, options.expectedVersionToken));
-    } else {
-      predicates.push(
-        ne(verse_audio_recordings.conflictStatus, VERSE_AUDIO_CONFLICT_STATUS.RESOLVED)
-      );
-    }
-
     const [row] = await db
       .update(verse_audio_recordings)
       .set({ conflictStatus: VERSE_AUDIO_CONFLICT_STATUS.CONFLICT, updatedAt: new Date() })
-      .where(and(...predicates))
+      .where(
+        and(
+          eq(verse_audio_recordings.id, recordingId),
+          eq(verse_audio_recordings.versionToken, options.expectedVersionToken),
+          ne(verse_audio_recordings.conflictStatus, VERSE_AUDIO_CONFLICT_STATUS.RESOLVED)
+        )
+      )
       .returning({ id: verse_audio_recordings.id });
 
     return ok({ applied: !!row });

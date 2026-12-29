@@ -22,17 +22,6 @@ export const ALLOWED_AUDIO_CONTENT_TYPES = new Set([
   'audio/ogg',
 ]);
 
-/**
- * A mobile build sends `x-sync-contract: 2` once it handles the upload rule's
- * responses (#552, fluent-mobile #1094). Without it, an upload with
- * `x-client-type: mobile` keeps the token rule and the turn check, so older builds
- * never see an alternate stored with no conflict.
- */
-export const SYNC_CONTRACT_HEADER = 'x-sync-contract';
-export const SYNC_CONTRACT_VERSION = '2';
-export const CLIENT_TYPE_HEADER = 'x-client-type';
-export const MOBILE_CLIENT_TYPE = 'mobile';
-
 export const VERSE_AUDIO_CONFLICT_STATUS = {
   CLEAN: 'clean',
   CONFLICT: 'conflict',
@@ -217,8 +206,8 @@ export interface UploadRecordingInput {
   activate?: boolean;
   /**
    * Present for clients on the sync contract (web, and mobile sending
-   * `x-sync-contract`): the upload rule picks the primary and the conflict from the
-   * turn (#552), and `baseVersionToken` takes no part. Absent for an older mobile
+   * `x-client-type: mobileV2`): the upload rule picks the primary and the conflict from
+   * the turn (#552), and `baseVersionToken` takes no part. Absent for an older mobile
    * build, which keeps the token rule.
    */
   turn?: UploadTurnContext;

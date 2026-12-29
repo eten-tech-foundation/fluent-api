@@ -9,6 +9,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '@/db';
 import * as schema from '@/db/schema';
 import env from '@/env';
+import { CLIENT_TYPE_HEADER, parseMobileClientType } from '@/lib/client-type';
 import { logger } from '@/lib/logger';
 import { sendEmail } from '@/lib/services/notifications/mailgun.service';
 
@@ -17,9 +18,9 @@ const MOBILE_SESSION_MS = MOBILE_SESSION_DAYS * 24 * 60 * 60 * 1000;
 
 function isMobileRequest(headers?: Headers | null): boolean {
   if (!headers || typeof headers.get !== 'function') return false;
-  const clientType = headers.get('x-client-type');
+  const clientType = parseMobileClientType(headers.get(CLIENT_TYPE_HEADER));
   const ua = (headers.get('user-agent') ?? '').toLowerCase();
-  return clientType === 'mobile' && ua === 'fluent-mobile';
+  return clientType !== null && ua === 'fluent-mobile';
 }
 
 function getWebOrigin(frontendUrl: string): string {

@@ -13,18 +13,13 @@ import { ProjectPolicy } from '@/domains/projects/project.policy';
 import * as projectService from '@/domains/projects/projects.service';
 import { resolveIsProjectMember } from '@/domains/projects/users/project-users.service';
 import { getWorkflowStagesByProjectId } from '@/domains/projects/workflow-stages/workflow-stages.service';
+import { CLIENT_TYPE, CLIENT_TYPE_HEADER, parseMobileClientType } from '@/lib/client-type';
 import { MAX_POSTGRES_INT } from '@/lib/constants';
 import { ErrorMessages, getHttpStatus } from '@/lib/types';
 
 import type { VerseAudioIdSource } from './verse-audio.types';
 
-import {
-  CLIENT_TYPE_HEADER,
-  MOBILE_CLIENT_TYPE,
-  SYNC_CONTRACT_HEADER,
-  SYNC_CONTRACT_VERSION,
-  VERSE_AUDIO_ID_SOURCES,
-} from './verse-audio.types';
+import { VERSE_AUDIO_ID_SOURCES } from './verse-audio.types';
 
 // FA-R4, as in translated-verse-auth.middleware.ts: a caller who can't read the project gets
 // the same 404 as a missing recording; a caller who can read it but not make the change gets 403.
@@ -233,12 +228,19 @@ async function loadChapterGate(
   };
 }
 
-/** An older mobile build: it sends `x-client-type: mobile` but not the sync contract header. */
-function isPreContractMobileClient(c: Context<AppEnv>): boolean {
-  return (
-    c.req.header(CLIENT_TYPE_HEADER) === MOBILE_CLIENT_TYPE &&
-    c.req.header(SYNC_CONTRACT_HEADER) !== SYNC_CONTRACT_VERSION
-  );
+const BEARER_AUTHORIZATION = /^Bearer\s/i;
+
+/**
+ * An older mobile build. The app sends its session as a Bearer token, and the web uses
+ * the session cookie. The installed upload sends only the Bearer token, with no
+ * `x-client-type`, so the build that handles the upload rule has to say so with
+ * `x-client-type: mobileV2`. A Bearer caller that doesn't is treated as older.
+ */
+function isOlderMobileClient(c: Context<AppEnv>): boolean {
+  if (parseMobileClientType(c.req.header(CLIENT_TYPE_HEADER)) === CLIENT_TYPE.MOBILE_V2) {
+    return false;
+  }
+  return BEARER_AUTHORIZATION.test(c.req.header('authorization') ?? '');
 }
 
 /**
@@ -257,7 +259,7 @@ export function requireUploadVerseAudioAccess(source: VerseAudioIdSource) {
     const { policyUser, assignment, isProjectMember, stages } = loaded.gate;
     const hasTurn = ChapterAssignmentPolicy.edit(policyUser, assignment, isProjectMember, stages);
 
-    if (isPreContractMobileClient(c)) {
+    if (isOlderMobileClient(c)) {
       if (!hasTurn) {
         return changeDenied(c, policyUser, assignment, isProjectMember);
       }
