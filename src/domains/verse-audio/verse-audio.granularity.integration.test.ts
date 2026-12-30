@@ -260,6 +260,20 @@ describe('verse and pericope are kept side by side (#554, PGlite)', () => {
         .returning();
       verseId[verse] = text.id;
     }
+    // The upload re-reads the chapter's turn (#552), so the chapter must exist: Maria owns it in Draft.
+    await db.insert(schema.project_unit_bible_books).values({
+      projectUnitId: unit.id,
+      bibleId: bible.id,
+      bookId: book.id,
+    });
+    await db.insert(schema.chapter_assignments).values({
+      projectUnitId: unit.id,
+      bibleId: bible.id,
+      bookId: book.id,
+      chapterNumber: 1,
+      assignedUserId: maria,
+      status: CHAPTER_ASSIGNMENT_STATUS.DRAFT,
+    });
   });
 
   afterAll(async () => {
@@ -326,6 +340,22 @@ describe('verse and pericope are kept side by side (#554, PGlite)', () => {
     await uploadPericope(maria, 1, 5, 'tablet-pericope');
     const items = await listItems();
     expect(items.items.map((i) => i.conflictStatus)).toEqual(['clean', 'clean']);
+  });
+
+  it('lists the verse before the pericope that starts on it, whichever was recorded first', async () => {
+    // The pericope is written first and the later verse before the earlier one, so neither the
+    // insertion order nor the id order can produce the expected list by accident.
+    await uploadPericope(maria, 1, 5, 'pericope-1-5');
+    await uploadVerse(maria, 2, 'verse-2');
+    await uploadVerse(maria, 1, 'verse-1');
+
+    const order = (await listItems()).items.map((i) => [i.bibleTextId, i.granularity]);
+
+    expect(order).toEqual([
+      [verseId[1], 'verse'],
+      [verseId[1], 'pericope'],
+      [verseId[2], 'verse'],
+    ]);
   });
 
   it('still flags two overlapping pericopes', async () => {

@@ -670,9 +670,10 @@ export const storage_objects = pgTable(
 );
 
 /**
- * One row per recorded unit (project unit + bible text). Active-take blob
- * metadata stays denormalized here for the happy path; conflict history and
- * non-active takes live on verse_audio_takes.
+ * One row per recorded unit and type (project unit + bible text + granularity, #554): a verse
+ * and a pericope that start on the same verse are two rows, each with its own primary take,
+ * version token and conflict state. Active-take blob metadata stays denormalized here for the
+ * happy path; conflict history and non-active takes live on verse_audio_takes.
  */
 export const verse_audio_recordings = pgTable(
   'verse_audio_recordings',

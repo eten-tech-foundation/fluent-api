@@ -45,7 +45,8 @@ export async function getRecording(
 /**
  * The recording and the take a request names. A take always lives in the recording of its
  * own type, so its `granularity` picks the row when the verse has both. A recording that
- * isn't found wins over a take that isn't found, as the callers always answered.
+ * isn't found wins over a take that isn't found, as the callers always answered; a database
+ * error reading the take wins over both.
  */
 async function findRecordingAndTake(
   projectUnitId: number,
@@ -53,6 +54,11 @@ async function findRecordingAndTake(
   takeId: number
 ): Promise<Result<{ recording: VerseAudioRecord; take: VerseAudioTakeRecord }>> {
   const take = await takesRepo.getTakeById(takeId);
+  // A missing take yields no type and falls back to the verse (the older identity). Any other
+  // failure is returned: guessing a type on a database error could hand back the other row.
+  if (!take.ok && take.error.code !== ErrorCode.VERSE_AUDIO_TAKE_NOT_FOUND) {
+    return take;
+  }
   const recording = await findRecording(
     projectUnitId,
     bibleTextId,
@@ -64,13 +70,17 @@ async function findRecordingAndTake(
   if (!take.ok) {
     return take;
   }
-  if (take.data.recordingId !== recording.id) {
+  if (take.data.recordingId !== recording.data.id) {
     return err(ErrorCode.VERSE_AUDIO_TAKE_NOT_FOUND);
   }
   return ok({ recording: recording.data, take: take.data });
 }
 
-/** Lightweight reload for 409 retry hints — no presigns or take hydration. */
+/**
+ * Lightweight reload for 409 retry hints — no presigns or take hydration. When the type has to
+ * be read from a take and that read fails, the error is returned and the caller omits the
+ * token: the other recording's token would send the client retrying against the wrong row.
+ */
 export async function getCurrentVersionToken(
   projectUnitId: number,
   bibleTextId: number,
@@ -80,6 +90,9 @@ export async function getCurrentVersionToken(
   let type = granularity;
   if (type === undefined && takeId !== undefined) {
     const take = await takesRepo.getTakeById(takeId);
+    if (!take.ok && take.error.code !== ErrorCode.VERSE_AUDIO_TAKE_NOT_FOUND) {
+      return take;
+    }
     type = take.ok ? take.data.granularity : undefined;
   }
   const recording = await findRecording(projectUnitId, bibleTextId, type);

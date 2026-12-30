@@ -186,8 +186,8 @@ async function uploadByToken(input: UploadRecordingInput): Promise<Result<VerseA
     const existingShape = shapeFromTake(duplicate.data);
     // Full shape (incl. granularity) — drives take/recording metadata rewrites.
     const shapeMismatch = !shapesEqual(existingShape, shape);
-    // Overlap scan is geometric only: verse ↔ one-verse pericope at the same
-    // anchor bounds must not re-flag a resolved CLEAN unit.
+    // Overlap scan is geometric only: the same bytes sent again with other bounds are
+    // compared by coverage, so an unchanged retry must not re-flag a resolved CLEAN recording.
     const activeGeometryChanged = !rangesEqual(
       coverageFromActive(shapeFromRecord(unit), unit.chapterNumber, unit.verseNumber),
       coverageFromActive(shape, unit.chapterNumber, unit.verseNumber)

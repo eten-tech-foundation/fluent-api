@@ -1,8 +1,8 @@
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { db } from '@/db';
-import { bible_texts } from '@/db/schema';
+import { bible_texts, verse_audio_recordings } from '@/db/schema';
 import { err, ErrorCode, ok } from '@/lib/types';
 
 import * as repo from './verse-audio.repository';
@@ -57,6 +57,25 @@ describe('verse-audio repository', () => {
 
     expect(result).toEqual({ ok: true, data: [] });
     expect(eq).toHaveBeenCalledWith(bible_texts.bibleId, 9);
+  });
+
+  it('orders chapter listings by verse, then by type, so a verse and a pericope on one verse keep a stable order', async () => {
+    const orderBy = vi.fn().mockResolvedValue([]);
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        innerJoin: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ orderBy }),
+        }),
+      }),
+    } as never);
+
+    await repo.listByChapter(12, 9, 1, 4);
+
+    expect(orderBy).toHaveBeenCalledWith(
+      [bible_texts.verseNumber],
+      [verse_audio_recordings.granularity]
+    );
+    expect(asc).toHaveBeenCalledWith(verse_audio_recordings.granularity);
   });
 
   it('maps a pruned active take during conditional promotion to 409', async () => {
@@ -457,7 +476,7 @@ describe('verse-audio repository', () => {
 
     function mockSelect(record: any) {
       const limit = vi.fn().mockResolvedValue(record ? [record] : []);
-      const where = vi.fn().mockReturnValue({ limit, orderBy: vi.fn().mockReturnValue({ limit }) });
+      const where = vi.fn().mockReturnValue({ limit });
       const innerJoin = vi.fn().mockReturnValue({ where });
       const from = vi.fn().mockReturnValue({ innerJoin, where });
       vi.mocked(db.select).mockReturnValue({ from } as never);

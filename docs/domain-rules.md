@@ -398,19 +398,56 @@ these bullets are the invariants a change must keep.
   conflict, so a verse inside a pericope, or on its first verse, never flags it, and the loser of a
   claim still gets a conflict on their own verse. A recording keeps its type for life. `GET` and
   `DELETE /verse-audio/:projectUnitId/:bibleTextId` take an optional `?granularity=`; without it
-  they act on the verse recording, or on the pericope when the verse has none. `resolve` and the
-  take delete find the recording from the take's own type. The same rule applies to the older token
-  rule. Migration 0044 splits the old rows that held both types and clears the conflicts only the
-  type difference caused; it must ship in the same release as the upload rule (#552) and the
-  chapter conflict rollup (#553), because after #552 a single-take `conflict` can be legitimate.
+  they act on the verse recording, or on the pericope when the verse has none. The service makes
+  that choice (`findRecording`), the repository only reads the type it is given. A client that
+  sends no `granularity` is never guessed: the API does not infer the type. `resolve` and the take
+  delete find the recording from the take's own type, and if the take cannot be read (a database
+  error) the request fails instead of falling back to the verse; a 409 then leaves
+  `currentVersionToken` out rather than send the other recording's token. The chapter list orders
+  by verse and then by type, verse first, so a verse and a pericope on one verse are two items with
+  the same `bibleTextId`. The same rule applies to the older token rule.
+
+  Migration 0044 swaps the unique index and splits the old rows that held both types. After the
+  split it puts both sides of every overlap of the same type in conflict when one of them came out
+  of the split (the old scan only saw the primary take, so a pericope hidden as an alternate never
+  flagged its neighbour), never reopening a `resolved` recording, and it clears a single-take
+  `conflict` only when a recording of the other type overlaps it and none of its own type does.
+  It must ship in the same release as the upload rule (#552) and the chapter conflict rollup
+  (#553): after #552 a single-take `conflict` can be a legitimate "not your turn", and one case
+  stays ambiguous, the verse of someone who lost their turn inside a pericope, which the migration
+  clears. The header of the migration holds the check to run after the deploy and a repair left as
+  text.
+
+  Deploy window: `.github/workflows/deploy.yml` runs `db:migrate` before the new app is live, and
+  the old app keeps serving for about 2.5 minutes. In that window the old code still inserts with
+  `ON CONFLICT (project_unit_id, bible_text_id)`, the index the migration drops, so the first
+  upload of a verse with no recording yet can fail, and it reads a recording by project unit and
+  verse with no type, so it can attach a take to the recording of the other type. The deploy order
+  is not changed. After the deploy, take rows whose `granularity` differs from their recording's
+  (query in the migration header) must be zero.
+
+  Published app: the installed mobile app calls `GET /verse-audio/:projectUnitId/:bibleTextId`
+  with no `granularity`. When a verse and a pericope share a verse it gets the verse, so the
+  reconcile after a pericope upload may not find the take by its hash, and a reader of the chapter
+  list that takes the first item for a `bibleTextId` gets the verse (it comes first). The API keeps
+  that fallback as it is. The app needs fluent-mobile#1094 to send `granularity`, and the API
+  release that accepts pericope uploads must not go out before that app change.
   Tests:
   `src/domains/verse-audio/verse-audio.granularity.integration.test.ts` › "keeps both as primary
-  when the verse is the first verse of the pericope, verse first" and "flags the loser's verse and
+  when the verse is the first verse of the pericope, verse first", "lists the verse before the
+  pericope that starts on it, whichever was recorded first" and "flags the loser's verse and
   leaves the winner's pericope clean (S4, two claims)";
   `src/domains/verse-audio/verse-audio.granularity-migration.integration.test.ts` › "splits a row
-  that holds both types into a verse recording and a pericope recording" and "clears the conflict
-  that only the type difference caused" and "flags the split-off pericope that overlaps a pericope in
+  that holds both types into a verse recording and a pericope recording", "puts two overlapping
+  pericopes that both came out of the split in conflict", "flags both sides when a split-off
+  pericope overlaps a clean pericope of its own row", "never reopens a resolved recording,
+  whichever side it is on", "keeps a single-take conflict when no recording of the other type
+  overlaps it" and "moves the chapters forward through the 0043 trigger when it changes a
   conflict";
+  `src/domains/verse-audio/verse-audio.take-lookup.service.test.ts` › "returns the error, and no
+  token, when the take cannot be read" and "returns the take read error, not a not-found";
+  `src/domains/verse-audio/verse-audio.granularity.route.test.ts` › "leaves currentVersionToken
+  out when the token cannot be read";
   `src/domains/chapter-assignments/conflict/chapter-assignments-conflict.integration.test.ts` ›
   "clears both flags and moves updatedAt when the last conflicted passage is resolved", "keeps the
   flags while another passage of the chapter is still in conflict", "refuses the PM in Community Review, where the PM can submit",
@@ -434,6 +471,7 @@ these bullets are the invariants a change must keep.
   when baseVersionToken is omitted (legacy clients)" and "logs which upload rule ran";
   `src/domains/verse-audio/verse-audio.service.test.ts` › "rejects resolve when the unit is clean
   (never conflicted)".
+
 - A take is deleted by its uploader or someone with `content:assign`; other readers get 403
   ([permissions.md](permissions.md#verse-audio-take-delete)). Deleting the active take promotes the
   newest one left. Tests: `src/domains/verse-audio/verse-audio.delete-take.service.test.ts` ›

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { isAudioStorageAvailable } from '@/lib/audio-storage';
+import { err, ErrorCode } from '@/lib/types';
 import { server } from '@/server/server';
 
 import * as verseAudioService from './verse-audio.service';
@@ -115,4 +116,43 @@ describe('verse-audio routes: ?granularity= (#554)', () => {
       expect(verseAudioService.deleteRecording).not.toHaveBeenCalled();
     }
   );
+});
+
+// A 409 hands the client the token to retry with (#554). It must be the token of the take's own
+// recording, so when that cannot be read the field is left out instead of guessed.
+describe('verse-audio 409 retry hint (#554)', () => {
+  const resolve = () =>
+    server.request('/verse-audio/1/10/resolve', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ takeId: 20 }),
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(verseAudioService.resolveConflict).mockResolvedValue(
+      err(ErrorCode.VERSE_AUDIO_VERSION_CONFLICT)
+    );
+  });
+
+  it("sends the token of the take's own recording", async () => {
+    vi.mocked(verseAudioService.getCurrentVersionToken).mockResolvedValue({ ok: true, data: 9 });
+
+    const res = await resolve();
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ currentVersionToken: 9 });
+    expect(verseAudioService.getCurrentVersionToken).toHaveBeenCalledWith(1, 10, undefined, 20);
+  });
+
+  it('leaves currentVersionToken out when the token cannot be read', async () => {
+    vi.mocked(verseAudioService.getCurrentVersionToken).mockResolvedValue(
+      err(ErrorCode.INTERNAL_ERROR)
+    );
+
+    const res = await resolve();
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).not.toHaveProperty('currentVersionToken');
+  });
 });
