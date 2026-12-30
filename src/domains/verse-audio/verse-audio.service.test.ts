@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as chapterAssignmentService from '@/domains/chapter-assignments/chapter-assignments.service';
 import { deleteVerseAudio, generateAudioDownloadUrl } from '@/lib/audio-storage';
 import { err, ErrorCode, ok } from '@/lib/types';
 
@@ -25,6 +26,17 @@ vi.mock('@/lib/audio-storage', () => ({
   deleteVerseAudio: vi.fn(async () => {}),
   generateAudioDownloadUrl: vi.fn(async (key: string) => `https://r2.example/${key}?sig=x`),
   uploadVerseAudio: vi.fn(async () => {}),
+}));
+
+const mockTx = vi.hoisted(() => ({ _isMockTx: true }));
+
+// resolve runs its compare and swap and the chapter's claim-flag clearing in one transaction.
+vi.mock('@/db/transaction', () => ({
+  runInTransaction: async <T>(work: (tx: unknown) => Promise<T>) => work(mockTx),
+}));
+
+vi.mock('@/domains/chapter-assignments/chapter-assignments.service', () => ({
+  clearClaimConflictWhenResolved: vi.fn(),
 }));
 
 vi.mock('./storage-objects.repository', () => ({
@@ -71,6 +83,9 @@ describe('verse-audio service', () => {
     vi.mocked(deleteVerseAudio).mockResolvedValue(undefined);
     vi.mocked(takesRepo.listTakesForRecording).mockResolvedValue(ok([take]));
     vi.mocked(takesRepo.listTakesByRecordingIds).mockResolvedValue(ok([take]));
+    vi.mocked(chapterAssignmentService.clearClaimConflictWhenResolved).mockResolvedValue(
+      ok(undefined)
+    );
   });
 
   describe('getRecording', () => {
@@ -290,7 +305,13 @@ describe('verse-audio service', () => {
           conflictStatus: 'resolved',
           storageObjectId: other.storageObjectId,
           versionToken: 2,
-        })
+        }),
+        { tx: mockTx }
+      );
+      expect(chapterAssignmentService.clearClaimConflictWhenResolved).toHaveBeenCalledWith(
+        12,
+        3401,
+        mockTx
       );
       expect(result.ok).toBe(true);
       if (result.ok) {
@@ -315,6 +336,24 @@ describe('verse-audio service', () => {
       });
 
       expect(result).toEqual(err(ErrorCode.VERSE_AUDIO_VERSION_CONFLICT));
+      expect(chapterAssignmentService.clearClaimConflictWhenResolved).not.toHaveBeenCalled();
+    });
+
+    it('fails the resolve when the chapter flags cannot be settled, so the transaction rolls back', async () => {
+      vi.mocked(repo.get).mockResolvedValue(
+        ok({ ...record, conflictStatus: VERSE_AUDIO_CONFLICT_STATUS.CONFLICT })
+      );
+      vi.mocked(takesRepo.getTakeById).mockResolvedValue(ok(take));
+      vi.mocked(repo.updateRecordingStateIfVersion).mockResolvedValue(
+        ok({ applied: true, record: { ...record, conflictStatus: 'resolved', versionToken: 2 } })
+      );
+      vi.mocked(chapterAssignmentService.clearClaimConflictWhenResolved).mockResolvedValue(
+        err(ErrorCode.INTERNAL_ERROR)
+      );
+
+      const result = await resolveConflict({ bibleTextId: 3401, projectUnitId: 12, takeId: 10 });
+
+      expect(result).toEqual(err(ErrorCode.INTERNAL_ERROR));
     });
 
     it('rejects takes that do not belong to the unit', async () => {
@@ -373,7 +412,7 @@ describe('verse-audio service', () => {
       };
       vi.mocked(repo.get).mockResolvedValue(ok(record));
       vi.mocked(takesRepo.listTakesForRecording).mockResolvedValue(ok([take, secondTake]));
-      vi.mocked(repo.remove).mockResolvedValue(ok(undefined));
+      vi.mocked(repo.remove).mockResolvedValue(ok({ conflictStatus: 'clean' }));
       vi.mocked(storageRepo.reclaimOrphanIfUnreferenced).mockImplementation(
         async (id, _grace, deleteObject) => {
           await deleteObject({
@@ -390,12 +429,42 @@ describe('verse-audio service', () => {
 
       const result = await deleteRecording(12, 3401);
 
-      expect(repo.remove).toHaveBeenCalledWith(12, 3401);
+      expect(repo.remove).toHaveBeenCalledWith(12, 3401, mockTx);
+      expect(chapterAssignmentService.clearClaimConflictWhenResolved).not.toHaveBeenCalled();
       expect(storageRepo.reclaimOrphanIfUnreferenced).toHaveBeenCalledTimes(2);
       expect(deleteVerseAudio).toHaveBeenCalledTimes(2);
       expect(deleteVerseAudio).toHaveBeenNthCalledWith(1, `unit-12/text-3401/${take.contentHash}`);
       expect(deleteVerseAudio).toHaveBeenNthCalledWith(2, 'unit-12/text-3401/second-hash');
       expect(result).toEqual(ok(undefined));
+    });
+
+    it('settles the chapter in the same transaction when the deleted passage was in conflict (#553)', async () => {
+      vi.mocked(repo.get).mockResolvedValue(ok(record));
+      vi.mocked(takesRepo.listTakesForRecording).mockResolvedValue(ok([]));
+      vi.mocked(repo.remove).mockResolvedValue(ok({ conflictStatus: 'conflict' }));
+
+      const result = await deleteRecording(12, 3401);
+
+      expect(chapterAssignmentService.clearClaimConflictWhenResolved).toHaveBeenCalledWith(
+        12,
+        3401,
+        mockTx
+      );
+      expect(result).toEqual(ok(undefined));
+    });
+
+    it('keeps the blobs when the chapter settle fails, so the delete can be retried (#553)', async () => {
+      vi.mocked(repo.get).mockResolvedValue(ok(record));
+      vi.mocked(takesRepo.listTakesForRecording).mockResolvedValue(ok([take]));
+      vi.mocked(repo.remove).mockResolvedValue(ok({ conflictStatus: 'conflict' }));
+      vi.mocked(chapterAssignmentService.clearClaimConflictWhenResolved).mockResolvedValue(
+        err(ErrorCode.INTERNAL_ERROR)
+      );
+
+      const result = await deleteRecording(12, 3401);
+
+      expect(result).toEqual(err(ErrorCode.INTERNAL_ERROR));
+      expect(deleteVerseAudio).not.toHaveBeenCalled();
     });
 
     it('returns not-found without touching the blob when no recording exists', async () => {

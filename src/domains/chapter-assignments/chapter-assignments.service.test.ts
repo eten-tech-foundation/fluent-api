@@ -16,6 +16,7 @@ import {
   updateChapterAssignmentAiStatus,
 } from './chapter-assignments.service';
 import { CHAPTER_ASSIGNMENT_STATUS } from './chapter-assignments.types';
+import * as conflictService from './conflict/chapter-assignments-conflict.service';
 
 const mockTx = {
   _isMockTx: true,
@@ -59,6 +60,11 @@ vi.mock('./chapter-assignments.repository', () => ({
   getContent: vi.fn(),
   insertSnapshot: vi.fn(),
   submitPeerCheckIfEligible: vi.fn(),
+}));
+
+vi.mock('./conflict/chapter-assignments-conflict.service', () => ({
+  assertNoOpenVerseConflict: vi.fn(),
+  clearClaimConflictWhenResolved: vi.fn(),
 }));
 
 vi.mock('@/domains/projects/projects.service', () => ({
@@ -679,6 +685,7 @@ describe('submitChapterAssignment open Peer Check', () => {
     vi.mocked(repo.insertSnapshot).mockResolvedValue(undefined);
     vi.mocked(repo.insertStatusHistory).mockResolvedValue(undefined);
     vi.mocked(repo.insertUserAssignmentHistory).mockResolvedValue(undefined);
+    vi.mocked(conflictService.assertNoOpenVerseConflict).mockResolvedValue(ok(undefined));
   });
 
   it('assigns peerCheckerId to the submitter when Peer Check is open', async () => {
@@ -821,6 +828,53 @@ describe('submitChapterAssignment open Peer Check', () => {
       .map((r) => (r.ok ? r.data.peerCheckerId : null));
     expect(new Set(peerIds)).toEqual(new Set([row.peerCheckerId]));
     expect([7, 8]).toContain(row.peerCheckerId);
+  });
+});
+
+describe('submitChapterAssignment conflict lock (#553)', () => {
+  const draftRecord: ChapterAssignmentRecord = {
+    ...baseRecord,
+    assignedUserId: 42,
+    status: CHAPTER_ASSIGNMENT_STATUS.DRAFT,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.transaction).mockImplementation(async (cb) => cb(mockTx));
+    vi.mocked(repo.findProjectIdByUnitId).mockResolvedValue(1);
+    vi.mocked(conflictService.assertNoOpenVerseConflict).mockResolvedValue(
+      err(ErrorCode.CHAPTER_ASSIGNMENT_HAS_CONFLICT)
+    );
+  });
+
+  it.each([
+    ['Draft', draftRecord],
+    ['Peer Check', { ...draftRecord, status: CHAPTER_ASSIGNMENT_STATUS.PEER_CHECK }],
+  ])(
+    'refuses to advance a chapter in %s while a passage is in conflict',
+    async (_stage, record) => {
+      vi.mocked(repo.findById).mockResolvedValue(record);
+
+      const result = await submitChapterAssignment(1, 42);
+
+      expect(result).toEqual(err(ErrorCode.CHAPTER_ASSIGNMENT_HAS_CONFLICT));
+      expect(conflictService.assertNoOpenVerseConflict).toHaveBeenCalledWith(1, mockTx);
+      expect(repo.insertSnapshot).not.toHaveBeenCalled();
+      expect(repo.update).not.toHaveBeenCalled();
+      expect(repo.submitPeerCheckIfEligible).not.toHaveBeenCalled();
+    }
+  );
+
+  it('answers a chapter already at the last stage with the transition error, not the conflict', async () => {
+    vi.mocked(repo.findById).mockResolvedValue({
+      ...draftRecord,
+      status: CHAPTER_ASSIGNMENT_STATUS.COMPLETE,
+    });
+
+    const result = await submitChapterAssignment(1, 42);
+
+    expect(result).toEqual(err(ErrorCode.INVALID_STATUS_TRANSITION));
+    expect(conflictService.assertNoOpenVerseConflict).not.toHaveBeenCalled();
   });
 });
 

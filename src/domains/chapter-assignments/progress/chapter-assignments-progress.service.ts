@@ -6,6 +6,11 @@ import type { ChapterAssignmentsProgressFilters } from './chapter-assignments-pr
 import { getStageEnteredAtByAssignmentIds } from '../chapter-assignments.stage-entered-at.lookup';
 import * as progressRepo from './chapter-assignments-progress.repository';
 
+/** The conflict rollup as SQL, for another domain's query to select (#553). */
+export function hasConflictRollupSql() {
+  return progressRepo.hasConflictRollupSql();
+}
+
 export async function getAssignmentsProgress(
   filters: ChapterAssignmentsProgressFilters,
   tx?: DbTransaction

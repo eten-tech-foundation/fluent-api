@@ -172,10 +172,16 @@ export async function findStatusesByIds(
   }));
 }
 
+/**
+ * `hasConflict` is the conflict rollup the chapter-assignments domain owns (#553): the
+ * service passes the SQL in, so this repository depends on neither that service nor its
+ * repository.
+ */
 export async function getByProjects(
   projectIds: number[],
-  excludeProjectIds: number[] = [],
-  updatedAfter?: Date
+  excludeProjectIds: number[],
+  updatedAfter: Date | undefined,
+  hasConflict: SQL<boolean>
 ): Promise<Result<ChapterAssignmentWithProjectId[]>> {
   try {
     const assignments = await db
@@ -195,6 +201,7 @@ export async function getByProjects(
         claimConflictUserId: chapter_assignments.claimConflictUserId,
         createdAt: chapter_assignments.createdAt,
         updatedAt: chapter_assignments.updatedAt,
+        hasConflict: hasConflict.mapWith(Boolean),
       })
       .from(chapter_assignments)
       .innerJoin(project_units, eq(chapter_assignments.projectUnitId, project_units.id))

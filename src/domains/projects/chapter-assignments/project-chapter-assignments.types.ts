@@ -116,4 +116,8 @@ export type AssignUserInput = z.infer<typeof assignUserInputSchema>;
 export type AssignSelectedItem = z.infer<typeof assignSelectedItemSchema>;
 export type AssignSelectedRequest = z.infer<typeof assignSelectedRequestSchema>;
 export type ResetSelectedRequest = z.infer<typeof resetSelectedRequestSchema>;
-export type ChapterAssignmentWithProjectId = ChapterAssignmentRecord & { projectId: number };
+export type ChapterAssignmentWithProjectId = ChapterAssignmentRecord & {
+  projectId: number;
+  /** Any passage of the chapter is in conflict (same rollup as the per-user lists). */
+  hasConflict: boolean;
+};

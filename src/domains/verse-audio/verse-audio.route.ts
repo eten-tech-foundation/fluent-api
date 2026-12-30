@@ -292,7 +292,7 @@ const resolveVerseAudioRoute = createRoute({
   },
   summary: 'Resolve a verse-audio conflict by selecting the active take',
   description:
-    "Designates takeId as active via compare-and-swap on versionToken, sets conflictStatus to 'resolved', and advances the token. The unit must currently have conflictStatus 'conflict'; resolving a clean or already-resolved unit returns 400. This is the only way a conflict is resolved; uploads never resolve one. Non-selected takes are retained until the unit has been settled for the take retention window. Returns 409 if another writer advanced the token first.",
+    "Designates takeId as active via compare-and-swap on versionToken, sets conflictStatus to 'resolved', and advances the token. The unit must currently have conflictStatus 'conflict'; resolving a clean or already-resolved unit returns 400. When that was the last passage of the chapter in conflict, the same transaction clears the chapter's hasClaimConflict and claimConflictUserId (the owner and peer checker stay) and the chapter's updatedAt moves, so the chapter advance is no longer refused. This is the only way a conflict is resolved; uploads never resolve one. Non-selected takes are retained until the unit has been settled for the take retention window. Returns 409 if another writer advanced the token first.",
 });
 
 server.openapi(resolveVerseAudioRoute, async (c) => {
@@ -340,7 +340,8 @@ const deleteVerseAudioRoute = createRoute({
     ...commonErrorResponses,
   },
   summary: 'Delete the audio recording for a verse',
-  description: 'Removes the unit, all takes, and their blobs. Gated like editing the verse text.',
+  description:
+    "Removes the unit, all takes, and their blobs. Gated like editing the verse text. When the deleted unit was in conflict and was the last one of its chapter, the same transaction clears the chapter's hasClaimConflict and claimConflictUserId, as a resolve does.",
 });
 
 server.openapi(deleteVerseAudioRoute, async (c) => {

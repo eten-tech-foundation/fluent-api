@@ -28,6 +28,7 @@ import {
   recordUserAssignmentChanges,
 } from './chapter-assignments.transitions';
 import { CHAPTER_ASSIGNMENT_STATUS } from './chapter-assignments.types';
+import { assertNoOpenVerseConflict } from './conflict/chapter-assignments-conflict.service';
 
 export {
   buildChapterAssignmentResponse,
@@ -35,6 +36,7 @@ export {
   toChapterAssignmentResponse,
 } from './chapter-assignments.response';
 export { getStageEnteredAtByAssignmentIds } from './chapter-assignments.stage-entered-at.lookup';
+export { clearClaimConflictWhenResolved } from './conflict/chapter-assignments-conflict.service';
 export function getChapterAssignment(id: number) {
   return repo.findByIdWithOrg(id);
 }
@@ -46,7 +48,7 @@ export function getChapterAssignmentWithAuthContext(
 ): Promise<Result<ChapterAssignmentWithAuthContext>> {
   return repo.findByIdWithAuthContext(id, userId);
 }
-export { getAssignmentsProgress } from './progress/chapter-assignments-progress.service';
+export * from './progress/chapter-assignments-progress.service';
 export function getAssignmentForVerse(projectUnitId: number, bibleTextId: number) {
   return repo.findForVerse(projectUnitId, bibleTextId);
 }
@@ -309,6 +311,10 @@ export async function submitChapterAssignment(chapterAssignmentId: number, userI
     if (currentIndex === -1 || currentIndex >= stages.length - 1) {
       return err(ErrorCode.INVALID_STATUS_TRANSITION);
     }
+
+    // #553: a passage in conflict holds the chapter back, for everyone including the PM.
+    const noConflict = await assertNoOpenVerseConflict(chapterAssignmentId, tx);
+    if (!noConflict.ok) return noConflict;
 
     const nextStatus = stages[currentIndex + 1].defaultName as ChapterAssignmentStatus;
 

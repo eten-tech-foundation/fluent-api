@@ -213,18 +213,34 @@ describe('verse-audio repository', () => {
   describe('markIntersectingCoverageConflicts', () => {
     function mockLockedRows(rows: unknown[]) {
       const updateWhere = vi.fn().mockResolvedValue(undefined);
-      const tx = {
-        select: vi.fn().mockReturnValue({
-          from: vi.fn().mockReturnValue({
+      // The first select locks the unit's recordings; the second locks the chapters of the
+      // recordings about to be flagged (#553). The chapter locks have their own PGlite test.
+      const lockRecordings = {
+        from: vi.fn().mockReturnValue({
+          innerJoin: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              orderBy: vi.fn().mockReturnValue({
+                for: vi.fn().mockResolvedValue(rows),
+              }),
+            }),
+          }),
+        }),
+      };
+      const lockChapters = {
+        from: vi.fn().mockReturnValue({
+          innerJoin: vi.fn().mockReturnValue({
             innerJoin: vi.fn().mockReturnValue({
               where: vi.fn().mockReturnValue({
                 orderBy: vi.fn().mockReturnValue({
-                  for: vi.fn().mockResolvedValue(rows),
+                  for: vi.fn().mockResolvedValue([]),
                 }),
               }),
             }),
           }),
         }),
+      };
+      const tx = {
+        select: vi.fn().mockReturnValueOnce(lockRecordings).mockReturnValue(lockChapters),
         update: vi.fn().mockReturnValue({
           set: vi.fn().mockReturnValue({ where: updateWhere }),
         }),

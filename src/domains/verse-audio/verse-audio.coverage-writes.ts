@@ -1,9 +1,14 @@
 import { and, asc, eq, inArray, ne } from 'drizzle-orm';
 
-import type { Result } from '@/lib/types';
+import type { DbTransaction, Result } from '@/lib/types';
 
 import { db } from '@/db';
-import { bible_texts, verse_audio_recordings, verse_audio_takes } from '@/db/schema';
+import {
+  bible_texts,
+  chapter_assignments,
+  verse_audio_recordings,
+  verse_audio_takes,
+} from '@/db/schema';
 import { runInTransaction } from '@/db/transaction';
 import { hasPostgresErrorCode } from '@/lib/db-errors';
 import { logger } from '@/lib/logger';
@@ -61,6 +66,40 @@ export interface RecordingStatePatch {
   startVerse?: number | null;
   endChapter?: number | null;
   endVerse?: number | null;
+}
+
+/**
+ * Locks, in `id` order, every chapter that holds one of the recordings about to be marked.
+ * The conflict trigger (migration 0043) touches each recording's chapter as the UPDATE
+ * reaches its row, in whatever order the planner picks; `reset-selected` locks chapters by
+ * `id`. Taking the chapter locks first, in the same order, keeps the two from waiting on each
+ * other.
+ */
+async function lockChaptersOfRecordings(
+  tx: DbTransaction,
+  projectUnitId: number,
+  recordingIds: number[]
+): Promise<void> {
+  await tx
+    .select({ id: chapter_assignments.id })
+    .from(chapter_assignments)
+    .innerJoin(
+      bible_texts,
+      and(
+        eq(bible_texts.bibleId, chapter_assignments.bibleId),
+        eq(bible_texts.bookId, chapter_assignments.bookId),
+        eq(bible_texts.chapterNumber, chapter_assignments.chapterNumber)
+      )
+    )
+    .innerJoin(verse_audio_recordings, eq(verse_audio_recordings.bibleTextId, bible_texts.id))
+    .where(
+      and(
+        eq(chapter_assignments.projectUnitId, projectUnitId),
+        inArray(verse_audio_recordings.id, recordingIds)
+      )
+    )
+    .orderBy(asc(chapter_assignments.id))
+    .for('update', { of: chapter_assignments });
 }
 
 /**
@@ -122,6 +161,7 @@ export async function markIntersectingCoverageConflicts(input: {
 
       const markedIds = [...toMark].sort((a, b) => a - b);
       if (markedIds.length > 0) {
+        await lockChaptersOfRecordings(tx, input.projectUnitId, markedIds);
         await tx
           .update(verse_audio_recordings)
           .set({

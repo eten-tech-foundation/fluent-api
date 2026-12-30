@@ -197,6 +197,10 @@ const submitChapterAssignmentRoute = createRoute({
       createMessageObjectSchema(HttpStatusPhrases.NOT_FOUND),
       'Chapter assignment not found'
     ),
+    [HttpStatusCodes.CONFLICT]: jsonContent(
+      createMessageObjectSchema(HttpStatusPhrases.CONFLICT),
+      'A passage of the chapter is in conflict. The body is `{ message }`; the internal error code is CHAPTER_ASSIGNMENT_HAS_CONFLICT and is not sent in the body. The stage does not change, for anyone including the PM, until every conflicted passage is resolved.'
+    ),
     [HttpStatusCodes.INTERNAL_SERVER_ERROR]: jsonContent(
       createMessageObjectSchema(HttpStatusPhrases.INTERNAL_SERVER_ERROR),
       'Internal server error'
@@ -204,7 +208,7 @@ const submitChapterAssignmentRoute = createRoute({
   },
   summary: 'Submit a chapter assignment',
   description:
-    'Advances chapter assignment to next stage: draft → peer_check → community_review → linguist_check → theological_check → consultant_check → complete.',
+    'Advances chapter assignment to next stage: draft → peer_check → community_review → linguist_check → theological_check → consultant_check → complete. Refused with 409 while any passage of the chapter is in conflict.',
 });
 
 server.openapi(submitChapterAssignmentRoute, async (c) => {

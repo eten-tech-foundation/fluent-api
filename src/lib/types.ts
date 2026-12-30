@@ -70,6 +70,7 @@ export const ErrorCode = {
   // Business rule violations
   INVALID_STATUS_TRANSITION: 'INVALID_STATUS_TRANSITION',
   CHAPTER_ASSIGNMENT_NOT_RESETTABLE: 'CHAPTER_ASSIGNMENT_NOT_RESETTABLE',
+  CHAPTER_ASSIGNMENT_HAS_CONFLICT: 'CHAPTER_ASSIGNMENT_HAS_CONFLICT',
   USER_NOT_IN_ORGANIZATION: 'USER_NOT_IN_ORGANIZATION',
   USER_HAS_ASSIGNED_CONTENT: 'USER_HAS_ASSIGNED_CONTENT',
   CHAPTER_LIMIT_EXCEEDED: 'CHAPTER_LIMIT_EXCEEDED',
@@ -147,6 +148,8 @@ export const ErrorMessages: Record<ErrorCode, string> = {
   USER_ALREADY_IN_PROJECT: 'User is already assigned to this project',
   INVALID_STATUS_TRANSITION: 'Invalid status transition',
   CHAPTER_ASSIGNMENT_NOT_RESETTABLE: 'Chapter assignment cannot be reset from its current status',
+  CHAPTER_ASSIGNMENT_HAS_CONFLICT:
+    'Chapter assignment has a verse audio conflict; the PM must resolve it before the chapter advances',
   USER_NOT_IN_ORGANIZATION: 'User does not belong to this organization',
   USER_HAS_ASSIGNED_CONTENT: 'User has content assigned and cannot be removed',
   CHAPTER_LIMIT_EXCEEDED: 'Chapter assignment limit exceeded',
@@ -206,6 +209,7 @@ export const ErrorHttpStatus: Record<ErrorCode, number> = {
   VALIDATION_ERROR: 422,
   INVALID_STATUS_TRANSITION: 400,
   CHAPTER_ASSIGNMENT_NOT_RESETTABLE: 409,
+  CHAPTER_ASSIGNMENT_HAS_CONFLICT: 409,
   USER_NOT_IN_ORGANIZATION: 400,
   USER_HAS_ASSIGNED_CONTENT: 400,
   CHAPTER_LIMIT_EXCEEDED: 400,

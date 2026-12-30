@@ -86,7 +86,8 @@ repository are leaves of that domain.
 - `src/domains/chapter-assignments/`: one chapter's assignment: drafter and peer checker,
   status and stage moves (`chapter-assignments.transitions.ts`), submit, claim and the AI
   switch, with `chapter-assignments.policy.ts`. The leaves are `editor-state/`, `presence/` and
-  `progress/`. Routes: `POST /chapter-assignments`,
+  `progress/`, plus `conflict/` (clearing the claim flags on resolve and the submit lock while a
+  passage is in conflict, #553). Routes: `POST /chapter-assignments`,
   `GET|PATCH|DELETE /chapter-assignments/:chapterAssignmentId`,
   `PATCH /chapter-assignments/:id/submit`, `POST /chapter-assignments/:chapterAssignmentId/claim`,
   `PATCH /chapter-assignments/:chapterAssignmentId/ai-status`,

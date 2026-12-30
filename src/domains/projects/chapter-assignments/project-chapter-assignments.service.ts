@@ -316,6 +316,7 @@ function toMemberChapterAssignmentResponse(
     stageEnteredAt,
     hasClaimConflict: record.hasClaimConflict,
     claimConflictUserId: record.claimConflictUserId,
+    hasConflict: record.hasConflict,
   };
 }
 
@@ -334,7 +335,12 @@ export async function getChapterAssignmentsByUserId(
 
   if (projectIds.length === 0) return ok([]);
 
-  const result = await repo.getByProjects(projectIds, excludeProjectIds, updatedAfter);
+  const result = await repo.getByProjects(
+    projectIds,
+    excludeProjectIds,
+    updatedAfter,
+    chapterAssignmentService.hasConflictRollupSql()
+  );
   if (!result.ok) return result;
 
   const stageEnteredAtById = await chapterAssignmentService.getStageEnteredAtByAssignmentIds(
