@@ -244,7 +244,7 @@ function isOlderMobileClient(c: Context<AppEnv>): boolean {
 }
 
 /**
- * Upload gate (#552). Web and mobile builds on the sync contract may upload with
+ * Upload gate (#552). Web (the session cookie) and mobile builds sending `x-client-type: mobileV2` may upload with
  * `ChapterAssignmentPolicy.uploadAudio`, and the route hands the turn to the upload
  * rule through `verseAudioUploadTurn`. An older mobile build keeps today's contract:
  * `edit` or 403, and no turn context, so the service keeps the token rule.

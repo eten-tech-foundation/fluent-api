@@ -174,7 +174,7 @@ server.openapi(uploadRangeVerseAudioRoute, async (c) => {
     durationSeconds,
     baseVersionToken: baseToken.value,
     activate: parseActivate(body.activate),
-    turn: c.get('verseAudioUploadTurn'),
+    turn: c.get('verseAudioUploadTurn') ?? null,
     granularity: 'pericope',
     startChapter,
     startVerse,

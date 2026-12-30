@@ -62,7 +62,7 @@ const TURN: UploadTurnContext = {
 };
 
 // The gate itself is covered in verse-audio-auth.middleware.test.ts; here it only
-// hands the routes a turn, as it does for web and the sync contract.
+// hands the routes a turn, as it does for web and for mobile sending `mobileV2`.
 vi.mock('./verse-audio-auth.middleware', async () => {
   const { createMiddleware } = await import('hono/factory');
   const allow = () => createMiddleware(async (_c, next) => next());

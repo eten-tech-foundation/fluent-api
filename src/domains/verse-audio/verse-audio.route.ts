@@ -146,7 +146,7 @@ server.openapi(uploadVerseAudioRoute, async (c) => {
     durationSeconds,
     baseVersionToken: baseToken.value,
     activate: parseActivate(body.activate),
-    turn: c.get('verseAudioUploadTurn'),
+    turn: c.get('verseAudioUploadTurn') ?? null,
   });
 
   if (!result.ok) {

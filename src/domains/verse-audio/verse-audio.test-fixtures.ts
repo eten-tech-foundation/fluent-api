@@ -62,6 +62,7 @@ export const uploadInput: UploadRecordingInput = {
   contentType: 'audio/mp4',
   data: Buffer.from('abcd'),
   durationSeconds: 12.5,
+  turn: null,
 };
 
 const takeWithUrl: VerseAudioTakeWithUrl = {

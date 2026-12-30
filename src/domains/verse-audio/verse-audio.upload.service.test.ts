@@ -2,13 +2,15 @@ import { Buffer } from 'node:buffer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { audioBlobName, uploadVerseAudio } from '@/lib/audio-storage';
+import { logger } from '@/lib/logger';
 import { err, ErrorCode, ok } from '@/lib/types';
 
 import * as storageRepo from './storage-objects.repository';
 import * as takesRepo from './verse-audio-takes.repository';
 import * as repo from './verse-audio.repository';
 import { uploadRecording } from './verse-audio.service';
-import { hashOf, record, take, uploadInput } from './verse-audio.test-fixtures';
+import { hashOf, record, recordWithUrl, take, uploadInput } from './verse-audio.test-fixtures';
+import { uploadByTurn } from './verse-audio.upload-turn.service';
 
 vi.mock('@/lib/audio-storage', () => ({
   audioBlobName: vi.fn(
@@ -44,6 +46,8 @@ vi.mock('./verse-audio.repository', () => ({
   remove: vi.fn(),
   updateRecordingStateIfVersion: vi.fn(),
 }));
+
+vi.mock('./verse-audio.upload-turn.service', () => ({ uploadByTurn: vi.fn() }));
 
 vi.mock('./verse-audio-takes.repository', () => ({
   findTakeByContentHash: vi.fn(),
@@ -514,6 +518,43 @@ describe('verse-audio service', () => {
         `unit-12/text-3401/${take.contentHash}`
       );
       expect(audioBlobName).toHaveBeenCalledWith(12, 3401, take.contentHash);
+    });
+  });
+  describe('rule log', () => {
+    const turn = {
+      assignment: {
+        organizationId: 1,
+        projectId: 1,
+        assignedUserId: 7,
+        peerCheckerId: null,
+        status: 'draft',
+      },
+      stages: [{ defaultName: 'draft' }],
+      uploaderHasTurn: true,
+    };
+
+    it('logs which upload rule ran', async () => {
+      vi.mocked(repo.get).mockResolvedValue(err(ErrorCode.INTERNAL_ERROR));
+      vi.mocked(uploadByTurn).mockResolvedValue(ok(recordWithUrl));
+      const logged = {
+        event: 'verse_audio_upload_rule_selected',
+        projectUnitId: uploadInput.projectUnitId,
+        bibleTextId: uploadInput.bibleTextId,
+        uploadedBy: uploadInput.uploadedBy,
+      };
+
+      await uploadRecording(uploadInput);
+      await uploadRecording({ ...uploadInput, turn });
+
+      expect(logger.info).toHaveBeenCalledWith(
+        { ...logged, rule: 'token' },
+        'Verse audio upload rule selected'
+      );
+      expect(logger.info).toHaveBeenCalledWith(
+        { ...logged, rule: 'turn' },
+        'Verse audio upload rule selected'
+      );
+      expect(uploadByTurn).toHaveBeenCalledTimes(1);
     });
   });
 });

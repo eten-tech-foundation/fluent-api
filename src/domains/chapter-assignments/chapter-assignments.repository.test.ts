@@ -206,7 +206,10 @@ describe('chapter-assignments.repository claim helpers', () => {
         [chapter_assignments.id, 1],
         ['isNotNull', chapter_assignments.assignedUserId],
         [chapter_assignments.assignedUserId, 5],
-        [chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.DRAFT],
+        [
+          [chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.DRAFT],
+          [chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.NOT_STARTED],
+        ],
       ]);
       expect(ne).toHaveBeenCalledWith(chapter_assignments.assignedUserId, 5);
       expect(eq).toHaveBeenCalledWith(chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.DRAFT);
@@ -237,13 +240,19 @@ describe('chapter-assignments.repository claim helpers', () => {
         [chapter_assignments.id, 1],
         ['isNotNull', chapter_assignments.assignedUserId],
         [chapter_assignments.assignedUserId, 5],
-        [chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.DRAFT],
+        [
+          [chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.DRAFT],
+          [chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.NOT_STARTED],
+        ],
       ]);
       expect(mockUpdateChain.where).toHaveBeenNthCalledWith(2, [
         [chapter_assignments.id, 1],
         ['isNotNull', chapter_assignments.assignedUserId],
         [chapter_assignments.assignedUserId, 11],
-        [chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.DRAFT],
+        [
+          [chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.DRAFT],
+          [chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.NOT_STARTED],
+        ],
       ]);
     });
 

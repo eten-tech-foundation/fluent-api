@@ -385,9 +385,10 @@ export function deleteChapterAssignment(id: number) {
 }
 
 /**
- * S6 (#552): someone else holds the chapter and it has left Draft. A late claim flags no
- * conflict, since the work has moved on, but still answers 200 with the current stage and
- * owner, so the app sends that claim's takes as alternates.
+ * S6 (#552): someone else holds the chapter and it has left Draft, which means it is past
+ * Draft in the workflow: Not started comes before Draft, so a rival claim there still flags
+ * a conflict. A late claim flags no conflict, since the work has moved on, but still answers
+ * 200 with the current stage and owner, so the app sends that claim's takes as alternates.
  */
 function isPastDraftRival(
   assignment: { assignedUserId: number | null; status: string | null },
@@ -396,7 +397,8 @@ function isPastDraftRival(
   return (
     assignment.assignedUserId != null &&
     assignment.assignedUserId !== userId &&
-    assignment.status !== CHAPTER_ASSIGNMENT_STATUS.DRAFT
+    assignment.status !== CHAPTER_ASSIGNMENT_STATUS.DRAFT &&
+    assignment.status !== CHAPTER_ASSIGNMENT_STATUS.NOT_STARTED
   );
 }
 

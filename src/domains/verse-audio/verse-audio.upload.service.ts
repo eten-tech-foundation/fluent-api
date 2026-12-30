@@ -26,7 +26,7 @@ import { uploadByTurn } from './verse-audio.upload-turn.service';
 /**
  * Every successful response carries `takeId`: the take this upload wrote or
  * matched. `activate: false` stores the take without selecting it. With `turn`
- * (web, and mobile on the sync contract) the upload rule decides the primary and
+ * (web, and mobile sending `x-client-type: mobileV2`) the upload rule decides the primary and
  * the conflict (#552); without it (older mobile builds) the token rule below does.
  */
 export async function uploadRecording(
@@ -38,6 +38,17 @@ export async function uploadRecording(
   if (input.data.length === 0) {
     return err(ErrorCode.EMPTY_AUDIO_FILE);
   }
+  // The client picks the rule with `x-client-type`, so say which one ran.
+  logger.info(
+    {
+      event: 'verse_audio_upload_rule_selected',
+      rule: input.turn ? 'turn' : 'token',
+      projectUnitId: input.projectUnitId,
+      bibleTextId: input.bibleTextId,
+      uploadedBy: input.uploadedBy,
+    },
+    'Verse audio upload rule selected'
+  );
   if (input.turn) {
     return uploadByTurn(input, input.turn);
   }
@@ -45,7 +56,7 @@ export async function uploadRecording(
 }
 
 /**
- * The token rule, kept for mobile builds that predate the sync contract: a
+ * The token rule, kept for mobile builds without `x-client-type: mobileV2`: a
  * matching `baseVersionToken` replaces the active take, an omitted one does the
  * same, and a stale one keeps both takes and flags a conflict.
  */

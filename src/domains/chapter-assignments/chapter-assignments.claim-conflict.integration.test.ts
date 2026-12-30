@@ -130,6 +130,22 @@ describe('flagClaimConflict SQL CAS (PGlite)', () => {
     expect(row.claimConflictUserId).toBe(5);
   });
 
+  it('flags a rival on an assigned chapter that is still Not started', async () => {
+    await database
+      .update(schema.chapter_assignments)
+      .set({ status: CHAPTER_ASSIGNMENT_STATUS.NOT_STARTED })
+      .where(eq(schema.chapter_assignments.id, 1));
+
+    const flagged = await database.transaction((tx) => repo.flagClaimConflict(1, 5, tx));
+
+    expect(flagged).toMatchObject({
+      assignedUserId: 7,
+      hasClaimConflict: true,
+      claimConflictUserId: 5,
+      status: CHAPTER_ASSIGNMENT_STATUS.NOT_STARTED,
+    });
+  });
+
   it('does not flag a rival who has left Draft (S6)', async () => {
     await database
       .update(schema.chapter_assignments)

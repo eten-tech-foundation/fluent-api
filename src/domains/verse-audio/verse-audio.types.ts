@@ -205,12 +205,12 @@ export interface UploadRecordingInput {
    */
   activate?: boolean;
   /**
-   * Present for clients on the sync contract (web, and mobile sending
-   * `x-client-type: mobileV2`): the upload rule picks the primary and the conflict from
-   * the turn (#552), and `baseVersionToken` takes no part. Absent for an older mobile
+   * Present for web (the session cookie) and for mobile sending
+   * `x-client-type: mobileV2`: the upload rule picks the primary and the conflict from
+   * the turn (#552), and `baseVersionToken` takes no part. `null` for an older mobile
    * build, which keeps the token rule.
    */
-  turn?: UploadTurnContext;
+  turn: UploadTurnContext | null;
 }
 
 /** Who has the turn on the verse's chapter, for the upload rule (#552). */
@@ -232,7 +232,7 @@ export interface UploadRangeRecordingInput {
   /** Default true. See UploadRecordingInput.activate. */
   activate?: boolean;
   /** See UploadRecordingInput.turn. */
-  turn?: UploadTurnContext;
+  turn: UploadTurnContext | null;
   granularity: typeof VERSE_AUDIO_GRANULARITY.PERICOPE;
   startChapter: number;
   startVerse: number;

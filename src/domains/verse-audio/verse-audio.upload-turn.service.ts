@@ -1,6 +1,7 @@
 import type { Result } from '@/lib/types';
 
 import { ChapterAssignmentPolicy } from '@/domains/chapter-assignments/chapter-assignments.policy';
+import * as chapterAssignmentService from '@/domains/chapter-assignments/chapter-assignments.service';
 import { resolveIsProjectMember } from '@/domains/projects/users/project-users.service';
 import { getGrantsByUserId } from '@/domains/user-roles/user-roles.service';
 import { logger } from '@/lib/logger';
@@ -40,6 +41,7 @@ const RETRY = Symbol('retry');
 
 interface UploadState {
   input: UploadRecordingInput;
+  /** The gate's snapshot, replaced by `refreshTurn` at the start of every attempt. */
   turn: UploadTurnContext;
   shape: VerseAudioCoverageShape;
   contentHash: string;
@@ -71,6 +73,41 @@ async function userHasTurn(userId: number, turn: UploadTurnContext): Promise<boo
     isProjectMember,
     turn.stages
   );
+}
+
+/**
+ * Read the turn again. The gate reads the chapter before the file arrives, and a PM can
+ * reassign it or advance its stage while a slow upload is in flight. Deciding with that
+ * snapshot would let the former owner replace the new owner's primary as a hand-off.
+ * A chapter that is gone or a lookup that fails ends the upload with that error.
+ */
+async function refreshTurn(state: UploadState): Promise<Result<void>> {
+  const { input, turn } = state;
+  const assignment = await chapterAssignmentService.getAssignmentForVerse(
+    input.projectUnitId,
+    input.bibleTextId
+  );
+  if (!assignment.ok) {
+    return assignment;
+  }
+  const [grants, isProjectMember] = await Promise.all([
+    getGrantsByUserId(input.uploadedBy),
+    resolveIsProjectMember(assignment.data.projectId, input.uploadedBy),
+  ]);
+  if (!grants.ok) {
+    return grants;
+  }
+  state.turn = {
+    assignment: assignment.data,
+    stages: turn.stages,
+    uploaderHasTurn: ChapterAssignmentPolicy.edit(
+      { id: input.uploadedBy, grants: grants.data },
+      assignment.data,
+      isProjectMember,
+      turn.stages
+    ),
+  };
+  return ok(undefined);
 }
 
 function logDecision(
@@ -291,9 +328,25 @@ async function decideAndApply(
     });
   }
 
+  // Same bytes as an alternate that is already stored, sent with other bounds: nothing is rewritten.
+  if (
+    decision.action === UPLOAD_RULE_ACTION.ALTERNATE &&
+    !shapesEqual(shapeFromTake(take), shape)
+  ) {
+    logger.warn({
+      message: 'Upload of an alternate take with different bounds; the bounds were not changed',
+      context: { recordingId: unit.id, takeId: take.id, uploadedBy: input.uploadedBy },
+    });
+  }
+
   logDecision(state, unit.id, take.id, decision);
+  // An alternate in a passage the PM resolved changes nothing the PM adjudicated, and the scan
+  // uses the bounds that were sent, not the primary's: it would flag a neighbouring passage.
+  const alternateOnResolved =
+    decision.action === UPLOAD_RULE_ACTION.ALTERNATE &&
+    unit.conflictStatus === VERSE_AUDIO_CONFLICT_STATUS.RESOLVED;
   return finishUploadResponse(input.projectUnitId, input.bibleTextId, shape, {
-    scanCoverageConflicts: state.insertedNewTake || activeGeometryChanged,
+    scanCoverageConflicts: (state.insertedNewTake && !alternateOnResolved) || activeGeometryChanged,
     takeId: take.id,
   });
 }
@@ -340,14 +393,16 @@ async function settleAfterRetries(state: UploadState): Promise<Result<VerseAudio
       return err(ErrorCode.VERSE_AUDIO_VERSION_CONFLICT);
     }
   }
+  // Same rule as in decideAndApply: an alternate in a resolved passage is not scanned.
+  const alternateOnResolved = alreadySettled && unit.data.activeTakeId !== take.data.id;
   return finishUploadResponse(input.projectUnitId, input.bibleTextId, shape, {
-    scanCoverageConflicts: state.insertedNewTake,
+    scanCoverageConflicts: state.insertedNewTake && !alternateOnResolved,
     takeId: take.data.id,
   });
 }
 
 /**
- * Upload under the sync contract (#552): every take from someone allowed to
+ * Upload under the turn rule (#552; web, and mobile sending `mobileV2`): every take from someone allowed to
  * upload is stored, and `decideUpload` picks the primary and the conflict from
  * the turn and what the API already stores. `baseVersionToken` takes no part;
  * the token only guards against concurrent writes, which re-read and decide again.
@@ -367,6 +422,13 @@ export async function uploadByTurn(
   const activate = input.activate ?? true;
 
   for (let attempt = 1; attempt <= MAX_DECISION_ATTEMPTS; attempt++) {
+    // Only an activating take is decided by the turn: a non-selected one is always an alternate.
+    if (activate) {
+      const fresh = await refreshTurn(state);
+      if (!fresh.ok) {
+        return fresh;
+      }
+    }
     const existing = await repo.get(input.projectUnitId, input.bibleTextId);
     if (!existing.ok && existing.error.code !== ErrorCode.VERSE_AUDIO_NOT_FOUND) {
       return existing;

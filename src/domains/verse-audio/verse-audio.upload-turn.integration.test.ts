@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { Buffer } from 'node:buffer';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -14,6 +14,7 @@ import { ok } from '@/lib/types';
 
 import type { UploadTurnContext, VerseAudioConflictStatus } from './verse-audio.types';
 
+import { uploadRangeRecording } from './verse-audio.range.service';
 import { resolveConflict, uploadRecording } from './verse-audio.service';
 
 const { client, database } = await vi.hoisted(async () => {
@@ -89,12 +90,50 @@ describe('upload rule (#552, production service on PGlite)', () => {
     return { assignment, stages: STAGES, uploaderHasTurn };
   }
 
+  /**
+   * The upload reads the chapter from the database on every attempt, so the row has to say
+   * what the scenario says. Only owner, peer checker and stage change here; flags stay as they are.
+   */
+  async function setChapter(assignment: PolicyChapterAssignment) {
+    await db
+      .insert(schema.project_unit_bible_books)
+      .values({ projectUnitId, bibleId, bookId })
+      .onConflictDoNothing();
+    const chapterKey = and(
+      eq(schema.chapter_assignments.projectUnitId, projectUnitId),
+      eq(schema.chapter_assignments.bibleId, bibleId),
+      eq(schema.chapter_assignments.bookId, bookId),
+      eq(schema.chapter_assignments.chapterNumber, 1)
+    );
+    const fields = {
+      assignedUserId: assignment.assignedUserId ?? null,
+      peerCheckerId: assignment.peerCheckerId ?? null,
+      status: assignment.status as (typeof schema.chapter_assignments.$inferInsert)['status'],
+    };
+    const [existing] = await db.select().from(schema.chapter_assignments).where(chapterKey);
+    if (existing) {
+      await db.update(schema.chapter_assignments).set(fields).where(chapterKey);
+      return existing.id;
+    }
+    const [created] = await db
+      .insert(schema.chapter_assignments)
+      .values({ projectUnitId, bibleId, bookId, chapterNumber: 1, ...fields })
+      .returning();
+    return created.id;
+  }
+
+  /**
+   * `assignment` is what the chapter is in the database. `gate` is what the middleware read
+   * before the file arrived; it differs when the PM moved the chapter during a slow upload.
+   */
   async function upload(
     userId: number,
     audio: string,
     assignment: PolicyChapterAssignment,
-    extra: { baseVersionToken?: number; activate?: boolean } = {}
+    extra: { baseVersionToken?: number; activate?: boolean; gate?: PolicyChapterAssignment } = {}
   ) {
+    await setChapter(assignment);
+    const { gate, ...options } = extra;
     const result = await uploadRecording({
       projectUnitId,
       bibleTextId,
@@ -102,8 +141,8 @@ describe('upload rule (#552, production service on PGlite)', () => {
       contentType: 'audio/mp4',
       data: Buffer.from(audio),
       durationSeconds: 1,
-      turn: turnFor(userId, assignment),
-      ...extra,
+      turn: turnFor(userId, gate ?? assignment),
+      ...options,
     });
     if (!result.ok) throw new Error(`upload failed: ${result.error.code}`);
     return result.data;
@@ -111,21 +150,12 @@ describe('upload rule (#552, production service on PGlite)', () => {
 
   /** The chapter row Maria owns, with João's lost claim still flagged. */
   async function insertMariasChapter() {
-    await db.insert(schema.project_unit_bible_books).values({ projectUnitId, bibleId, bookId });
-    const [row] = await db
-      .insert(schema.chapter_assignments)
-      .values({
-        projectUnitId,
-        bibleId,
-        bookId,
-        chapterNumber: 1,
-        assignedUserId: maria,
-        status: CHAPTER_ASSIGNMENT_STATUS.DRAFT,
-        hasClaimConflict: true,
-        claimConflictUserId: joao,
-      })
-      .returning();
-    return row.id;
+    const id = await setChapter(chapter({ assignedUserId: maria }));
+    await db
+      .update(schema.chapter_assignments)
+      .set({ hasClaimConflict: true, claimConflictUserId: joao })
+      .where(eq(schema.chapter_assignments.id, id));
+    return id;
   }
 
   async function readChapter(id: number) {
@@ -400,6 +430,100 @@ describe('upload rule (#552, production service on PGlite)', () => {
 
       const second = await upload(reviewer, 'reviewer-2', openPeerCheck());
       expectState(second, first.takeId!, 'conflict');
+    });
+  });
+
+  describe('the chapter moves while a slow upload is in flight', () => {
+    it("keeps the new owner's primary when the chapter moves after the gate", async () => {
+      // João's gate ran while the chapter was still his. The PM then gave it to Maria, and her
+      // take became primary before João's file landed.
+      const mariaTake = await upload(maria, 'maria-1', chapter({ assignedUserId: maria }));
+
+      const joaoTake = await upload(joao, 'joao-1', chapter({ assignedUserId: maria }), {
+        gate: chapter({ assignedUserId: joao }),
+      });
+
+      expectState(joaoTake, mariaTake.takeId!, 'conflict');
+      expect(joaoTake.takeId).not.toBe(mariaTake.takeId);
+    });
+
+    it('treats the same upload as a hand-off when the gate was right', async () => {
+      const joaoTake = await upload(joao, 'joao-1', chapter({ assignedUserId: joao }));
+
+      const mariaTake = await upload(maria, 'maria-1', chapter({ assignedUserId: maria }), {
+        gate: chapter({ assignedUserId: maria }),
+      });
+
+      expectState(mariaTake, mariaTake.takeId!, 'clean');
+      expect(mariaTake.takeId).not.toBe(joaoTake.takeId);
+    });
+  });
+
+  describe('an alternate in a resolved passage', () => {
+    async function textAt(verseNumber: number) {
+      const [text] = await db
+        .insert(schema.bible_texts)
+        .values({ bibleId, bookId, chapterNumber: 1, verseNumber, text: `Verse ${verseNumber}` })
+        .returning();
+      return text.id;
+    }
+
+    async function conflictOf(textId: number) {
+      const [row] = await db
+        .select()
+        .from(schema.verse_audio_recordings)
+        .where(eq(schema.verse_audio_recordings.bibleTextId, textId));
+      return row.conflictStatus;
+    }
+
+    it('does not flag a neighbouring passage when an alternate lands in a resolved one', async () => {
+      const anchorA = await textAt(1);
+      const anchorB = await textAt(4);
+      const owner = chapter({ assignedUserId: maria });
+      const pericope = async (
+        userId: number,
+        audio: string,
+        anchor: { textId: number; startVerse: number },
+        endVerse: number
+      ) => {
+        await setChapter(owner);
+        const result = await uploadRangeRecording({
+          projectUnitId,
+          bibleTextId: anchor.textId,
+          uploadedBy: userId,
+          contentType: 'audio/mp4',
+          data: Buffer.from(audio),
+          durationSeconds: 1,
+          turn: turnFor(userId, owner),
+          granularity: 'pericope',
+          startChapter: 1,
+          startVerse: anchor.startVerse,
+          endChapter: 1,
+          endVerse,
+        });
+        if (!result.ok) throw new Error(`upload failed: ${result.error.code}`);
+        return result.data;
+      };
+      const a = { textId: anchorA, startVerse: 1 };
+      const b = { textId: anchorB, startVerse: 4 };
+
+      // A covers 1-3 and the PM resolved it; B covers 4-6 and is clean.
+      const aTake = await pericope(maria, 'a-maria', a, 3);
+      await pericope(joao, 'a-joao', a, 3);
+      const resolved = await resolveConflict({
+        projectUnitId,
+        bibleTextId: anchorA,
+        takeId: aTake.takeId!,
+      });
+      expect(resolved.ok && resolved.data.conflictStatus).toBe('resolved');
+      await pericope(maria, 'b-maria', b, 6);
+      expect(await conflictOf(anchorB)).toBe('clean');
+
+      // João has no turn and sends 1-5 into A. It is an alternate in a resolved passage.
+      await pericope(joao, 'a-joao-long', a, 5);
+
+      expect(await conflictOf(anchorA)).toBe('resolved');
+      expect(await conflictOf(anchorB)).toBe('clean');
     });
   });
 

@@ -261,6 +261,29 @@ describe('claimChapterAssignment', () => {
     expect(repo.claimIfUnassigned).toHaveBeenCalled();
   });
 
+  it('flags a rival claim on an assigned chapter that is still Not started', async () => {
+    const assigned = {
+      ...baseRecord,
+      assignedUserId: 7,
+      status: CHAPTER_ASSIGNMENT_STATUS.NOT_STARTED,
+    };
+    const conflictRecord = { ...assigned, hasClaimConflict: true, claimConflictUserId: 5 };
+    vi.mocked(repo.claimIfUnassigned).mockResolvedValue({ claimed: false, record: null });
+    vi.mocked(repo.findById).mockResolvedValue(assigned);
+    vi.mocked(repo.flagClaimConflict).mockResolvedValue(conflictRecord);
+
+    const result = await claimChapterAssignment(1, 5);
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.hasClaimConflict).toBe(true);
+      expect(result.data.claimConflictUserId).toBe(5);
+      expect(result.data.assignedUserId).toBe(7);
+      expect(result.data.status).toBe(CHAPTER_ASSIGNMENT_STATUS.NOT_STARTED);
+    }
+    expect(repo.flagClaimConflict).toHaveBeenCalledWith(1, 5, mockTx);
+  });
+
   it('answers 200 with the current stage and owner, without a conflict, once the chapter left Draft (S6)', async () => {
     const reviewed = {
       ...baseRecord,
