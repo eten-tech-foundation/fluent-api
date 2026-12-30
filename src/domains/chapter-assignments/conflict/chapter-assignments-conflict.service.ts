@@ -16,7 +16,9 @@ export async function clearClaimConflictWhenResolved(
   bibleTextId: number,
   tx: DbTransaction
 ): Promise<Result<void>> {
-  const chapterAssignmentId = await repo.findIdForVerse(projectUnitId, bibleTextId, tx);
+  const found = await repo.findIdForVerse(projectUnitId, bibleTextId, tx);
+  if (!found.ok) return found;
+  const chapterAssignmentId = found.data;
   if (chapterAssignmentId === null) {
     // Recordings can exist for a chapter nobody was assigned yet; nothing to clear.
     logger.warn({
@@ -26,12 +28,22 @@ export async function clearClaimConflictWhenResolved(
     return ok(undefined);
   }
 
-  await repo.lockById(chapterAssignmentId, tx);
-  if (await repo.hasOpenVerseConflict(chapterAssignmentId, tx)) {
+  const locked = await repo.lockById(chapterAssignmentId, tx);
+  if (!locked.ok) return locked;
+  if (!locked.data) {
+    logger.warn({
+      message: 'The chapter assignment of a resolved verse audio recording is gone',
+      context: { projectUnitId, bibleTextId, chapterAssignmentId },
+    });
     return ok(undefined);
   }
 
-  await repo.clearClaimConflict(chapterAssignmentId, tx);
+  const open = await repo.hasOpenVerseConflict(chapterAssignmentId, tx);
+  if (!open.ok) return open;
+  if (open.data) return ok(undefined);
+
+  const cleared = await repo.clearClaimConflict(chapterAssignmentId, tx);
+  if (!cleared.ok) return cleared;
   return ok(undefined);
 }
 
@@ -44,11 +56,12 @@ export async function assertNoOpenVerseConflict(
   chapterAssignmentId: number,
   tx: DbTransaction
 ): Promise<Result<void>> {
-  if (!(await repo.lockById(chapterAssignmentId, tx))) {
-    return err(ErrorCode.CHAPTER_ASSIGNMENT_NOT_FOUND);
-  }
-  if (await repo.hasOpenVerseConflict(chapterAssignmentId, tx)) {
-    return err(ErrorCode.CHAPTER_ASSIGNMENT_HAS_CONFLICT);
-  }
+  const locked = await repo.lockById(chapterAssignmentId, tx);
+  if (!locked.ok) return locked;
+  if (!locked.data) return err(ErrorCode.CHAPTER_ASSIGNMENT_NOT_FOUND);
+
+  const open = await repo.hasOpenVerseConflict(chapterAssignmentId, tx);
+  if (!open.ok) return open;
+  if (open.data) return err(ErrorCode.CHAPTER_ASSIGNMENT_HAS_CONFLICT);
   return ok(undefined);
 }

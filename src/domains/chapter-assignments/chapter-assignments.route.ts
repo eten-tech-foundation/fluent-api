@@ -199,7 +199,7 @@ const submitChapterAssignmentRoute = createRoute({
     ),
     [HttpStatusCodes.CONFLICT]: jsonContent(
       createMessageObjectSchema(HttpStatusPhrases.CONFLICT),
-      'A passage of the chapter is in conflict (CHAPTER_ASSIGNMENT_HAS_CONFLICT). The stage does not change, for anyone including the PM, until every conflicted passage is resolved.'
+      'A passage of the chapter is in conflict. The body is `{ message }`; the internal error code is CHAPTER_ASSIGNMENT_HAS_CONFLICT and is not sent in the body. The stage does not change, for anyone including the PM, until every conflicted passage is resolved.'
     ),
     [HttpStatusCodes.INTERNAL_SERVER_ERROR]: jsonContent(
       createMessageObjectSchema(HttpStatusPhrases.INTERNAL_SERVER_ERROR),

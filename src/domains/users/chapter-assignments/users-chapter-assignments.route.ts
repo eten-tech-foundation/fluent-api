@@ -84,7 +84,8 @@ const getUserChapterAssignmentsRoute = createRoute({
   summary: 'Get all chapter assignments for a user across all their projects',
   description:
     'Fetches all projects the user belongs to, then returns all chapter assignments ' +
-    'across those projects in a single flat list — including unassigned ones.',
+    'across those projects in a single flat list — including unassigned ones. Each chapter ' +
+    'carries hasConflict (a passage is in conflict), the same value GET /self/chapter-assignments returns.',
   request: {
     params: z.object({
       userId: z.coerce

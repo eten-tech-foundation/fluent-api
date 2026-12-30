@@ -1,4 +1,4 @@
-import type { Result } from '@/lib/types';
+import type { DbTransaction, Result } from '@/lib/types';
 
 import { runInTransaction } from '@/db/transaction';
 import * as chapterAssignmentService from '@/domains/chapter-assignments/chapter-assignments.service';
@@ -232,6 +232,30 @@ function newestTake(takes: VerseAudioTakeRecord[]): VerseAudioTakeRecord | null 
   })[0]!;
 }
 
+/** A recording left in conflict with no take goes back to clean, and its chapter is settled. */
+async function settleConflictWithoutTakes(
+  recording: { recordingId: number; versionToken: number },
+  target: { projectUnitId: number; bibleTextId: number },
+  tx: DbTransaction
+): Promise<Result<void>> {
+  const cleared = await takesRepo.clearConflictWithoutTakes(
+    recording.recordingId,
+    recording.versionToken,
+    tx
+  );
+  if (!cleared.ok) {
+    return cleared;
+  }
+  if (!cleared.data.applied) {
+    return err(ErrorCode.VERSE_AUDIO_VERSION_CONFLICT);
+  }
+  return chapterAssignmentService.clearClaimConflictWhenResolved(
+    target.projectUnitId,
+    target.bibleTextId,
+    tx
+  );
+}
+
 /**
  * Deletes a single take. Allowed for the take's uploader or a holder of
  * `content:assign` at the project scope; anyone else gets FORBIDDEN. Deleting
@@ -279,26 +303,42 @@ export async function deleteTake(input: DeleteTakeInput): Promise<Result<VerseAu
       return removed;
     }
 
-    if (!wasActive) {
-      return ok(removed.data);
-    }
-
-    // Legacy omitted-token path snapshots under the lock; versioned clients
-    // already matched above. Either way the promote/clear UPDATE is a CAS.
-    const expectedVersion = input.baseVersionToken ?? locked.data.versionToken;
-
     const remaining = await takesRepo.listTakesForRecording(recording.data.id, tx);
     if (!remaining.ok) {
       return remaining;
     }
 
-    const promoted = newestTake(remaining.data);
-    const set = await takesRepo.setActiveTake(recording.data.id, promoted, expectedVersion, tx);
-    if (!set.ok) {
-      return set;
+    // Legacy omitted-token path snapshots under the lock; versioned clients
+    // already matched above. Either way the promote/clear UPDATE is a CAS.
+    let versionToken = locked.data.versionToken;
+    if (wasActive) {
+      const expectedVersion = input.baseVersionToken ?? locked.data.versionToken;
+      const promoted = newestTake(remaining.data);
+      const set = await takesRepo.setActiveTake(recording.data.id, promoted, expectedVersion, tx);
+      if (!set.ok) {
+        return set;
+      }
+      if (!set.data.applied) {
+        return err(ErrorCode.VERSE_AUDIO_VERSION_CONFLICT);
+      }
+      versionToken = expectedVersion + 1;
     }
-    if (!set.data.applied) {
-      return err(ErrorCode.VERSE_AUDIO_VERSION_CONFLICT);
+
+    // #553: a passage in conflict with no take left has nothing for the PM to resolve, and
+    // the PM cannot delete it or upload in Draft or Peer Check, so the chapter would stay
+    // locked. The conflict ends with its last take.
+    if (
+      remaining.data.length === 0 &&
+      locked.data.conflictStatus === VERSE_AUDIO_CONFLICT_STATUS.CONFLICT
+    ) {
+      const settled = await settleConflictWithoutTakes(
+        { recordingId: recording.data.id, versionToken },
+        input,
+        tx
+      );
+      if (!settled.ok) {
+        return settled;
+      }
     }
 
     return ok(removed.data);

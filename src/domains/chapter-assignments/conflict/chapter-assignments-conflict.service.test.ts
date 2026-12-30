@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DbTransaction } from '@/lib/types';
 
+import { logger } from '@/lib/logger';
 import { err, ErrorCode, ok } from '@/lib/types';
 
 import * as repo from './chapter-assignments-conflict.repository';
@@ -25,13 +26,13 @@ const tx = { _isMockTx: true } as unknown as DbTransaction;
 describe('clearClaimConflictWhenResolved', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(repo.findIdForVerse).mockResolvedValue(7);
-    vi.mocked(repo.lockById).mockResolvedValue(true);
-    vi.mocked(repo.clearClaimConflict).mockResolvedValue(true);
+    vi.mocked(repo.findIdForVerse).mockResolvedValue(ok(7));
+    vi.mocked(repo.lockById).mockResolvedValue(ok(true));
+    vi.mocked(repo.clearClaimConflict).mockResolvedValue(ok(true));
   });
 
   it('locks the chapter, then clears the flags when no passage is left in conflict', async () => {
-    vi.mocked(repo.hasOpenVerseConflict).mockResolvedValue(false);
+    vi.mocked(repo.hasOpenVerseConflict).mockResolvedValue(ok(false));
 
     const result = await clearClaimConflictWhenResolved(12, 3401, tx);
 
@@ -45,7 +46,7 @@ describe('clearClaimConflictWhenResolved', () => {
   });
 
   it('keeps the flags while another passage is still in conflict', async () => {
-    vi.mocked(repo.hasOpenVerseConflict).mockResolvedValue(true);
+    vi.mocked(repo.hasOpenVerseConflict).mockResolvedValue(ok(true));
 
     const result = await clearClaimConflictWhenResolved(12, 3401, tx);
 
@@ -53,8 +54,33 @@ describe('clearClaimConflictWhenResolved', () => {
     expect(repo.clearClaimConflict).not.toHaveBeenCalled();
   });
 
+  it('does nothing, and warns, when the chapter row is gone before the lock', async () => {
+    vi.mocked(repo.lockById).mockResolvedValue(ok(false));
+
+    const result = await clearClaimConflictWhenResolved(12, 3401, tx);
+
+    expect(result).toEqual(ok(undefined));
+    expect(logger.warn).toHaveBeenCalled();
+    expect(repo.hasOpenVerseConflict).not.toHaveBeenCalled();
+    expect(repo.clearClaimConflict).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['finding the chapter', () => vi.mocked(repo.findIdForVerse)],
+    ['locking it', () => vi.mocked(repo.lockById)],
+    ['reading the rollup', () => vi.mocked(repo.hasOpenVerseConflict)],
+    ['clearing the flags', () => vi.mocked(repo.clearClaimConflict)],
+  ])('passes a database error through when %s fails', async (_step, failing) => {
+    vi.mocked(repo.hasOpenVerseConflict).mockResolvedValue(ok(false));
+    failing().mockResolvedValue(err(ErrorCode.INTERNAL_ERROR));
+
+    const result = await clearClaimConflictWhenResolved(12, 3401, tx);
+
+    expect(result).toEqual(err(ErrorCode.INTERNAL_ERROR));
+  });
+
   it('does nothing for a recording whose chapter has no assignment', async () => {
-    vi.mocked(repo.findIdForVerse).mockResolvedValue(null);
+    vi.mocked(repo.findIdForVerse).mockResolvedValue(ok(null));
 
     const result = await clearClaimConflictWhenResolved(12, 3401, tx);
 
@@ -67,26 +93,36 @@ describe('clearClaimConflictWhenResolved', () => {
 describe('assertNoOpenVerseConflict', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(repo.lockById).mockResolvedValue(true);
+    vi.mocked(repo.lockById).mockResolvedValue(ok(true));
   });
 
   it('passes when no passage is in conflict', async () => {
-    vi.mocked(repo.hasOpenVerseConflict).mockResolvedValue(false);
+    vi.mocked(repo.hasOpenVerseConflict).mockResolvedValue(ok(false));
 
     expect(await assertNoOpenVerseConflict(7, tx)).toEqual(ok(undefined));
     expect(repo.lockById).toHaveBeenCalledWith(7, tx);
   });
 
   it('refuses with CHAPTER_ASSIGNMENT_HAS_CONFLICT when one is', async () => {
-    vi.mocked(repo.hasOpenVerseConflict).mockResolvedValue(true);
+    vi.mocked(repo.hasOpenVerseConflict).mockResolvedValue(ok(true));
 
     expect(await assertNoOpenVerseConflict(7, tx)).toEqual(
       err(ErrorCode.CHAPTER_ASSIGNMENT_HAS_CONFLICT)
     );
   });
 
+  it.each([
+    ['locking the chapter', () => vi.mocked(repo.lockById)],
+    ['reading the rollup', () => vi.mocked(repo.hasOpenVerseConflict)],
+  ])('passes a database error through when %s fails', async (_step, failing) => {
+    vi.mocked(repo.hasOpenVerseConflict).mockResolvedValue(ok(false));
+    failing().mockResolvedValue(err(ErrorCode.INTERNAL_ERROR));
+
+    expect(await assertNoOpenVerseConflict(7, tx)).toEqual(err(ErrorCode.INTERNAL_ERROR));
+  });
+
   it('answers not found when the chapter row is gone, without reading the rollup', async () => {
-    vi.mocked(repo.lockById).mockResolvedValue(false);
+    vi.mocked(repo.lockById).mockResolvedValue(ok(false));
 
     expect(await assertNoOpenVerseConflict(7, tx)).toEqual(
       err(ErrorCode.CHAPTER_ASSIGNMENT_NOT_FOUND)

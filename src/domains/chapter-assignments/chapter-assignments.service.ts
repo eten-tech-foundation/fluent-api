@@ -48,8 +48,7 @@ export function getChapterAssignmentWithAuthContext(
 ): Promise<Result<ChapterAssignmentWithAuthContext>> {
   return repo.findByIdWithAuthContext(id, userId);
 }
-export { hasConflictRollupSql } from './progress/chapter-assignments-progress.repository';
-export { getAssignmentsProgress } from './progress/chapter-assignments-progress.service';
+export * from './progress/chapter-assignments-progress.service';
 export function getAssignmentForVerse(projectUnitId: number, bibleTextId: number) {
   return repo.findForVerse(projectUnitId, bibleTextId);
 }

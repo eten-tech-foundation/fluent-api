@@ -15,7 +15,6 @@ import {
   project_units,
   projects,
 } from '@/db/schema';
-import { hasConflictRollupSql } from '@/domains/chapter-assignments/chapter-assignments.service';
 import { logger } from '@/lib/logger';
 import { err, ErrorCode, ok } from '@/lib/types';
 
@@ -173,10 +172,16 @@ export async function findStatusesByIds(
   }));
 }
 
+/**
+ * `hasConflict` is the conflict rollup the chapter-assignments domain owns (#553): the
+ * service passes the SQL in, so this repository depends on neither that service nor its
+ * repository.
+ */
 export async function getByProjects(
   projectIds: number[],
-  excludeProjectIds: number[] = [],
-  updatedAfter?: Date
+  excludeProjectIds: number[],
+  updatedAfter: Date | undefined,
+  hasConflict: SQL<boolean>
 ): Promise<Result<ChapterAssignmentWithProjectId[]>> {
   try {
     const assignments = await db
@@ -196,7 +201,7 @@ export async function getByProjects(
         claimConflictUserId: chapter_assignments.claimConflictUserId,
         createdAt: chapter_assignments.createdAt,
         updatedAt: chapter_assignments.updatedAt,
-        hasConflict: hasConflictRollupSql().mapWith(Boolean),
+        hasConflict: hasConflict.mapWith(Boolean),
       })
       .from(chapter_assignments)
       .innerJoin(project_units, eq(chapter_assignments.projectUnitId, project_units.id))

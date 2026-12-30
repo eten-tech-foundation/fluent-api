@@ -8,7 +8,11 @@ import { hasPostgresErrorCode } from '@/lib/db-errors';
 import { logger } from '@/lib/logger';
 import { err, ErrorCode, ok } from '@/lib/types';
 
-import type { InsertTakeInput, VerseAudioTakeRecord } from './verse-audio.types';
+import type {
+  InsertTakeInput,
+  VerseAudioConflictStatus,
+  VerseAudioTakeRecord,
+} from './verse-audio.types';
 
 import { mapForeignKeyViolation } from './verse-audio.errors';
 import { VERSE_AUDIO_CONFLICT_STATUS } from './verse-audio.types';
@@ -16,6 +20,7 @@ import { VERSE_AUDIO_CONFLICT_STATUS } from './verse-audio.types';
 interface LockedRecording {
   id: number;
   activeTakeId: number | null;
+  conflictStatus: VerseAudioConflictStatus;
   versionToken: number;
 }
 
@@ -165,6 +170,7 @@ export async function lockRecording(
       .select({
         id: verse_audio_recordings.id,
         activeTakeId: verse_audio_recordings.activeTakeId,
+        conflictStatus: verse_audio_recordings.conflictStatus,
         versionToken: verse_audio_recordings.versionToken,
       })
       .from(verse_audio_recordings)
@@ -263,6 +269,44 @@ export async function setActiveTake(
       cause: error,
       message: 'Failed to set verse audio active take',
       context: { recordingId, takeId: take?.id ?? null, expectedVersionToken },
+    });
+    return err(ErrorCode.INTERNAL_ERROR);
+  }
+}
+
+/**
+ * Settles a conflict that has nothing left to resolve: the recording has no take. CAS on
+ * the version token and on the conflict status, so a concurrent resolve or upload that got
+ * there first is not overwritten. Advances the token, since the state changed.
+ */
+export async function clearConflictWithoutTakes(
+  recordingId: number,
+  expectedVersionToken: number,
+  tx: DbTransaction
+): Promise<Result<{ applied: boolean }>> {
+  try {
+    const [row] = await tx
+      .update(verse_audio_recordings)
+      .set({
+        conflictStatus: VERSE_AUDIO_CONFLICT_STATUS.CLEAN,
+        versionToken: expectedVersionToken + 1,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(verse_audio_recordings.id, recordingId),
+          eq(verse_audio_recordings.versionToken, expectedVersionToken),
+          eq(verse_audio_recordings.conflictStatus, VERSE_AUDIO_CONFLICT_STATUS.CONFLICT)
+        )
+      )
+      .returning({ id: verse_audio_recordings.id });
+
+    return ok({ applied: row !== undefined });
+  } catch (error) {
+    logger.error({
+      cause: error,
+      message: 'Failed to clear the conflict of a verse audio recording with no takes',
+      context: { recordingId, expectedVersionToken },
     });
     return err(ErrorCode.INTERNAL_ERROR);
   }

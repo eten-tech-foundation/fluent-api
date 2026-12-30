@@ -11,6 +11,7 @@ import { ErrorCode } from '@/lib/types';
 
 import {
   getAssignmentsProgress,
+  hasConflictRollupSql,
   submitChapterAssignment,
   updateChapterAssignment,
 } from '../chapter-assignments.service';
@@ -132,7 +133,12 @@ describe('chapter-level conflict (PGlite)', () => {
   }
 
   async function memberListEntry(updatedAfter?: Date) {
-    const result = await projectChapterAssignmentsRepo.getByProjects([PROJECT], [], updatedAfter);
+    const result = await projectChapterAssignmentsRepo.getByProjects(
+      [PROJECT],
+      [],
+      updatedAfter,
+      hasConflictRollupSql()
+    );
     if (!result.ok) throw new Error('member list failed');
     return result.data.find((row) => row.id === chapterId);
   }
@@ -453,13 +459,22 @@ describe('chapter-level conflict (PGlite)', () => {
       );
     });
 
-    it('refuses the PM as well', async () => {
+    it('refuses the PM in Community Review, where the PM can submit', async () => {
+      // In Draft and Peer Check the route already answers 403 to the PM, so only a stage
+      // after Peer Check shows that the conflict itself is what stops the PM.
+      await database
+        .update(schema.chapter_assignments)
+        .set({ status: CHAPTER_ASSIGNMENT_STATUS.COMMUNITY_REVIEW })
+        .where(eq(schema.chapter_assignments.id, chapterId));
       await seedRecording(verseOne, 'conflict');
 
       const result = await submitChapterAssignment(chapterId, PM);
 
-      expect(result.ok).toBe(false);
-      expect(await stage()).toBe(CHAPTER_ASSIGNMENT_STATUS.DRAFT);
+      expect(result).toEqual({
+        ok: false,
+        error: expect.objectContaining({ code: ErrorCode.CHAPTER_ASSIGNMENT_HAS_CONFLICT }),
+      });
+      expect(await stage()).toBe(CHAPTER_ASSIGNMENT_STATUS.COMMUNITY_REVIEW);
     });
 
     it('refuses a Peer Check submit too', async () => {

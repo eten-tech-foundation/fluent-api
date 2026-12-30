@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Permission } from '@/lib/permissions';
 import type { AppPolicyUser } from '@/lib/types';
 
+import * as chapterAssignmentService from '@/domains/chapter-assignments/chapter-assignments.service';
 import env from '@/env';
 import { deleteVerseAudio } from '@/lib/audio-storage';
 import { PERMISSIONS } from '@/lib/permissions';
@@ -28,6 +29,10 @@ vi.mock('@/lib/audio-storage', () => ({
   generateAudioDownloadUrl: vi.fn(async (key: string) => `https://r2.example/${key}?sig=x`),
 }));
 
+vi.mock('@/domains/chapter-assignments/chapter-assignments.service', () => ({
+  clearClaimConflictWhenResolved: vi.fn(),
+}));
+
 vi.mock('./storage-objects.repository', () => ({
   getById: vi.fn(),
   getByIds: vi.fn(),
@@ -40,6 +45,7 @@ vi.mock('./verse-audio.repository', () => ({
 }));
 
 vi.mock('./verse-audio-takes.repository', () => ({
+  clearConflictWithoutTakes: vi.fn(),
   deleteTake: vi.fn(),
   getTakeById: vi.fn(),
   listTakesByRecordingIds: vi.fn(),
@@ -85,13 +91,17 @@ describe('deleteTake', () => {
     vi.mocked(repo.get).mockResolvedValue(ok(record));
     vi.mocked(takesRepo.getTakeById).mockResolvedValue(ok(otherTake));
     vi.mocked(takesRepo.lockRecording).mockResolvedValue(
-      ok({ id: 1, activeTakeId: 10, versionToken: 1 })
+      ok({ id: 1, activeTakeId: 10, conflictStatus: 'clean', versionToken: 1 })
     );
     vi.mocked(takesRepo.deleteTake).mockResolvedValue(
       ok({ storageObjectId: 56, contentHash: 'other-hash' })
     );
     vi.mocked(takesRepo.listTakesForRecording).mockResolvedValue(ok([take]));
     vi.mocked(takesRepo.setActiveTake).mockResolvedValue(ok({ applied: true }));
+    vi.mocked(takesRepo.clearConflictWithoutTakes).mockResolvedValue(ok({ applied: true }));
+    vi.mocked(chapterAssignmentService.clearClaimConflictWhenResolved).mockResolvedValue(
+      ok(undefined)
+    );
     vi.mocked(storageRepo.getById).mockResolvedValue(
       ok({ bucket: 'verse-audio', createdAt: new Date(), deletedAt: null, id: 56, key: 'k-56' })
     );
@@ -184,7 +194,7 @@ describe('deleteTake', () => {
   it('promotes the newest remaining take after deleting the active take (legacy omitted token)', async () => {
     vi.mocked(takesRepo.getTakeById).mockResolvedValue(ok({ ...take, uploadedBy: 8 }));
     vi.mocked(takesRepo.lockRecording).mockResolvedValue(
-      ok({ id: 1, activeTakeId: 10, versionToken: 1 })
+      ok({ id: 1, activeTakeId: 10, conflictStatus: 'clean', versionToken: 1 })
     );
     vi.mocked(takesRepo.deleteTake).mockResolvedValue(
       ok({ storageObjectId: 55, contentHash: take.contentHash })
@@ -207,7 +217,7 @@ describe('deleteTake', () => {
   it('returns VERSION_CONFLICT when baseVersionToken is stale for an active take', async () => {
     vi.mocked(takesRepo.getTakeById).mockResolvedValue(ok({ ...take, uploadedBy: 8 }));
     vi.mocked(takesRepo.lockRecording).mockResolvedValue(
-      ok({ id: 1, activeTakeId: 10, versionToken: 3 })
+      ok({ id: 1, activeTakeId: 10, conflictStatus: 'clean', versionToken: 3 })
     );
 
     const result = await deleteTake(input({ takeId: 10, baseVersionToken: 1 }));
@@ -220,7 +230,7 @@ describe('deleteTake', () => {
   it('promotes via CAS when baseVersionToken matches the locked active take', async () => {
     vi.mocked(takesRepo.getTakeById).mockResolvedValue(ok({ ...take, uploadedBy: 8 }));
     vi.mocked(takesRepo.lockRecording).mockResolvedValue(
-      ok({ id: 1, activeTakeId: 10, versionToken: 2 })
+      ok({ id: 1, activeTakeId: 10, conflictStatus: 'clean', versionToken: 2 })
     );
     vi.mocked(takesRepo.deleteTake).mockResolvedValue(
       ok({ storageObjectId: 55, contentHash: take.contentHash })
@@ -252,7 +262,7 @@ describe('deleteTake', () => {
     };
     vi.mocked(takesRepo.getTakeById).mockResolvedValue(ok({ ...take, uploadedBy: 8 }));
     vi.mocked(takesRepo.lockRecording).mockResolvedValue(
-      ok({ id: 1, activeTakeId: 10, versionToken: 4 })
+      ok({ id: 1, activeTakeId: 10, conflictStatus: 'clean', versionToken: 4 })
     );
     vi.mocked(takesRepo.deleteTake).mockResolvedValue(
       ok({ storageObjectId: 55, contentHash: take.contentHash })
@@ -300,5 +310,73 @@ describe('deleteTake', () => {
 
     expect(result.ok).toBe(true);
     expect(deleteVerseAudio).not.toHaveBeenCalled();
+  });
+
+  describe('a passage in conflict left with no take (#553)', () => {
+    function lockConflicted(activeTakeId: number | null, versionToken: number) {
+      vi.mocked(takesRepo.lockRecording).mockResolvedValue(
+        ok({
+          id: 1,
+          activeTakeId,
+          conflictStatus: VERSE_AUDIO_CONFLICT_STATUS.CONFLICT,
+          versionToken,
+        })
+      );
+    }
+
+    it('turns it clean and settles the chapter when a non-active last take is deleted', async () => {
+      lockConflicted(null, 3);
+      vi.mocked(takesRepo.listTakesForRecording).mockResolvedValue(ok([]));
+
+      const result = await deleteTake(input());
+
+      expect(takesRepo.setActiveTake).not.toHaveBeenCalled();
+      expect(takesRepo.clearConflictWithoutTakes).toHaveBeenCalledWith(1, 3, expect.anything());
+      expect(chapterAssignmentService.clearClaimConflictWhenResolved).toHaveBeenCalledWith(
+        12,
+        3401,
+        expect.anything()
+      );
+      expect(result.ok).toBe(true);
+    });
+
+    it('uses the token the promote or clear step produced when the active last take is deleted', async () => {
+      lockConflicted(11, 3);
+      vi.mocked(takesRepo.listTakesForRecording).mockResolvedValue(ok([]));
+
+      await deleteTake(input({ takeId: 11, baseVersionToken: 3 }));
+
+      expect(takesRepo.setActiveTake).toHaveBeenCalledWith(1, null, 3, expect.anything());
+      expect(takesRepo.clearConflictWithoutTakes).toHaveBeenCalledWith(1, 4, expect.anything());
+    });
+
+    it('keeps the conflict while another take remains', async () => {
+      lockConflicted(10, 3);
+      vi.mocked(takesRepo.listTakesForRecording).mockResolvedValue(ok([take]));
+
+      await deleteTake(input());
+
+      expect(takesRepo.clearConflictWithoutTakes).not.toHaveBeenCalled();
+      expect(chapterAssignmentService.clearClaimConflictWhenResolved).not.toHaveBeenCalled();
+    });
+
+    it('leaves a clean passage alone when its last take is deleted', async () => {
+      vi.mocked(takesRepo.listTakesForRecording).mockResolvedValue(ok([]));
+
+      await deleteTake(input());
+
+      expect(takesRepo.clearConflictWithoutTakes).not.toHaveBeenCalled();
+    });
+
+    it('answers VERSION_CONFLICT when a writer got to the recording first', async () => {
+      lockConflicted(null, 3);
+      vi.mocked(takesRepo.listTakesForRecording).mockResolvedValue(ok([]));
+      vi.mocked(takesRepo.clearConflictWithoutTakes).mockResolvedValue(ok({ applied: false }));
+
+      const result = await deleteTake(input());
+
+      expect(result).toEqual(err(ErrorCode.VERSE_AUDIO_VERSION_CONFLICT));
+      expect(chapterAssignmentService.clearClaimConflictWhenResolved).not.toHaveBeenCalled();
+    });
   });
 });
