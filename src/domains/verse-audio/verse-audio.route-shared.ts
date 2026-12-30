@@ -10,7 +10,10 @@ import type { AppError } from '@/lib/types';
 
 import { ErrorCode, getHttpStatus } from '@/lib/types';
 
+import type { VerseAudioGranularity } from './verse-audio.types';
+
 import * as verseAudioService from './verse-audio.service';
+import { verseAudioGranularitySchema } from './verse-audio.types';
 
 const STORAGE_UNAVAILABLE_MESSAGE = 'Audio storage is unavailable';
 export const STORAGE_UNAVAILABLE_BODY = { message: STORAGE_UNAVAILABLE_MESSAGE } as const;
@@ -39,6 +42,21 @@ export const verseAudioParamsSchema = projectUnitIdParamSchema.extend({
     }),
 });
 
+/**
+ * Optional `?granularity=` for the routes that identify a recording by project unit and
+ * verse alone (#554). A verse and a pericope that start on the same verse are two
+ * recordings; without it the verse recording answers, or the pericope one when the verse
+ * has none.
+ */
+export const granularityQuerySchema = z.object({
+  granularity: verseAudioGranularitySchema.optional().openapi({
+    param: { name: 'granularity', in: 'query', required: false },
+    description:
+      'Which recording of the verse: the verse take or the pericope that starts here. Omitted: the verse recording, or the pericope one when there is no verse recording',
+    example: 'pericope',
+  }),
+});
+
 export const baseVersionTokenFormField = z
   .preprocess(
     (value) => (value === '' ? undefined : value),
@@ -48,7 +66,7 @@ export const baseVersionTokenFormField = z
     type: 'integer',
     minimum: 1,
     description:
-      'Last-known unit versionToken (starts at 1). Ignored by the upload rule (web with the session cookie, and mobile sending x-client-type: mobileV2), which picks the primary itself. For older mobile builds: a matching token updates the active take; omitted or empty replaces the active take; a present-but-stale token keeps both takes and marks conflict. Present but not a positive integer is a 400. No upload clears an existing conflict — use the resolve endpoint.',
+      'Last-known recording versionToken (starts at 1). Ignored by the upload rule (web with the session cookie, and mobile sending x-client-type: mobileV2), which picks the primary itself. For older mobile builds: a matching token updates the active take; omitted or empty replaces the active take; a present-but-stale token keeps both takes and marks conflict. Present but not a positive integer is a 400. No upload clears an existing conflict — use the resolve endpoint.',
     example: 1,
   });
 
@@ -100,7 +118,9 @@ export async function respondVerseAudioError(
   c: Context,
   projectUnitId: number,
   bibleTextId: number,
-  error: AppError
+  error: AppError,
+  /** Which recording the request touched, to read its token: the type, or one of its takes. */
+  recording: { granularity?: VerseAudioGranularity; takeId?: number } = {}
 ) {
   const status = getHttpStatus(error);
   const body: { message: string; currentVersionToken?: number } = {
@@ -108,7 +128,12 @@ export async function respondVerseAudioError(
   };
 
   if (error.code === ErrorCode.VERSE_AUDIO_VERSION_CONFLICT) {
-    const current = await verseAudioService.getCurrentVersionToken(projectUnitId, bibleTextId);
+    const current = await verseAudioService.getCurrentVersionToken(
+      projectUnitId,
+      bibleTextId,
+      recording.granularity,
+      recording.takeId
+    );
     if (current.ok) {
       body.currentVersionToken = current.data;
     }

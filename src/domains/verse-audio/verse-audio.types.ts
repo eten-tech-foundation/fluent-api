@@ -40,6 +40,11 @@ export const VERSE_AUDIO_GRANULARITY = {
 export type VerseAudioGranularity =
   (typeof VERSE_AUDIO_GRANULARITY)[keyof typeof VERSE_AUDIO_GRANULARITY];
 
+export const verseAudioGranularitySchema = z.enum([
+  VERSE_AUDIO_GRANULARITY.VERSE,
+  VERSE_AUDIO_GRANULARITY.PERICOPE,
+]);
+
 /** Coverage shape persisted on a take and denormalized onto the active recording. */
 export interface VerseAudioCoverageShape {
   granularity: VerseAudioGranularity;
@@ -166,7 +171,8 @@ export interface UpsertVerseAudioInput {
   versionToken: number;
   conflictStatus: VerseAudioConflictStatus;
   activeTakeId: number | null;
-  granularity?: VerseAudioGranularity;
+  /** With the project unit and the verse, the identity of the recording (#554). */
+  granularity: VerseAudioGranularity;
   startChapter?: number | null;
   startVerse?: number | null;
   endChapter?: number | null;
@@ -195,7 +201,7 @@ export interface UploadRecordingInput {
   contentType: string;
   data: Buffer;
   durationSeconds?: number;
-  /** Client's last-known unit version (starts at 1). Omit for legacy replace; stale → conflict. */
+  /** Client's last-known recording version (starts at 1). Omit for legacy replace; stale → conflict. */
   baseVersionToken?: number;
   /** Take coverage. Defaults to single-verse (null range bounds). */
   shape?: VerseAudioCoverageShape;
@@ -275,7 +281,7 @@ export const verseAudioTakeResponseSchema = z.object({
     description:
       'Stable content identity for this take. Selected-canonical clients bind cache keys to activeTakeId + this hash.',
   }),
-  granularity: z.enum(['verse', 'pericope']).openapi({
+  granularity: verseAudioGranularitySchema.openapi({
     description:
       'Recorded-unit granularity for this take. Verse responses hydrate inclusive start/end anchors from the shared bible_texts identity; pericope uses persisted range bounds.',
   }),
@@ -304,7 +310,7 @@ export const verseAudioTakeResponseSchema = z.object({
 export const verseAudioResponseSchema = z.object({
   id: z.number().int().openapi({
     description:
-      'Recording row id. Stable unit identity with projectUnitId + bibleTextId (anchor).',
+      'Recording row id. Stable recording identity: projectUnitId + bibleTextId (anchor) + granularity.',
   }),
   projectUnitId: z.number().int(),
   bibleTextId: z.number().int().openapi({
@@ -320,7 +326,7 @@ export const verseAudioResponseSchema = z.object({
     description:
       'Preserved conflict truth. Matching-base / legacy upload may advance activeTakeId while status remains conflict; only POST .../resolve marks resolved. Not a playback-policy signal.',
   }),
-  granularity: z.enum(['verse', 'pericope']).openapi({
+  granularity: verseAudioGranularitySchema.openapi({
     description:
       'Selected-canonical recorded-unit granularity from the exact active take when activeTakeId matches; otherwise from denormalized recording state.',
   }),

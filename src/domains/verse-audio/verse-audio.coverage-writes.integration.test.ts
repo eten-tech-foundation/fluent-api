@@ -10,7 +10,7 @@ import {
 } from '@/domains/chapter-assignments/conflict/chapter-assignments-conflict.test-fixtures';
 
 import { markIntersectingCoverageConflicts } from './verse-audio.coverage-writes';
-import { VERSE_AUDIO_CONFLICT_STATUS } from './verse-audio.types';
+import { VERSE_AUDIO_CONFLICT_STATUS, VERSE_AUDIO_GRANULARITY } from './verse-audio.types';
 
 // markIntersectingCoverageConflicts can flag recordings in more than one chapter (#553).
 // The conflict trigger touches each chapter as the UPDATE reaches its recording, so the
@@ -106,6 +106,7 @@ describe('markIntersectingCoverageConflicts across chapters (PGlite)', () => {
     const result = await markIntersectingCoverageConflicts({
       projectUnitId: UNIT,
       selfBibleTextId: verseOne,
+      selfGranularity: VERSE_AUDIO_GRANULARITY.VERSE,
       bookId: 1,
       coverage: { start: { chapter: 1, verse: 1 }, end: { chapter: 2, verse: 1 } },
     });
@@ -131,6 +132,7 @@ describe('markIntersectingCoverageConflicts across chapters (PGlite)', () => {
     await markIntersectingCoverageConflicts({
       projectUnitId: UNIT,
       selfBibleTextId: verseOne,
+      selfGranularity: VERSE_AUDIO_GRANULARITY.VERSE,
       bookId: 1,
       coverage: { start: { chapter: 1, verse: 1 }, end: { chapter: 2, verse: 1 } },
     });
@@ -155,6 +157,7 @@ describe('markIntersectingCoverageConflicts across chapters (PGlite)', () => {
     const result = await markIntersectingCoverageConflicts({
       projectUnitId: UNIT,
       selfBibleTextId: verseOne,
+      selfGranularity: VERSE_AUDIO_GRANULARITY.VERSE,
       bookId: 1,
       coverage: { start: { chapter: 1, verse: 1 }, end: { chapter: 1, verse: 1 } },
     });

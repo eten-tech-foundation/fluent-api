@@ -108,6 +108,10 @@ async function lockChaptersOfRecordings(
  * `versionToken`. Used after uploads that introduce a new contender or change
  * active coverage — not for idempotent same-shape retries.
  *
+ * Only recordings of the same type contend (#554): a verse and a pericope are kept side by
+ * side, each with its own primary, and never flag each other. `selfGranularity` is the type
+ * of the recording that was written; recordings of the other type are left alone.
+ *
  * Already-`resolved` units are not re-flagged (same contract as
  * `markConflictPreservingActive`): a prior adjudication is not silently
  * reopened. They still count as contention for flagging a non-resolved self,
@@ -116,6 +120,7 @@ async function lockChaptersOfRecordings(
 export async function markIntersectingCoverageConflicts(input: {
   projectUnitId: number;
   selfBibleTextId: number;
+  selfGranularity: VerseAudioGranularity;
   bookId: number;
   coverage: RangeCoverage;
 }): Promise<Result<{ markedIds: number[] }>> {
@@ -136,6 +141,9 @@ export async function markIntersectingCoverageConflicts(input: {
       let sawOverlap = false;
 
       for (const record of records) {
+        if (record.granularity !== input.selfGranularity) {
+          continue;
+        }
         if (record.bibleTextId === input.selfBibleTextId) {
           selfId = record.id;
           selfResolved = record.conflictStatus === VERSE_AUDIO_CONFLICT_STATUS.RESOLVED;
@@ -185,6 +193,7 @@ export async function markIntersectingCoverageConflicts(input: {
       context: {
         projectUnitId: input.projectUnitId,
         selfBibleTextId: input.selfBibleTextId,
+        selfGranularity: input.selfGranularity,
         bookId: input.bookId,
       },
     });

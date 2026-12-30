@@ -167,8 +167,9 @@ repository are leaves of that domain.
   `GET /projects/:projectId/source-audio/manifest`. fluent-web uses `playback-audio` instead.
 - `src/domains/verse-audio/`: recorded takes. Uploads are `PUT /verse-audio/:projectUnitId/:bibleTextId`
   and `PUT /verse-audio/:projectUnitId/range`; reads are `GET /verse-audio` and
-  `GET /verse-audio/:projectUnitId/:bibleTextId`; deletes are
-  `DELETE /verse-audio/:projectUnitId/:bibleTextId` and
+  `GET /verse-audio/:projectUnitId/:bibleTextId` (this one takes an optional `?granularity=`:
+  a verse and a pericope that start on the same verse are two recordings; the list returns both);
+  deletes are `DELETE /verse-audio/:projectUnitId/:bibleTextId` (same optional `?granularity=`) and
   `DELETE /verse-audio/:projectUnitId/:bibleTextId/takes/:takeId`. fluent-web's audio review page
   calls `GET /verse-audio` and `POST /verse-audio/:projectUnitId/:bibleTextId/resolve`.
   `verse-audio.reclaim.service.ts` deletes stored files nothing points to.

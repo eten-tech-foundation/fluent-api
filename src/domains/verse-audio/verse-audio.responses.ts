@@ -6,6 +6,7 @@ import { err, ErrorCode, ok } from '@/lib/types';
 
 import type {
   VerseAudioCoverageShape,
+  VerseAudioGranularity,
   VerseAudioRecord,
   VerseAudioTakeRecord,
   VerseAudioTakeWithUrl,
@@ -14,7 +15,7 @@ import type {
 
 import * as storageRepo from './storage-objects.repository';
 import * as takesRepo from './verse-audio-takes.repository';
-import * as repo from './verse-audio.repository';
+import { findRecording } from './verse-audio.lookup';
 import { shapeFields, shapeFromRecord, shapeFromTake } from './verse-audio.shapes';
 import { VERSE_AUDIO_GRANULARITY } from './verse-audio.types';
 
@@ -224,11 +225,13 @@ export async function buildRecordingResponses(
   return Promise.all(entries.map(({ record, takes }) => withTakesAndUrl(record, takes, keysById)));
 }
 
+/** `granularity` picks the verse or the pericope recording; without it, see `findRecording`. */
 export async function loadUnitResponse(
   projectUnitId: number,
-  bibleTextId: number
+  bibleTextId: number,
+  granularity?: VerseAudioGranularity
 ): Promise<Result<VerseAudioWithUrl>> {
-  const recording = await repo.get(projectUnitId, bibleTextId);
+  const recording = await findRecording(projectUnitId, bibleTextId, granularity);
   if (!recording.ok) {
     return recording;
   }

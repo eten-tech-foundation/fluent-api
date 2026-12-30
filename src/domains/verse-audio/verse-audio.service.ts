@@ -12,12 +12,15 @@ import { err, ErrorCode, ok } from '@/lib/types';
 import type {
   DeleteTakeInput,
   ResolveConflictInput,
+  VerseAudioGranularity,
+  VerseAudioRecord,
   VerseAudioTakeRecord,
   VerseAudioWithUrl,
 } from './verse-audio.types';
 
 import * as storageRepo from './storage-objects.repository';
 import * as takesRepo from './verse-audio-takes.repository';
+import { findRecording } from './verse-audio.lookup';
 import * as repo from './verse-audio.repository';
 import { buildRecordingResponses, loadUnitResponse } from './verse-audio.responses';
 import { shapeFromTake } from './verse-audio.shapes';
@@ -26,19 +29,73 @@ import { VERSE_AUDIO_CONFLICT_STATUS } from './verse-audio.types';
 export { reclaimOrphanedStorageObjects } from './verse-audio.reclaim.service';
 export { uploadRecording } from './verse-audio.upload.service';
 
+/**
+ * A verse and a pericope that start on the same verse are two recordings (#554).
+ * `granularity` picks one; without it the answer is the verse recording, or the
+ * pericope one when the verse has none (what clients that only know the verse expect).
+ */
 export async function getRecording(
   projectUnitId: number,
-  bibleTextId: number
+  bibleTextId: number,
+  granularity?: VerseAudioGranularity
 ): Promise<Result<VerseAudioWithUrl>> {
-  return loadUnitResponse(projectUnitId, bibleTextId);
+  return loadUnitResponse(projectUnitId, bibleTextId, granularity);
 }
 
-/** Lightweight reload for 409 retry hints — no presigns or take hydration. */
+/**
+ * The recording and the take a request names. A take always lives in the recording of its
+ * own type, so its `granularity` picks the row when the verse has both. A recording that
+ * isn't found wins over a take that isn't found, as the callers always answered; a database
+ * error reading the take wins over both.
+ */
+async function findRecordingAndTake(
+  projectUnitId: number,
+  bibleTextId: number,
+  takeId: number
+): Promise<Result<{ recording: VerseAudioRecord; take: VerseAudioTakeRecord }>> {
+  const take = await takesRepo.getTakeById(takeId);
+  // A missing take yields no type and falls back to the verse (the older identity). Any other
+  // failure is returned: guessing a type on a database error could hand back the other row.
+  if (!take.ok && take.error.code !== ErrorCode.VERSE_AUDIO_TAKE_NOT_FOUND) {
+    return take;
+  }
+  const recording = await findRecording(
+    projectUnitId,
+    bibleTextId,
+    take.ok ? take.data.granularity : undefined
+  );
+  if (!recording.ok) {
+    return recording;
+  }
+  if (!take.ok) {
+    return take;
+  }
+  if (take.data.recordingId !== recording.data.id) {
+    return err(ErrorCode.VERSE_AUDIO_TAKE_NOT_FOUND);
+  }
+  return ok({ recording: recording.data, take: take.data });
+}
+
+/**
+ * Lightweight reload for 409 retry hints — no presigns or take hydration. When the type has to
+ * be read from a take and that read fails, the error is returned and the caller omits the
+ * token: the other recording's token would send the client retrying against the wrong row.
+ */
 export async function getCurrentVersionToken(
   projectUnitId: number,
-  bibleTextId: number
+  bibleTextId: number,
+  granularity?: VerseAudioGranularity,
+  takeId?: number
 ): Promise<Result<number>> {
-  const recording = await repo.get(projectUnitId, bibleTextId);
+  let type = granularity;
+  if (type === undefined && takeId !== undefined) {
+    const take = await takesRepo.getTakeById(takeId);
+    if (!take.ok && take.error.code !== ErrorCode.VERSE_AUDIO_TAKE_NOT_FOUND) {
+      return take;
+    }
+    type = take.ok ? take.data.granularity : undefined;
+  }
+  const recording = await findRecording(projectUnitId, bibleTextId, type);
   if (!recording.ok) {
     return recording;
   }
@@ -85,24 +142,17 @@ export async function listChapterRecordings(
 export async function resolveConflict(
   input: ResolveConflictInput
 ): Promise<Result<VerseAudioWithUrl>> {
-  const recording = await repo.get(input.projectUnitId, input.bibleTextId);
-  if (!recording.ok) {
-    return recording;
+  const found = await findRecordingAndTake(input.projectUnitId, input.bibleTextId, input.takeId);
+  if (!found.ok) {
+    return found;
   }
-
-  const take = await takesRepo.getTakeById(input.takeId);
-  if (!take.ok) {
-    return take;
-  }
-  if (take.data.recordingId !== recording.data.id) {
-    return err(ErrorCode.VERSE_AUDIO_TAKE_NOT_FOUND);
-  }
+  const { recording, take } = found.data;
 
   // Reject resolve on units that are not actively conflicted. Allowing it would
   // silently stamp 'resolved' on a clean or already-resolved unit, which makes
   // clients show "conflict resolved" when no conflict ever existed (or was
   // already settled). The caller should reload and check conflictStatus first.
-  if (recording.data.conflictStatus !== VERSE_AUDIO_CONFLICT_STATUS.CONFLICT) {
+  if (recording.conflictStatus !== VERSE_AUDIO_CONFLICT_STATUS.CONFLICT) {
     return err(ErrorCode.VERSE_AUDIO_NOT_IN_CONFLICT);
   }
 
@@ -110,18 +160,18 @@ export async function resolveConflict(
   // the passage resolved while the chapter still warns about a conflict that is gone.
   const settled = await runInTransaction(async (tx) => {
     const updated = await repo.updateRecordingStateIfVersion(
-      recording.data.id,
-      recording.data.versionToken,
+      recording.id,
+      recording.versionToken,
       {
-        uploadedBy: take.data.uploadedBy,
-        storageObjectId: take.data.storageObjectId,
-        contentType: take.data.contentType,
-        sizeBytes: take.data.sizeBytes,
-        durationSeconds: take.data.durationSeconds,
-        activeTakeId: take.data.id,
+        uploadedBy: take.uploadedBy,
+        storageObjectId: take.storageObjectId,
+        contentType: take.contentType,
+        sizeBytes: take.sizeBytes,
+        durationSeconds: take.durationSeconds,
+        activeTakeId: take.id,
         conflictStatus: VERSE_AUDIO_CONFLICT_STATUS.RESOLVED,
-        versionToken: recording.data.versionToken + 1,
-        ...shapeFromTake(take.data),
+        versionToken: recording.versionToken + 1,
+        ...shapeFromTake(take),
       },
       { tx }
     );
@@ -143,7 +193,7 @@ export async function resolveConflict(
     return settled;
   }
 
-  return loadUnitResponse(input.projectUnitId, input.bibleTextId);
+  return loadUnitResponse(input.projectUnitId, input.bibleTextId, recording.granularity);
 }
 
 async function deleteTakeObject(
@@ -175,11 +225,13 @@ async function deleteTakeObject(
   // gone — either way do not delete unlocked; the sweep handles true orphans.
 }
 
+/** Deletes one recording: `granularity`, or the one `getRecording` would answer without it. */
 export async function deleteRecording(
   projectUnitId: number,
-  bibleTextId: number
+  bibleTextId: number,
+  granularity?: VerseAudioGranularity
 ): Promise<Result<void>> {
-  const existing = await repo.get(projectUnitId, bibleTextId);
+  const existing = await findRecording(projectUnitId, bibleTextId, granularity);
   if (!existing.ok) {
     return existing;
   }
@@ -196,7 +248,7 @@ export async function deleteRecording(
   // settled in the same transaction as a resolve would. A passage that was not in conflict
   // leaves the claim flags alone: they may belong to a claim race with no passage involved.
   const removed = await runInTransaction(async (tx) => {
-    const deleted = await repo.remove(projectUnitId, bibleTextId, tx);
+    const deleted = await repo.remove(projectUnitId, bibleTextId, existing.data.granularity, tx);
     if (!deleted.ok) {
       return deleted;
     }
@@ -264,21 +316,13 @@ async function settleConflictWithoutTakes(
  * when the take is active; absent is the legacy snapshot-under-lock path.
  */
 export async function deleteTake(input: DeleteTakeInput): Promise<Result<VerseAudioWithUrl>> {
-  const [recording, take] = await Promise.all([
-    repo.get(input.projectUnitId, input.bibleTextId),
-    takesRepo.getTakeById(input.takeId),
-  ]);
-  if (!recording.ok) {
-    return recording;
+  const found = await findRecordingAndTake(input.projectUnitId, input.bibleTextId, input.takeId);
+  if (!found.ok) {
+    return found;
   }
-  if (!take.ok) {
-    return take;
-  }
-  if (take.data.recordingId !== recording.data.id) {
-    return err(ErrorCode.VERSE_AUDIO_TAKE_NOT_FOUND);
-  }
+  const { recording, take } = found.data;
 
-  const isOwner = take.data.uploadedBy === input.actor.id;
+  const isOwner = take.uploadedBy === input.actor.id;
   if (!isOwner && !authorize(input.actor, PERMISSIONS.CONTENT_ASSIGN, input.scope)) {
     return err(ErrorCode.FORBIDDEN);
   }
@@ -286,7 +330,7 @@ export async function deleteTake(input: DeleteTakeInput): Promise<Result<VerseAu
   // Row first, bytes second (same order as deleteRecording): a failed object
   // delete leaves an orphan for the reclaim sweep rather than a dangling take.
   const deleted = await runInTransaction(async (tx) => {
-    const locked = await takesRepo.lockRecording(recording.data.id, tx);
+    const locked = await takesRepo.lockRecording(recording.id, tx);
     if (!locked.ok) {
       return locked;
     }
@@ -298,12 +342,12 @@ export async function deleteTake(input: DeleteTakeInput): Promise<Result<VerseAu
       }
     }
 
-    const removed = await takesRepo.deleteTake(recording.data.id, input.takeId, tx);
+    const removed = await takesRepo.deleteTake(recording.id, input.takeId, tx);
     if (!removed.ok) {
       return removed;
     }
 
-    const remaining = await takesRepo.listTakesForRecording(recording.data.id, tx);
+    const remaining = await takesRepo.listTakesForRecording(recording.id, tx);
     if (!remaining.ok) {
       return remaining;
     }
@@ -314,7 +358,7 @@ export async function deleteTake(input: DeleteTakeInput): Promise<Result<VerseAu
     if (wasActive) {
       const expectedVersion = input.baseVersionToken ?? locked.data.versionToken;
       const promoted = newestTake(remaining.data);
-      const set = await takesRepo.setActiveTake(recording.data.id, promoted, expectedVersion, tx);
+      const set = await takesRepo.setActiveTake(recording.id, promoted, expectedVersion, tx);
       if (!set.ok) {
         return set;
       }
@@ -332,7 +376,7 @@ export async function deleteTake(input: DeleteTakeInput): Promise<Result<VerseAu
       locked.data.conflictStatus === VERSE_AUDIO_CONFLICT_STATUS.CONFLICT
     ) {
       const settled = await settleConflictWithoutTakes(
-        { recordingId: recording.data.id, versionToken },
+        { recordingId: recording.id, versionToken },
         input,
         tx
       );
@@ -356,5 +400,5 @@ export async function deleteTake(input: DeleteTakeInput): Promise<Result<VerseAu
     );
   }
 
-  return loadUnitResponse(input.projectUnitId, input.bibleTextId);
+  return loadUnitResponse(input.projectUnitId, input.bibleTextId, recording.granularity);
 }

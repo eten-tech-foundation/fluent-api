@@ -65,7 +65,7 @@ async function uploadByToken(input: UploadRecordingInput): Promise<Result<VerseA
   const contentHash = contentHashOf(input.data);
   const durationSeconds = input.durationSeconds ?? null;
   const activate = input.activate ?? true;
-  const existing = await repo.get(input.projectUnitId, input.bibleTextId);
+  const existing = await repo.get(input.projectUnitId, input.bibleTextId, shape.granularity);
 
   if (!existing.ok && existing.error.code !== ErrorCode.VERSE_AUDIO_NOT_FOUND) {
     return existing;
@@ -186,8 +186,8 @@ async function uploadByToken(input: UploadRecordingInput): Promise<Result<VerseA
     const existingShape = shapeFromTake(duplicate.data);
     // Full shape (incl. granularity) — drives take/recording metadata rewrites.
     const shapeMismatch = !shapesEqual(existingShape, shape);
-    // Overlap scan is geometric only: verse ↔ one-verse pericope at the same
-    // anchor bounds must not re-flag a resolved CLEAN unit.
+    // Overlap scan is geometric only: the same bytes sent again with other bounds are
+    // compared by coverage, so an unchanged retry must not re-flag a resolved CLEAN recording.
     const activeGeometryChanged = !rangesEqual(
       coverageFromActive(shapeFromRecord(unit), unit.chapterNumber, unit.verseNumber),
       coverageFromActive(shape, unit.chapterNumber, unit.verseNumber)
@@ -287,7 +287,7 @@ async function uploadByToken(input: UploadRecordingInput): Promise<Result<VerseA
         // may have won the CAS, so reopening its clean or resolved state would
         // undo an explicit adjudication without introducing any new contender.
         return withTakeId(
-          await loadUnitResponse(input.projectUnitId, input.bibleTextId),
+          await loadUnitResponse(input.projectUnitId, input.bibleTextId, shape.granularity),
           duplicate.data.id
         );
       }

@@ -24,6 +24,7 @@ import {
 } from './verse-audio.route-shared';
 import {
   MAX_AUDIO_BYTES,
+  VERSE_AUDIO_GRANULARITY,
   VERSE_AUDIO_ID_SOURCES,
   verseAudioResponseSchema,
   verseAudioVersionConflictSchema,
@@ -112,7 +113,7 @@ const uploadRangeVerseAudioRoute = createRoute({
   },
   summary: 'Upload a pericope / verse-range audio take',
   description:
-    'Accepts granularity=pericope with start/end chapter and verse. bibleTextId is the anchor (first verse) and must match startChapter/startVerse on bible_texts. Who may upload, the upload rule and the older-mobile token rule match single-verse upload (only takes of the same granularity count as the primary), including activate=false (identical bytes return the existing takeId even when that take is already active). After a successful upload, other same-book recordings whose active coverage intersects this range are marked conflict without bumping their versionToken.',
+    'Accepts granularity=pericope with start/end chapter and verse. bibleTextId is the anchor (first verse) and must match startChapter/startVerse on bible_texts. Who may upload, the upload rule and the older-mobile token rule match single-verse upload (only takes of the same granularity count as the primary), including activate=false (identical bytes return the existing takeId even when that take is already active). After a successful upload, other same-book recordings of the same type (pericope) whose active coverage intersects this range are marked conflict without bumping their versionToken. A verse recording inside the range is a different type: it is kept side by side and never flagged.',
 });
 
 server.openapi(uploadRangeVerseAudioRoute, async (c) => {
@@ -183,7 +184,9 @@ server.openapi(uploadRangeVerseAudioRoute, async (c) => {
   });
 
   if (!result.ok) {
-    return respondVerseAudioError(c, projectUnitId, bibleTextId, result.error);
+    return respondVerseAudioError(c, projectUnitId, bibleTextId, result.error, {
+      granularity: VERSE_AUDIO_GRANULARITY.PERICOPE,
+    });
   }
 
   return c.json(result.data, HttpStatusCodes.OK);

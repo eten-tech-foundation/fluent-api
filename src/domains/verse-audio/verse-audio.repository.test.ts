@@ -1,8 +1,8 @@
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { db } from '@/db';
-import { bible_texts } from '@/db/schema';
+import { bible_texts, verse_audio_recordings } from '@/db/schema';
 import { err, ErrorCode, ok } from '@/lib/types';
 
 import * as repo from './verse-audio.repository';
@@ -57,6 +57,25 @@ describe('verse-audio repository', () => {
 
     expect(result).toEqual({ ok: true, data: [] });
     expect(eq).toHaveBeenCalledWith(bible_texts.bibleId, 9);
+  });
+
+  it('orders chapter listings by verse, then by type, so a verse and a pericope on one verse keep a stable order', async () => {
+    const orderBy = vi.fn().mockResolvedValue([]);
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        innerJoin: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ orderBy }),
+        }),
+      }),
+    } as never);
+
+    await repo.listByChapter(12, 9, 1, 4);
+
+    expect(orderBy).toHaveBeenCalledWith(
+      [bible_texts.verseNumber],
+      [verse_audio_recordings.granularity]
+    );
+    expect(asc).toHaveBeenCalledWith(verse_audio_recordings.granularity);
   });
 
   it('maps a pruned active take during conditional promotion to 409', async () => {
@@ -298,6 +317,7 @@ describe('verse-audio repository', () => {
       const result = await repo.markIntersectingCoverageConflicts({
         projectUnitId: 12,
         selfBibleTextId: 100,
+        selfGranularity: 'verse',
         bookId: 40,
         coverage,
       });
@@ -343,6 +363,7 @@ describe('verse-audio repository', () => {
       const result = await repo.markIntersectingCoverageConflicts({
         projectUnitId: 12,
         selfBibleTextId: 200,
+        selfGranularity: 'verse',
         bookId: 40,
         coverage,
       });
@@ -388,6 +409,7 @@ describe('verse-audio repository', () => {
       const result = await repo.markIntersectingCoverageConflicts({
         projectUnitId: 12,
         selfBibleTextId: 300,
+        selfGranularity: 'verse',
         bookId: 40,
         coverage,
       });
@@ -395,6 +417,43 @@ describe('verse-audio repository', () => {
       // Overlap still marks the non-resolved peer; resolved self stays resolved.
       expect(result).toEqual(ok({ markedIds: [21] }));
       expect(tx.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores recordings of the other type: a verse and a pericope never flag each other (#554)', async () => {
+      const verse = {
+        id: 30,
+        bibleTextId: 400,
+        bookId: 40,
+        chapterNumber: 1,
+        verseNumber: 1,
+        conflictStatus: 'clean',
+        granularity: 'verse',
+        startChapter: null,
+        startVerse: null,
+        endChapter: null,
+        endVerse: null,
+      };
+      const pericopeOnSameVerse = {
+        ...verse,
+        id: 31,
+        granularity: 'pericope',
+        startChapter: 1,
+        startVerse: 1,
+        endChapter: 1,
+        endVerse: 5,
+      };
+      const { tx } = mockLockedRows([verse, pericopeOnSameVerse]);
+
+      const result = await repo.markIntersectingCoverageConflicts({
+        projectUnitId: 12,
+        selfBibleTextId: 400,
+        selfGranularity: 'verse',
+        bookId: 40,
+        coverage,
+      });
+
+      expect(result).toEqual(ok({ markedIds: [] }));
+      expect(tx.update).not.toHaveBeenCalled();
     });
   });
 

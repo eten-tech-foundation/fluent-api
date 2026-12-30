@@ -52,6 +52,7 @@ async function applyCoverageConflictsAfterUpload(
   const marked = await repo.markIntersectingCoverageConflicts({
     projectUnitId,
     selfBibleTextId: bibleTextId,
+    selfGranularity: shape.granularity,
     bookId: bibleText.data.bookId,
     coverage,
   });
@@ -80,7 +81,10 @@ export async function finishUploadResponse(
       return conflicts;
     }
   }
-  return withTakeId(await loadUnitResponse(projectUnitId, bibleTextId), options.takeId);
+  return withTakeId(
+    await loadUnitResponse(projectUnitId, bibleTextId, shape.granularity),
+    options.takeId
+  );
 }
 
 export async function storeTakeBytes(
@@ -129,7 +133,7 @@ export async function storeInactiveTake(
   }
   if (duplicate.data) {
     return withTakeId(
-      await loadUnitResponse(input.projectUnitId, input.bibleTextId),
+      await loadUnitResponse(input.projectUnitId, input.bibleTextId, shape.granularity),
       duplicate.data.id
     );
   }
@@ -159,5 +163,8 @@ export async function storeInactiveTake(
     return take;
   }
 
-  return withTakeId(await loadUnitResponse(input.projectUnitId, input.bibleTextId), take.data.id);
+  return withTakeId(
+    await loadUnitResponse(input.projectUnitId, input.bibleTextId, shape.granularity),
+    take.data.id
+  );
 }
