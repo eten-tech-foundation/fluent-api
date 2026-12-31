@@ -48,7 +48,7 @@ export const baseVersionTokenFormField = z
     type: 'integer',
     minimum: 1,
     description:
-      'Last-known unit versionToken (starts at 1). Matching token updates the active take; omitted or empty replaces the active take on behalf of clients too old to send one; a present-but-stale token keeps both takes and marks conflict. Present but not a positive integer is a 400. No upload clears an existing conflict — use the resolve endpoint.',
+      'Last-known unit versionToken (starts at 1). Ignored by the upload rule (web with the session cookie, and mobile sending x-client-type: mobileV2), which picks the primary itself. For older mobile builds: a matching token updates the active take; omitted or empty replaces the active take; a present-but-stale token keeps both takes and marks conflict. Present but not a positive integer is a 400. No upload clears an existing conflict — use the resolve endpoint.',
     example: 1,
   });
 

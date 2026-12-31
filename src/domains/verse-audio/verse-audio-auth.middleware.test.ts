@@ -9,6 +9,7 @@ import * as chapterAssignmentService from '@/domains/chapter-assignments/chapter
 import * as projectService from '@/domains/projects/projects.service';
 import { resolveIsProjectMember } from '@/domains/projects/users/project-users.service';
 import { getWorkflowStagesByProjectId } from '@/domains/projects/workflow-stages/workflow-stages.repository';
+import { CLIENT_TYPE, CLIENT_TYPE_HEADER } from '@/lib/client-type';
 import { PERMISSIONS } from '@/lib/permissions';
 import { err, ErrorCode, ErrorMessages, ok } from '@/lib/types';
 
@@ -16,6 +17,7 @@ import {
   requireEditVerseAudioAccess,
   requireReadVerseAudioAccess,
   requireResolveVerseAudioConflictAccess,
+  requireUploadVerseAudioAccess,
 } from './verse-audio-auth.middleware';
 import { VERSE_AUDIO_ID_SOURCES } from './verse-audio.types';
 
@@ -339,5 +341,145 @@ describe('requireEditVerseAudioAccess and requireResolveVerseAudioConflictAccess
       expect(resolveIsProjectMember).toHaveBeenCalledWith(PROJECT_ID, MEMBER_EDITOR.id);
       expect(projectService.getProjectById).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('requireUploadVerseAudioAccess', () => {
+  const BIBLE_TEXT_ID = 10;
+  const OWNER_ID = 99;
+
+  function translator(id: number) {
+    return {
+      id,
+      grants: [
+        {
+          orgId: ORG,
+          projectId: PROJECT_ID,
+          permissions: new Set([PERMISSIONS.PROJECT_VIEW, PERMISSIONS.CONTENT_UPDATE]),
+        },
+      ],
+    };
+  }
+  const OWNER = translator(OWNER_ID);
+  const CLAIM_LOSER = translator(2);
+  const PROJECT_MANAGER = {
+    id: 3,
+    grants: [
+      {
+        orgId: ORG,
+        projectId: PROJECT_ID,
+        permissions: new Set([
+          PERMISSIONS.PROJECT_VIEW,
+          PERMISSIONS.CONTENT_ASSIGN,
+          PERMISSIONS.CONTENT_UPDATE,
+        ]),
+      },
+    ],
+  };
+
+  const draftOfOwner: PolicyChapterAssignment = {
+    organizationId: ORG,
+    projectId: PROJECT_ID,
+    assignedUserId: OWNER_ID,
+    peerCheckerId: null,
+    status: 'draft',
+  };
+
+  // The web sends the session cookie. The installed app sends a Bearer token and, on an
+  // upload, no `x-client-type` at all; the build on the upload rule adds `mobileV2`.
+  const WEB = { cookie: 'better-auth.session_token=abc' };
+  const INSTALLED_APP = { authorization: 'Bearer abc' };
+  const OLDER_APP_WITH_CLIENT_TYPE = { ...INSTALLED_APP, [CLIENT_TYPE_HEADER]: CLIENT_TYPE.MOBILE };
+  const APP_ON_THE_RULE = { ...INSTALLED_APP, [CLIENT_TYPE_HEADER]: CLIENT_TYPE.MOBILE_V2 };
+
+  function send(user: object, headers: Record<string, string> = {}) {
+    const app = new Hono<AppEnv>();
+
+    app.use('*', async (c, next) => {
+      c.set('user', user as never);
+      return next();
+    });
+
+    app.put(
+      '/verse-audio/:projectUnitId/:bibleTextId',
+      requireUploadVerseAudioAccess(VERSE_AUDIO_ID_SOURCES.PARAMS),
+      (c) => c.json({ reached: true, turn: c.get('verseAudioUploadTurn') ?? null })
+    );
+
+    return app.request(`/verse-audio/${PROJECT_UNIT_ID}/${BIBLE_TEXT_ID}`, {
+      method: 'PUT',
+      headers,
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(chapterAssignmentService.getAssignmentForVerse).mockResolvedValue(ok(draftOfOwner));
+    vi.mocked(resolveIsProjectMember).mockResolvedValue(true);
+    vi.mocked(getWorkflowStagesByProjectId).mockResolvedValue([]);
+  });
+
+  it('lets the claim loser upload from web, without the turn', async () => {
+    const res = await send(CLAIM_LOSER, WEB);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      reached: true,
+      turn: { assignment: draftOfOwner, stages: [], uploaderHasTurn: false },
+    });
+  });
+
+  it('lets the claim loser upload from a mobile build sending mobileV2', async () => {
+    const res = await send(CLAIM_LOSER, APP_ON_THE_RULE);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ turn: { uploaderHasTurn: false } });
+  });
+
+  it('hands the owner the turn', async () => {
+    const res = await send(OWNER, WEB);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ turn: { uploaderHasTurn: true } });
+  });
+
+  it.each([
+    ['the installed app, which sends only the Bearer token', INSTALLED_APP],
+    ['an older build that sends x-client-type: mobile', OLDER_APP_WITH_CLIENT_TYPE],
+  ])('keeps the 403 for the claim loser on %s', async (_name, headers) => {
+    const res = await send(CLAIM_LOSER, headers);
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ message: 'Forbidden' });
+  });
+
+  it('lets the owner on an older mobile build through without a turn context', async () => {
+    const res = await send(OWNER, INSTALLED_APP);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ reached: true, turn: null });
+  });
+
+  it('rejects a translator who is not on the project', async () => {
+    vi.mocked(resolveIsProjectMember).mockResolvedValue(false);
+
+    const res = await send(CLAIM_LOSER, WEB);
+
+    expect(res.status).toBe(403);
+  });
+
+  it('returns the same 404 when the caller cannot read the project', async () => {
+    vi.mocked(resolveIsProjectMember).mockResolvedValue(false);
+
+    const res = await send(OTHER_ORG_MANAGER);
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ message: ErrorMessages.VERSE_AUDIO_NOT_FOUND });
+  });
+
+  it('keeps a manager out of Draft', async () => {
+    const res = await send(PROJECT_MANAGER);
+
+    expect(res.status).toBe(403);
   });
 });

@@ -14,6 +14,7 @@ import {
   requireEditVerseAudioAccess,
   requireReadVerseAudioAccess,
   requireResolveVerseAudioConflictAccess,
+  requireUploadVerseAudioAccess,
 } from './verse-audio-auth.middleware';
 import {
   activateFormField,
@@ -44,7 +45,7 @@ const uploadVerseAudioRoute = createRoute({
   path: '/verse-audio/{projectUnitId}/{bibleTextId}',
   middleware: [
     authenticateUser,
-    requireEditVerseAudioAccess(VERSE_AUDIO_ID_SOURCES.PARAMS),
+    requireUploadVerseAudioAccess(VERSE_AUDIO_ID_SOURCES.PARAMS),
     bodyLimit({
       maxSize: MAX_AUDIO_BYTES,
       onError: (c) =>
@@ -84,7 +85,7 @@ const uploadVerseAudioRoute = createRoute({
   responses: {
     [HttpStatusCodes.OK]: jsonContent(
       verseAudioResponseSchema,
-      'Unit metadata with versionToken, conflictStatus, takes, and playback URLs'
+      'Unit metadata with versionToken, conflictStatus, takes, and playback URLs. takeId is the stored take; it is an alternate when activeTakeId differs'
     ),
     [HttpStatusCodes.BAD_REQUEST]: jsonContent(
       createMessageObjectSchema('Bad request'),
@@ -102,7 +103,7 @@ const uploadVerseAudioRoute = createRoute({
   },
   summary: 'Upload an audio take for a verse',
   description:
-    'Response always includes takeId (the take written or matched). activate=false stores a non-selected take without changing activeTakeId, versionToken, or conflictStatus; identical bytes return the existing takeId even when that take is already active. Versioned upload: send baseVersionToken from the client’s last sync. Matching token replaces the active take; omitted token does the same for legacy clients (deprecated escape hatch, logged as verse_audio_upload_legacy_no_token until mobile builds all send the field); a present-but-stale token keeps both takes and marks conflict. Identical contentHash retries are idempotent (and promote a non-active matching take when the base is fresh). Once a unit is conflicted only the resolve endpoint clears it; an upload can become the active take but never settles the conflict on its own.',
+    'Response always includes takeId (the take written or matched). activate=false stores a non-selected take without changing activeTakeId, versionToken, or conflictStatus; identical bytes return the existing takeId even when that take is already active. Upload rule (web with the session cookie, and mobile sending x-client-type: mobileV2): any translator on the project may upload in Draft or Peer Check, not only whoever has the turn (ChapterAssignmentPolicy.edit). The API picks the primary from what it stores, and baseVersionToken takes no part: the same bytes as the primary change nothing; with no primary of the same type the take becomes primary, with conflictStatus conflict when it is not the uploader’s turn; without the turn the take is an alternate with a conflict, or with none once the passage is resolved; with the turn and their own primary it becomes primary; with the turn and someone else’s primary it is an alternate while a conflict is open or once resolved, an alternate with a conflict when that person also has the turn, and otherwise becomes primary. Flagging a conflict keeps versionToken. Older mobile builds (a Bearer token without x-client-type: mobileV2; the installed app sends only the Bearer token on an upload) keep the token rule and get 403 without the turn: a matching token replaces the active take; an omitted token does the same (deprecated escape hatch, logged as verse_audio_upload_legacy_no_token); a stale token keeps both takes and marks conflict. Either way, only the resolve endpoint clears a conflict.',
 });
 
 server.openapi(uploadVerseAudioRoute, async (c) => {
@@ -145,6 +146,7 @@ server.openapi(uploadVerseAudioRoute, async (c) => {
     durationSeconds,
     baseVersionToken: baseToken.value,
     activate: parseActivate(body.activate),
+    turn: c.get('verseAudioUploadTurn') ?? null,
   });
 
   if (!result.ok) {

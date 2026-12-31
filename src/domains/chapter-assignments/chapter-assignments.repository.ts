@@ -379,11 +379,13 @@ export async function submitPeerCheckIfEligible(
 /**
  * Marks a durable claim conflict for the losing claimant.
  * CAS: eligible when the row exists, is assigned to someone other than the
- * caller, and is not terminal (`complete`). On match, sets `hasClaimConflict`
+ * caller, and has not left Draft (`not_started` or `draft`; `POST /chapter-assignments`
+ * can create an assigned chapter that is still Not started). Past Draft a late claim flags
+ * nothing (S6, #552). On match, sets `hasClaimConflict`
  * and latches `claimConflictUserId` to the first loser (COALESCE — later
  * claimants do not overwrite). Does not change `assignedUserId` or
  * `peerCheckerId`. Returns null when the row is gone, unassigned, assigned to
- * the caller, or complete — callers must not treat that as durable conflict
+ * the caller, or past Draft — callers must not treat that as durable conflict
  * success.
  */
 export async function flagClaimConflict(
@@ -402,7 +404,10 @@ export async function flagClaimConflict(
         eq(chapter_assignments.id, id),
         isNotNull(chapter_assignments.assignedUserId),
         ne(chapter_assignments.assignedUserId, claimConflictUserId),
-        ne(chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.COMPLETE)
+        or(
+          eq(chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.DRAFT),
+          eq(chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.NOT_STARTED)
+        )
       )
     )
     .returning();

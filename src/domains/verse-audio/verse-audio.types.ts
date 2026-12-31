@@ -2,6 +2,7 @@ import type { Buffer } from 'node:buffer';
 
 import { z } from '@hono/zod-openapi';
 
+import type { PolicyChapterAssignment } from '@/domains/chapter-assignments/chapter-assignments.policy';
 import type { AppPolicyUser, AuthScope } from '@/lib/types';
 
 // ── Limits & formats ─────────────────────────────────────────────────────────
@@ -203,6 +204,21 @@ export interface UploadRecordingInput {
    * Mobile uses this for non-selected takes (#465 / fluent-mobile #716).
    */
   activate?: boolean;
+  /**
+   * Present for web (the session cookie) and for mobile sending
+   * `x-client-type: mobileV2`: the upload rule picks the primary and the conflict from
+   * the turn (#552), and `baseVersionToken` takes no part. `null` for an older mobile
+   * build, which keeps the token rule.
+   */
+  turn: UploadTurnContext | null;
+}
+
+/** Who has the turn on the verse's chapter, for the upload rule (#552). */
+export interface UploadTurnContext {
+  assignment: PolicyChapterAssignment;
+  stages: Array<{ defaultName: string }>;
+  /** `ChapterAssignmentPolicy.edit` for the uploader. */
+  uploaderHasTurn: boolean;
 }
 
 export interface UploadRangeRecordingInput {
@@ -215,6 +231,8 @@ export interface UploadRangeRecordingInput {
   baseVersionToken?: number;
   /** Default true. See UploadRecordingInput.activate. */
   activate?: boolean;
+  /** See UploadRecordingInput.turn. */
+  turn: UploadTurnContext | null;
   granularity: typeof VERSE_AUDIO_GRANULARITY.PERICOPE;
   startChapter: number;
   startVerse: number;

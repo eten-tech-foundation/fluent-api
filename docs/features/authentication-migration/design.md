@@ -103,12 +103,12 @@ This section is for developers building the Fluent mobile app (React Native / Ax
 
 Mobile clients must send the following two headers **only on the sign-in request**:
 
-| Header          | Required value  | Notes                        |
-| --------------- | --------------- | ---------------------------- |
-| `x-client-type` | `mobile`        | Exact string, case-sensitive |
-| `user-agent`    | `fluent-mobile` | Case-insensitive             |
+| Header          | Required value         | Notes                        |
+| --------------- | ---------------------- | ---------------------------- |
+| `x-client-type` | `mobile` or `mobileV2` | Exact string, case-sensitive |
+| `user-agent`    | `fluent-mobile`        | Case-insensitive             |
 
-These headers are checked **once** at sign-in. The server uses them to stamp the session as `isMobile = true` in the database. All subsequent API calls do not need these headers — the server identifies the session as mobile from the database flag, not from request headers.
+These headers are checked at sign-in. The server uses them to stamp the session as `isMobile = true` in the database, and later API calls do not need them for that: the server identifies the session as mobile from the database flag. The verse-audio upload (#552) is the one exception. `x-client-type` may also be `mobileV2` (the build that handles the upload rule), and the upload gate reads it on every upload request, so a verse-audio upload from that build sends `x-client-type: mobileV2` as well. The header is set by the client, so a Bearer caller that leaves it out chooses the older rule (`edit` or 403, and the token rule); the web sends the session cookie instead and follows the new rule. Every upload logs which rule ran (`verse_audio_upload_rule_selected`).
 
 > **Legacy fallback**: Older builds that only send a `user-agent` containing the substring `fluentmobile` (no hyphen, case-insensitive) will also be recognised. This means `FluentMobile` (as referenced in the mobile issue) also works — `FluentMobile` → lowercase → `fluentmobile` → matched by the fallback. New builds should always use the strict two-header approach above.
 

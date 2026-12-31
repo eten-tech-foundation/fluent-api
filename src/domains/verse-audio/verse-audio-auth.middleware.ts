@@ -13,6 +13,7 @@ import { ProjectPolicy } from '@/domains/projects/project.policy';
 import * as projectService from '@/domains/projects/projects.service';
 import { resolveIsProjectMember } from '@/domains/projects/users/project-users.service';
 import { getWorkflowStagesByProjectId } from '@/domains/projects/workflow-stages/workflow-stages.service';
+import { CLIENT_TYPE, CLIENT_TYPE_HEADER, parseMobileClientType } from '@/lib/client-type';
 import { MAX_POSTGRES_INT } from '@/lib/constants';
 import { ErrorMessages, getHttpStatus } from '@/lib/types';
 
@@ -185,33 +186,105 @@ export function requireResolveVerseAudioConflictAccess(source: VerseAudioIdSourc
   });
 }
 
+interface ChapterGate {
+  policyUser: AppPolicyUser;
+  assignment: PolicyChapterAssignment;
+  isProjectMember: boolean;
+  stages: Array<{ defaultName: string }>;
+}
+
+// Shared by the edit and upload gates: parse the ids, load the verse's chapter
+// assignment, membership and stages. Returns the error response instead when a step fails.
+async function loadChapterGate(
+  c: Context<AppEnv>,
+  source: VerseAudioIdSource
+): Promise<{ gate: ChapterGate } | { response: Response }> {
+  const validInputs = validateMiddlewareInputs(c, source);
+  if (!validInputs) {
+    return {
+      response: c.json({ message: 'Missing projectUnitId' }, HttpStatusCodes.BAD_REQUEST),
+    };
+  }
+
+  const { user, policyUser, projectUnitId } = validInputs;
+
+  const bibleTextId = await parseBibleTextId(c, source);
+  if (bibleTextId === undefined) {
+    return { response: c.json({ message: 'Missing bibleTextId' }, HttpStatusCodes.BAD_REQUEST) };
+  }
+
+  const { assignmentResult, isProjectMember } = await loadAssignmentAuthContext(
+    projectUnitId,
+    bibleTextId,
+    user.id
+  );
+  if (!assignmentResult.ok) {
+    return { response: assignmentLookupFailure(c, assignmentResult.error) };
+  }
+
+  const stages = await getWorkflowStagesByProjectId(assignmentResult.data.projectId);
+  return {
+    gate: { policyUser, assignment: assignmentResult.data, isProjectMember, stages },
+  };
+}
+
+const BEARER_AUTHORIZATION = /^Bearer\s/i;
+
+/**
+ * An older mobile build. The app sends its session as a Bearer token, and the web uses
+ * the session cookie. The installed upload sends only the Bearer token, with no
+ * `x-client-type`, so the build that handles the upload rule has to say so with
+ * `x-client-type: mobileV2`. A Bearer caller that doesn't is treated as older.
+ */
+function isOlderMobileClient(c: Context<AppEnv>): boolean {
+  if (parseMobileClientType(c.req.header(CLIENT_TYPE_HEADER)) === CLIENT_TYPE.MOBILE_V2) {
+    return false;
+  }
+  return BEARER_AUTHORIZATION.test(c.req.header('authorization') ?? '');
+}
+
+/**
+ * Upload gate (#552). Web (the session cookie) and mobile builds sending `x-client-type: mobileV2` may upload with
+ * `ChapterAssignmentPolicy.uploadAudio`, and the route hands the turn to the upload
+ * rule through `verseAudioUploadTurn`. An older mobile build keeps today's contract:
+ * `edit` or 403, and no turn context, so the service keeps the token rule.
+ */
+export function requireUploadVerseAudioAccess(source: VerseAudioIdSource) {
+  return createMiddleware<AppEnv>(async (c, next) => {
+    const loaded = await loadChapterGate(c, source);
+    if ('response' in loaded) {
+      return loaded.response;
+    }
+
+    const { policyUser, assignment, isProjectMember, stages } = loaded.gate;
+    const hasTurn = ChapterAssignmentPolicy.edit(policyUser, assignment, isProjectMember, stages);
+
+    if (isOlderMobileClient(c)) {
+      if (!hasTurn) {
+        return changeDenied(c, policyUser, assignment, isProjectMember);
+      }
+      return next();
+    }
+
+    if (!ChapterAssignmentPolicy.uploadAudio(policyUser, assignment, isProjectMember, stages)) {
+      return changeDenied(c, policyUser, assignment, isProjectMember);
+    }
+
+    c.set('verseAudioUploadTurn', { assignment, stages, uploaderHasTurn: hasTurn });
+    return next();
+  });
+}
+
 export function requireEditVerseAudioAccess(source: VerseAudioIdSource) {
   return createMiddleware<AppEnv>(async (c, next) => {
-    const validInputs = validateMiddlewareInputs(c, source);
-    if (!validInputs) {
-      return c.json({ message: 'Missing projectUnitId' }, HttpStatusCodes.BAD_REQUEST);
+    const loaded = await loadChapterGate(c, source);
+    if ('response' in loaded) {
+      return loaded.response;
     }
 
-    const { user, policyUser, projectUnitId } = validInputs;
-
-    const bibleTextId = await parseBibleTextId(c, source);
-    if (bibleTextId === undefined) {
-      return c.json({ message: 'Missing bibleTextId' }, HttpStatusCodes.BAD_REQUEST);
-    }
-
-    const { assignmentResult, isProjectMember } = await loadAssignmentAuthContext(
-      projectUnitId,
-      bibleTextId,
-      user.id
-    );
-    if (!assignmentResult.ok) {
-      return assignmentLookupFailure(c, assignmentResult.error);
-    }
-
-    const stages = await getWorkflowStagesByProjectId(assignmentResult.data.projectId);
-
-    if (!ChapterAssignmentPolicy.edit(policyUser, assignmentResult.data, isProjectMember, stages)) {
-      return changeDenied(c, policyUser, assignmentResult.data, isProjectMember);
+    const { policyUser, assignment, isProjectMember, stages } = loaded.gate;
+    if (!ChapterAssignmentPolicy.edit(policyUser, assignment, isProjectMember, stages)) {
+      return changeDenied(c, policyUser, assignment, isProjectMember);
     }
 
     return next();

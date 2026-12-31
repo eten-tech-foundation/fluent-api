@@ -30,7 +30,10 @@ export function isIdempotentSelfClaim(
   );
 }
 
-/** Rival held work may be conflict-flagged only while not terminal (complete). */
+/**
+ * A claim on work another user holds is accepted (200) until the chapter is complete. The
+ * stage decides what it does: a conflict in Not started and Draft, nothing past Draft.
+ */
 function isClaimConflictEligibleStatus(status: string | null | undefined): boolean {
   return status != null && status !== CHAPTER_ASSIGNMENT_STATUS.COMPLETE;
 }
@@ -82,6 +85,32 @@ export const ChapterAssignmentPolicy = {
       default:
         return isPostPeer && isProjectMember;
     }
+  },
+
+  /**
+   * Who may upload verse audio under the upload rule (#552, web and mobile `mobileV2`): whoever has the turn
+   * (`edit`), plus a translator on the project who doesn't. Their take is stored and
+   * the upload rule decides whether it flags a conflict, so audio recorded offline
+   * after a lost claim or a reassignment still reaches the server. A manager keeps
+   * `edit`'s rules, and nobody uploads in Not started or Complete.
+   */
+  uploadAudio(
+    user: AppPolicyUser,
+    assignment: PolicyChapterAssignment,
+    isProjectMember: boolean,
+    stages: Array<{ defaultName: string }>
+  ): boolean {
+    if (this.edit(user, assignment, isProjectMember, stages)) return true;
+
+    const scope = { orgId: assignment.organizationId, projectId: assignment.projectId };
+    if (authorize(user, PERMISSIONS.CONTENT_ASSIGN, scope)) return false;
+    if (!authorize(user, PERMISSIONS.CONTENT_UPDATE, scope)) return false;
+
+    return (
+      isProjectMember &&
+      (assignment.status === CHAPTER_ASSIGNMENT_STATUS.DRAFT ||
+        assignment.status === CHAPTER_ASSIGNMENT_STATUS.PEER_CHECK)
+    );
   },
 
   resolveAudioConflict(user: AppPolicyUser, assignment: PolicyChapterAssignment): boolean {
@@ -187,9 +216,11 @@ export const ChapterAssignmentPolicy = {
     }
 
     // Another user holds non-terminal work (DRAFT race, late reconnect, PM assign,
-    // or a later non-complete stage). Service returns conflict-shaped 200 and
-    // latches hasClaimConflict / first claimConflictUserId without changing
-    // assignedUserId (#376). Terminal (complete) work is not flaggable.
+    // or a later non-complete stage). In Not started (an assigned chapter the PM created
+    // there) and in Draft the service returns a conflict-shaped 200 and latches
+    // hasClaimConflict / first claimConflictUserId without changing assignedUserId
+    // (#376). Past Draft it returns 200 with the current stage and owner and flags
+    // nothing (S6, #552). Terminal (complete) work is denied.
     if (assignment.assignedUserId != null) {
       return isClaimConflictEligibleStatus(assignment.status);
     }

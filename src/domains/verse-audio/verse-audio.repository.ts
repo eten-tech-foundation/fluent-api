@@ -23,6 +23,7 @@ import { VERSE_AUDIO_CONFLICT_STATUS } from './verse-audio.types';
 
 export { findTakeByContentHash, insertTake } from './verse-audio-takes.repository';
 export {
+  flagConflictKeepingActive,
   markIntersectingCoverageConflicts,
   updateTakeCoverageAndRecordingIfVersion,
 } from './verse-audio.coverage-writes';

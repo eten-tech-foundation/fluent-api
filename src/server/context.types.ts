@@ -2,6 +2,7 @@ import type { ChapterAssignmentWithAuthContext } from '@/domains/chapter-assignm
 import type { ProjectWithLanguageNames } from '@/domains/projects/projects.types';
 import type { TranslatedVerseResponse } from '@/domains/translated-verses/translated-verses.types';
 import type { UserResponse } from '@/domains/users/users.types';
+import type { UploadTurnContext } from '@/domains/verse-audio/verse-audio.types';
 import type { AppBindings } from '@/lib/types';
 
 export interface AppEnv extends AppBindings {
@@ -11,5 +12,7 @@ export interface AppEnv extends AppBindings {
     projectAuthContext?: { isProjectMember: boolean };
     targetUser?: UserResponse;
     translatedVerse?: TranslatedVerseResponse;
+    /** Set by `requireUploadVerseAudioAccess`; absent for an older mobile build (#552). */
+    verseAudioUploadTurn?: UploadTurnContext;
   };
 }

@@ -102,6 +102,7 @@ describe('uploadRangeRecording', () => {
     data: Buffer.from('range-abcd'),
     durationSeconds: 20,
     baseVersionToken: 1 as number | undefined,
+    turn: null,
     granularity: VERSE_AUDIO_GRANULARITY.PERICOPE,
     startChapter: 1,
     startVerse: 3,

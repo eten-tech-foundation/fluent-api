@@ -192,7 +192,7 @@ describe('chapter-assignments.repository claim helpers', () => {
   });
 
   describe('flagClaimConflict', () => {
-    it('sets hasClaimConflict and latches claimConflictUserId under rival non-complete CAS', async () => {
+    it('sets hasClaimConflict and latches claimConflictUserId under a rival Draft CAS', async () => {
       const record = { id: 1, hasClaimConflict: true, claimConflictUserId: 5 };
       mockUpdateChain.returning.mockResolvedValueOnce([record]);
 
@@ -206,13 +206,13 @@ describe('chapter-assignments.repository claim helpers', () => {
         [chapter_assignments.id, 1],
         ['isNotNull', chapter_assignments.assignedUserId],
         [chapter_assignments.assignedUserId, 5],
-        [chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.COMPLETE],
+        [
+          [chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.DRAFT],
+          [chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.NOT_STARTED],
+        ],
       ]);
       expect(ne).toHaveBeenCalledWith(chapter_assignments.assignedUserId, 5);
-      expect(ne).toHaveBeenCalledWith(
-        chapter_assignments.status,
-        CHAPTER_ASSIGNMENT_STATUS.COMPLETE
-      );
+      expect(eq).toHaveBeenCalledWith(chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.DRAFT);
     });
 
     it('uses COALESCE so a later claimant does not overwrite claimConflictUserId', async () => {
@@ -240,13 +240,19 @@ describe('chapter-assignments.repository claim helpers', () => {
         [chapter_assignments.id, 1],
         ['isNotNull', chapter_assignments.assignedUserId],
         [chapter_assignments.assignedUserId, 5],
-        [chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.COMPLETE],
+        [
+          [chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.DRAFT],
+          [chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.NOT_STARTED],
+        ],
       ]);
       expect(mockUpdateChain.where).toHaveBeenNthCalledWith(2, [
         [chapter_assignments.id, 1],
         ['isNotNull', chapter_assignments.assignedUserId],
         [chapter_assignments.assignedUserId, 11],
-        [chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.COMPLETE],
+        [
+          [chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.DRAFT],
+          [chapter_assignments.status, CHAPTER_ASSIGNMENT_STATUS.NOT_STARTED],
+        ],
       ]);
     });
 

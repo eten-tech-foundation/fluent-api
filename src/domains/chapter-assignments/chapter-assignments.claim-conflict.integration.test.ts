@@ -130,24 +130,37 @@ describe('flagClaimConflict SQL CAS (PGlite)', () => {
     expect(row.claimConflictUserId).toBe(5);
   });
 
-  it('flags a rival who has left DRAFT without changing assignee or status', async () => {
+  it('flags a rival on an assigned chapter that is still Not started', async () => {
+    await database
+      .update(schema.chapter_assignments)
+      .set({ status: CHAPTER_ASSIGNMENT_STATUS.NOT_STARTED })
+      .where(eq(schema.chapter_assignments.id, 1));
+
+    const flagged = await database.transaction((tx) => repo.flagClaimConflict(1, 5, tx));
+
+    expect(flagged).toMatchObject({
+      assignedUserId: 7,
+      hasClaimConflict: true,
+      claimConflictUserId: 5,
+      status: CHAPTER_ASSIGNMENT_STATUS.NOT_STARTED,
+    });
+  });
+
+  it('does not flag a rival who has left Draft (S6)', async () => {
     await database
       .update(schema.chapter_assignments)
       .set({ status: CHAPTER_ASSIGNMENT_STATUS.PEER_CHECK })
       .where(eq(schema.chapter_assignments.id, 1));
 
     const flagged = await database.transaction((tx) => repo.flagClaimConflict(1, 5, tx));
-    expect(flagged?.hasClaimConflict).toBe(true);
-    expect(flagged?.claimConflictUserId).toBe(5);
-    expect(flagged?.assignedUserId).toBe(7);
-    expect(flagged?.status).toBe(CHAPTER_ASSIGNMENT_STATUS.PEER_CHECK);
+    expect(flagged).toBeNull();
 
     const [row] = await database
       .select()
       .from(schema.chapter_assignments)
       .where(eq(schema.chapter_assignments.id, 1));
-    expect(row.hasClaimConflict).toBe(true);
-    expect(row.claimConflictUserId).toBe(5);
+    expect(row.hasClaimConflict).toBe(false);
+    expect(row.claimConflictUserId).toBeNull();
     expect(row.assignedUserId).toBe(7);
     expect(row.status).toBe(CHAPTER_ASSIGNMENT_STATUS.PEER_CHECK);
   });

@@ -70,15 +70,22 @@ these bullets are the invariants a change must keep.
   the requested organization".
 - Editing a chapter's content (verses, audio, editor state, presence) follows
   `ChapterAssignmentPolicy.edit`, as described under [Saving](#saving), and a manager never gets a
-  translator's rights. Submit moves a chapter one stage on for someone who may edit it; whoever
-  submits an open Peer Check becomes its peer checker, and the drafter can never submit their own
-  Peer Check. A translator (`content:update` without `content:assign`) may claim an unassigned
-  chapter in Not started. Tests: `src/domains/chapter-assignments/chapter-assignments.policy.test.ts`
-  › "does not let a content:assign manager use translator Peer Check rules", "allows a translator
-  with content:update on an unassigned not_started chapter" and "denies a PM/org manager with
-  content:assign"; `src/domains/chapter-assignments/chapter-assignments.service.test.ts` › "assigns
-  peerCheckerId to the submitter when Peer Check is open" and "lets the first concurrent submitter
-  win and the second keep the winner assignment".
+  translator's rights. Verse audio uploads are wider: any translator on the project may upload in
+  Draft or Peer Check, and the upload rule decides the primary (see [Saving](#saving)). Submit moves
+  a chapter one stage on for someone who may edit it; whoever submits an open Peer Check becomes its
+  peer checker, and the drafter can never submit their own Peer Check. A translator
+  (`content:update` without `content:assign`) may claim an unassigned chapter in Not started. A
+  claim on a chapter someone else holds in Not started (an assigned chapter) or in Draft flags a
+  claim conflict and keeps the owner; past Draft it answers 200 with the current stage and owner
+  and flags nothing (S6, #552). Tests:
+  `src/domains/chapter-assignments/chapter-assignments.policy.test.ts` › "does not let a
+  content:assign manager use translator Peer Check rules", "allows a translator with content:update
+  on an unassigned not_started chapter" and "denies a PM/org manager with content:assign";
+  `src/domains/chapter-assignments/chapter-assignments.service.test.ts` › "assigns peerCheckerId to
+  the submitter when Peer Check is open", "lets the first concurrent submitter win and the second
+  keep the winner assignment", "flags a rival claim on an assigned chapter that is still Not
+  started" and "answers 200 with the current stage and owner, without a conflict, once the chapter
+  left Draft (S6)".
 - Assigning a drafter or a peer checker needs `content:assign` on the project, and they have to be
   two different Project Translators of the project, while the chapter's status still allows the
   change. fluent-web's
@@ -346,16 +353,34 @@ these bullets are the invariants a change must keep.
   commits, and a failed backfill never loses the save. Tests:
   `src/domains/translated-verses/translated-verses.service.test.ts` › "sends the backfill only
   after the transaction has committed" and "keeps the draft saved when the backfill throws".
-- Only verse audio carries a version token (`verse_audio_recordings.version_token`); editor
-  state, `/self/settings`, book metadata and verses all keep the last write. Version-token writes
-  follow `.claude/skills/versioned-resource-writers/SKILL.md`. A verse audio upload with the
+- Only verse audio carries a version token (`verse_audio_recordings.version_token`); editor state,
+  `/self/settings`, book metadata and verses all keep the last write. Version-token writes follow
+  `.claude/skills/versioned-resource-writers/SKILL.md`. Verse audio uploads from web (the session
+  cookie) and from mobile builds sending `x-client-type: mobileV2` follow the upload rule (#552):
+  any translator on the project may upload in Draft or Peer Check
+  (`ChapterAssignmentPolicy.uploadAudio`), and the API picks the primary and the conflict from the
+  turn (`edit`), who recorded the primary and `conflictStatus`, never from `baseVersionToken`. The
+  turn is read again at the start of every attempt, not taken from the gate, so a reassignment
+  while a slow upload is in flight is seen. Audio from someone without the turn is kept and the PM
+  sees the conflict; once the PM resolved a passage, a late take stays an alternate and the overlap
+  scan skips it, so a neighbouring passage is not flagged. Flagging a conflict without changing the
+  primary keeps the token. Older mobile builds (a Bearer token without `mobileV2`; the installed
+  app sends no `x-client-type` on an upload) keep the token rule and the 403 without the turn: the
   current `baseVersionToken` replaces the active take, a stale one keeps both takes and marks a
-  conflict, and none at all is an older client that gets last write wins. Only
-  `POST /verse-audio/:projectUnitId/:bibleTextId/resolve` clears a conflict, as a compare and
-  swap. Tests: `src/domains/verse-audio/verse-audio.concurrency.service.test.ts` › "marks conflict
-  when baseVersionToken is stale" and "does not let a losing client clear its own conflict by
-  retrying the same bytes"; `src/domains/verse-audio/verse-audio.upload.service.test.ts` ›
-  "replaces cleanly when baseVersionToken is omitted (legacy clients)";
+  conflict, and none at all gets last write wins. `x-client-type` is set by the client, so a Bearer
+  caller that leaves out `mobileV2` chooses the older rule; every upload logs which rule ran
+  (`verse_audio_upload_rule_selected`, `rule` is `turn` or `token`). Only
+  `POST /verse-audio/:projectUnitId/:bibleTextId/resolve` clears a conflict, as a compare and swap.
+  Tests: `src/domains/verse-audio/verse-audio.upload-turn.integration.test.ts` › "keeps the
+  winner's take and stores the loser's as an alternate, with a conflict (S2)", "lets the first
+  reviewer replace the drafter's take and flags the second", "keeps the new owner's primary when
+  the chapter moves after the gate" and "does not flag a neighbouring passage when an alternate
+  lands in a resolved one"; `src/domains/verse-audio/verse-audio-auth.middleware.test.ts` ›
+  "keeps the 403 for the claim loser on the installed app, which sends only the Bearer token";
+  `src/domains/verse-audio/verse-audio.concurrency.service.test.ts` › "marks conflict when
+  baseVersionToken is stale" and "does not let a losing client clear its own conflict by retrying
+  the same bytes"; `src/domains/verse-audio/verse-audio.upload.service.test.ts` › "replaces cleanly
+  when baseVersionToken is omitted (legacy clients)" and "logs which upload rule ran";
   `src/domains/verse-audio/verse-audio.service.test.ts` › "rejects resolve when the unit is clean
   (never conflicted)".
 - A take is deleted by its uploader or someone with `content:assign`; other readers get 403
