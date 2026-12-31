@@ -1,0 +1,1 @@
+ALTER TABLE "integration_clients" ADD COLUMN "external_org_id_source" varchar(30);

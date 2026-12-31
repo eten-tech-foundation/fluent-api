@@ -184,6 +184,25 @@ const EnvBaseSchema = z.object({
       return trimmed === '' ? undefined : trimmed;
     }),
 
+  // ── ProgressBible (authoritative organization list) ─────────────────────────
+  // Base URL of the ProgressBible API (no trailing slash). Defaults to production.
+  PROGRESSBIBLE_API_URL: z.string().url().default('https://api.progress.bible'),
+  // Server-held ProgressBible API key — never expose to mobile/web clients.
+  // Same degrade-don't-crash pattern as AQUIFER_API_KEY: unset/blank boots fine;
+  // the organization sync logs that it is disabled and does nothing.
+  PROGRESSBIBLE_API_KEY: z
+    .string()
+    .optional()
+    .transform((value) => {
+      if (value === undefined) return undefined;
+      const trimmed = value.trim();
+      return trimmed === '' ? undefined : trimmed;
+    }),
+  // Name of the HTTP header that carries PROGRESSBIBLE_API_KEY (ProgressBible runs DreamFactory).
+  PROGRESSBIBLE_API_KEY_HEADER: z.string().trim().min(1).default('X-DreamFactory-API-Key'),
+  // How often each API instance refreshes the organization list (default 24 hours).
+  PROGRESSBIBLE_ORG_SYNC_INTERVAL_MS: z.coerce.number().int().positive().default(86_400_000),
+
   // ── API.Bible (DBL) Integration ──────────────────────────────────────
   DBL_API_BASE_URL: z.string().url().default('https://rest.api.bible/v1'),
   DBL_API_KEY: z.string().optional().default(''),

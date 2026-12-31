@@ -19,6 +19,7 @@ This document describes the authorization system in `fluent-api`: how roles, per
   - [Layer 2: requirePermission](#layer-2-requirepermission)
   - [Layer 3: requireSelf / requireSuperAdmin](#layer-3-requireself--requiresuperadmin)
   - [Layer 4: Domain Policies](#layer-4-domain-policies)
+- [Integration Clients](#integration-clients)
 - [Role Assignment Rules (canAssignRole)](#role-assignment-rules-canassignrole)
 - [Domain Policies](#domain-policies)
   - [ProjectPolicy](#projectpolicy)
@@ -234,7 +235,7 @@ Key rule: a grant pinned to a specific project never satisfies an org-level perm
 
 ## Request Authorization Chain
 
-Every protected request passes through the following chain. Layers are applied in order; any failure short-circuits the request with an HTTP error.
+Every protected request passes through the following chain. Layers are applied in order; any failure short-circuits the request with an HTTP error. Routes under `/integrations/*` are the exception: they skip this chain and use integration API keys (see [Integration Clients](#integration-clients)).
 
 ```
 Request
@@ -265,7 +266,15 @@ Request
 
 [`src/middlewares/authenticate.ts`](../src/middlewares/authenticate.ts)
 
-Runs globally on every request except `/api/auth/*` and `/ai-suggestions/internal/*` (which use service-key authentication via `requireServiceAuth`).
+Runs globally on every request except these prefixes, which skip it:
+
+| Prefix                       | Authenticated by                                                                                                      |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `/api/auth/*`                | BetterAuth itself                                                                                                     |
+| `/ai-suggestions/internal/*` | `requireServiceAuth`: the fluent-ai service key (`AI_INBOUND_SERVICE_KEY`)                                            |
+| `/integrations/*`            | `requireIntegrationClient(scope)`: a per-client integration API key (see [Integration Clients](#integration-clients)) |
+
+The prefixes are listed explicitly in `SERVICE_AUTH_PATH_PREFIXES`; a path that merely starts with the same letters (e.g. `/integrations-admin`) is not exempt.
 
 Responsibilities:
 
@@ -316,6 +325,42 @@ The scope-free form is used when the specific resource is not yet known (e.g. be
 ### Layer 4: Domain Policies
 
 Called from domain-specific middleware after the record has been loaded from the database. See [Domain Policies](#domain-policies) below.
+
+---
+
+## Integration Clients
+
+Outside systems (ProgressBible, Rev79) call routes under `/integrations/*` with their own API keys. These requests have no user, grants or `activeOrgId`; none of Layers 0–4 apply. Setup and key handling are in [features/integration-clients/README.md](features/integration-clients/README.md).
+
+```
+Request to /integrations/*
+  │  (Layer 0 authenticate skips this prefix)
+  ▼
+requireIntegrationClient(scope?)   — src/middlewares/integration-auth.ts
+  │  ❌ 401 if the Authorization header is missing or not "Bearer <key>"
+  │  ❌ 401 if the key is unknown, revoked or expired, or its client is disabled
+  │  ❌ 403 if the key is valid but the client lacks `scope`
+  │  ❌ 500 if the key lookup fails
+  ▼
+c.var.integrationClient = { clientId, slug, scopes, allowedOrgIds }
+  ▼
+[Route Handler]
+```
+
+The 401 response is the same for every rejected key, so a caller can't tell an unknown key from a revoked one; the reason is logged at warn with the key prefix (a key that isn't in the `flk_` format is logged as `malformed`, with none of it included). The middleware calls `integration-clients.service` `authenticateKey()`, never the repository.
+
+### Scopes
+
+Defined as `INTEGRATION_SCOPES` in [`src/domains/integration-clients/integration-clients.types.ts`](../src/domains/integration-clients/integration-clients.types.ts) and stored in `integration_clients.scopes`. Scopes gate which endpoints a client may call. They are separate from the user permissions above and never grant user-facing access.
+
+| Scope              | Grants                                                                                 |
+| ------------------ | -------------------------------------------------------------------------------------- |
+| `completions:read` | Reading chapter-completion data for the client's allowed orgs (endpoint not built yet) |
+| _(none)_           | `GET /integrations/v1/whoami` only                                                     |
+
+### Allowed organizations
+
+`integration_client_orgs` lists the organizations each client may read, exposed as `allowedOrgIds`. Endpoints that return org data must filter by it. A request for an org outside the list is treated as a record the caller can't read: 404, per [403 or 404](guides/code-standards.md#403-or-404).
 
 ---
 

@@ -5,7 +5,7 @@
 //
 //   npm run deadcode            check against the baseline
 //   npm run deadcode -- --update  drop entries that no longer occur (refuses to add new ones)
-import { execFileSync } from 'node:child_process';
+import { execSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const BASELINE = 'knip-baseline.json';
@@ -23,8 +23,10 @@ const env = {
   AQUIFER_API_KEY: process.env.AQUIFER_API_KEY || 'knip-placeholder',
 };
 
+// execSync runs through the shell, so Windows finds npx.cmd (execFileSync('npx') fails
+// there with ENOENT). The command is a fixed string, so nothing is interpolated.
 const report = JSON.parse(
-  execFileSync('npx', ['knip', '--reporter', 'json', '--no-exit-code'], {
+  execSync('npx knip --reporter json --no-exit-code', {
     encoding: 'utf8',
     env,
     maxBuffer: 64 * 1024 * 1024,
