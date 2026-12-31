@@ -12,7 +12,7 @@ to http://127.0.0.1:8766.
 Use --port for an alternate port. Only web publishes a port. Ctrl+C stops
 the reviewer. The printed URL includes the browser session token.
 
-JSON defaults to docs/features/tts-license-ingestion/reference. Reports default
+JSON defaults to docs/features/tts-licence-ingestion/reference. Reports default
 to .temp/license-reports. LICENSE_REVIEWER_JSON_DIR and LICENSE_REVIEWER_REPORT_DIR
 override the host paths. The model cache persists in a named runtime volume.
 Rootful Podman requires existing JSON and report directories writable by the
@@ -167,7 +167,7 @@ if [[ "${OS:-}" == Windows_NT ]] && command -v cygpath >/dev/null 2>&1; then
 fi
 
 if [[ "$reviewer_runtime" == podman ]]; then
-  json_target=docs/features/tts-license-ingestion/reference
+  json_target=docs/features/tts-licence-ingestion/reference
   json_dir="$(cd -- "${LICENSE_REVIEWER_JSON_DIR:-$json_target}" && pwd -P)"
   if [[ "$json_dir" == *:* || "$LICENSE_REVIEWER_REPORT_DIR" == *:* ]]; then
     echo 'Podman JSON and report directory paths cannot contain a colon.' >&2

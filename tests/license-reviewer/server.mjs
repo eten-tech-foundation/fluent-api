@@ -47,7 +47,7 @@ if (profiles.includes('navigation')) {
       bibleId: index,
       externalId: String(index),
       name: `Test Bible ${index}`,
-      rawNotice: `Copyright Example Press. Licence terms ${index}.`,
+      rawNotice: `Copyright Example Press. License terms ${index}.`,
     });
   }
 }

@@ -54,7 +54,7 @@ export function reviewerJsonRoot(practice?: { input: string }) {
   return practice
     ? dirname(practice.input)
     : process.env.LICENSE_REVIEWER_CONTAINER === '1'
-      ? '/app/docs/features/tts-license-ingestion/reference'
+      ? '/app/docs/features/tts-licence-ingestion/reference'
       : undefined;
 }
 

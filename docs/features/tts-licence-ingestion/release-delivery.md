@@ -83,7 +83,7 @@ a root dependency upgrade, or before releasing the reviewer.
    application code against the contracted schema before migration. Release 2 becomes the rollback floor.
 
 Rehearsals must preserve reviewer state and rationale, separate text and recording identities,
-classification authority, stable public responses, catalogue watermarks and unrelated application data.
+classification authority, stable public responses, catalog watermarks and unrelated application data.
 Do not combine these three deployment checkpoints into one migration release.
 
 ## Branches and review

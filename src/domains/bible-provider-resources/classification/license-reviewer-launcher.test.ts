@@ -36,7 +36,7 @@ async function launcherFixture() {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'license-launcher-')));
   temporary.push(root);
   const api = join(root, 'checkout with spaces');
-  const json = join(api, 'docs/features/tts-license-ingestion/reference');
+  const json = join(api, 'docs/features/tts-licence-ingestion/reference');
   const reports = join(api, '.temp/license-reports');
   const bin = join(root, 'bin');
   const log = join(root, 'calls');
@@ -123,7 +123,7 @@ launcherTest(
         '--user=1000:1000',
         '--network=pasta',
         '127.0.0.1:8767:8767',
-        `${fixture.json}:/app/docs/features/tts-license-ingestion/reference:z`,
+        `${fixture.json}:/app/docs/features/tts-licence-ingestion/reference:z`,
         `${fixture.reports}:/reports:z`,
         'fluent-license-reviewer-model-cache:/cache',
         'LICENSE_REVIEWER_CONTAINER=1',
@@ -191,7 +191,7 @@ launcherTest(
         '--user=1234:2345',
         '--interactive',
         `${reports}:/reports`,
-        `${externalJson}:/app/docs/features/tts-license-ingestion/reference`,
+        `${externalJson}:/app/docs/features/tts-licence-ingestion/reference`,
       ])
     );
     expect(run).not.toContain('--tty');

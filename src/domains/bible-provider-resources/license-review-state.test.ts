@@ -46,7 +46,7 @@ describe('row review events', () => {
       initial,
       row.normalizedText,
       'allowed',
-      'Direct licence confirmation',
+      'Direct license confirmation',
       'Reviewer',
       at
     );

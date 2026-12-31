@@ -11,7 +11,7 @@ import { LICENSE_NORMALIZER_VERSION, normalizeLicenseNotice } from './license-no
 export const LICENSE_ARTIFACT_SCHEMA_VERSION = 4;
 export const LICENSE_REVIEW_HASH_DOMAIN_VERSION = 4;
 export const LICENSE_CLASSIFICATIONS_PATH =
-  'docs/features/tts-license-ingestion/reference/license-classifications.json';
+  'docs/features/tts-licence-ingestion/reference/licence-classifications.json';
 const text = z.string().refine((value) => value.trim().length > 0, 'Must not be blank');
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const decision = z

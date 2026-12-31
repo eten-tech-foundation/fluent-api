@@ -41,7 +41,7 @@ yarn.lock
 src/db/seeds/data
 
 # Classifier output uses its own stable serializer; preserve the recorded byte hash.
-docs/features/tts-license-ingestion/reference/license-classifications.json
+docs/features/tts-licence-ingestion/reference/licence-classifications.json
 
 # Agent scratch space (gitignored; eslint.config.mjs ignores it too)
 .superpowers

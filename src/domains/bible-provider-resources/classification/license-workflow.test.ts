@@ -65,7 +65,7 @@ describe('license workflow inspection and analysis', () => {
     expect(f.adapter.close).toHaveBeenCalledOnce();
   });
 
-  it('rejects source catalogue drift before inference and requires another inspection', async () => {
+  it('rejects source catalog drift before inference and requires another inspection', async () => {
     const f = await fixture();
     const workflow = new LicenseWorkflow({ ...f.options, source: 'database' }, f.dependencies);
     const inspected = await workflow.inspect(1);
@@ -296,7 +296,7 @@ describe('license workflow inspection and analysis', () => {
     await workflow.close();
   });
 
-  it('rejects stale review commands, missing unknown notes, and catalogue drift before preview', async () => {
+  it('rejects stale review commands, missing unknown notes, and catalog drift before preview', async () => {
     const f = await fixture(false);
     const workflow = new LicenseWorkflow({ ...f.options, destination: 'database' }, f.dependencies);
     await workflow.inspect(1);
@@ -328,7 +328,7 @@ describe('license workflow inspection and analysis', () => {
         1
       )
     ).toThrow('Stale');
-    f.snapshot.context.resources[0].name = 'Externally changed catalogue';
+    f.snapshot.context.resources[0].name = 'Externally changed catalog';
     await expect(workflow.preview(1, 2)).rejects.toThrow('Inspect inputs again');
     expect(workflow.status.state).toBe('configuring');
     expect(workflow.analyzed).toBeUndefined();

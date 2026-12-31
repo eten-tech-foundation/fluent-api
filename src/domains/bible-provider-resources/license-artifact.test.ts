@@ -21,7 +21,7 @@ describe('versioned license artifact lifecycle', () => {
   it('creates incomplete candidates without inventing a reviewer or file hash', () => {
     const artifact = makeLicenseArtifact();
     expect(LICENSE_CLASSIFICATIONS_PATH).toBe(
-      'docs/features/tts-license-ingestion/reference/license-classifications.json'
+      'docs/features/tts-licence-ingestion/reference/licence-classifications.json'
     );
     expect(artifact.reviewState).toBe('incomplete');
     expect(artifact.attestation).toBeUndefined();
