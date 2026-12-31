@@ -48,6 +48,7 @@ import '@/domains/self/chapter-assignments/self-chapter-assignments.route';
 import '@/domains/aquifer-resources/aquifer-resources.route';
 import '@/domains/youversion/youversion.route';
 import '@/domains/assistant/assistant.route';
+import '@/domains/comments/comments.route';
 configureOpenAPI(server);
 
 export default server;

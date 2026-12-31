@@ -210,3 +210,12 @@ export async function setActiveOrg(
     return err(ErrorCode.INTERNAL_ERROR);
   }
 }
+
+export function formatUserDisplayName(user: {
+  firstName: string | null;
+  lastName: string | null;
+  username: string;
+}): string {
+  const fullName = [user.firstName, user.lastName].filter(Boolean).join(' ').trim();
+  return fullName.length > 0 ? fullName : user.username;
+}

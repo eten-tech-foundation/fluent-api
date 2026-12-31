@@ -95,3 +95,62 @@ export async function getChapterPericopes(
     return err(ErrorCode.INTERNAL_ERROR);
   }
 }
+
+interface PericopeSpan {
+  pericopeSetId: number;
+  pericopeNumber: string;
+  verses: Array<{ chapterNumber: number; verseNumber: number }>;
+  startChapterNumber: number;
+  startVerseNumber: number;
+  endChapterNumber: number;
+  endVerseNumber: number;
+}
+
+export async function listChapterPericopeSpans(
+  projectId: number,
+  bookId: number,
+  chapterNumber: number
+): Promise<Result<PericopeSpan[]>> {
+  try {
+    const pericopeSetId = await repo.getPericopeSetIdForProject(projectId);
+    if (!pericopeSetId) return ok([]);
+
+    const rows = await repo.getPericopeVersesForChapter(pericopeSetId, bookId, chapterNumber, true);
+    if (rows.length === 0) return ok([]);
+
+    const groups = groupPericopeVerses(rows);
+    const spans: PericopeSpan[] = [];
+    for (const group of groups) {
+      if (group.verses.length === 0) continue;
+      const first = group.verses[0]!;
+      const last = group.verses[group.verses.length - 1]!;
+      spans.push({
+        pericopeSetId,
+        pericopeNumber: group.pericopeNumber,
+        verses: group.verses,
+        startChapterNumber: first.chapterNumber,
+        startVerseNumber: first.verseNumber,
+        endChapterNumber: last.chapterNumber,
+        endVerseNumber: last.verseNumber,
+      });
+    }
+    return ok(spans);
+  } catch (error) {
+    logger.error('Failed to list chapter pericope spans', { error, projectId, bookId });
+    return err(ErrorCode.INTERNAL_ERROR);
+  }
+}
+
+export async function getPericopeSpan(
+  projectId: number,
+  bookId: number,
+  chapterNumber: number,
+  pericopeNumber: string
+): Promise<Result<PericopeSpan>> {
+  const spansResult = await listChapterPericopeSpans(projectId, bookId, chapterNumber);
+  if (!spansResult.ok) return spansResult;
+
+  const match = spansResult.data.find((span) => span.pericopeNumber === pericopeNumber);
+  if (!match) return err(ErrorCode.NOT_FOUND);
+  return ok(match);
+}

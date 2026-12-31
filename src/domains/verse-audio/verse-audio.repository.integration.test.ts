@@ -73,33 +73,7 @@ describe('updateTakeCoverageAndRecordingIfVersion (PGlite rollback)', () => {
   let takeId: number;
 
   beforeAll(async () => {
-    await createTestSchema(client, {
-      organizations: schema.organizations,
-      languages: schema.languages,
-      authUser: schema.authUser,
-      authSession: schema.authSession,
-      users: schema.users,
-      pericope_sets: schema.pericope_sets,
-      projects: schema.projects,
-      project_units: schema.project_units,
-      books: schema.books,
-      bibles: schema.bibles,
-      bible_texts: schema.bible_texts,
-      bible_provider_resources: schema.bible_provider_resources,
-      storage_objects: schema.storage_objects,
-      verse_audio_recordings: schema.verse_audio_recordings,
-      verse_audio_takes: schema.verse_audio_takes,
-      bibleProviderEnum: schema.bibleProviderEnum,
-      resourceProviderEnum: schema.resourceProviderEnum,
-      ttsLicenseStatusEnum: schema.ttsLicenseStatusEnum,
-      projectStatusEnum: schema.projectStatusEnum,
-      projectAssignmentStatusEnum: schema.projectAssignmentStatusEnum,
-      milestoneTypeEnum: schema.milestoneTypeEnum,
-      scriptDirectionEnum: schema.scriptDirectionEnum,
-      userStatusEnum: schema.userStatusEnum,
-      verseAudioConflictStatusEnum: schema.verseAudioConflictStatusEnum,
-      verseAudioGranularityEnum: schema.verseAudioGranularityEnum,
-    });
+    await createTestSchema(client, schema);
   }, 60_000);
 
   beforeEach(async () => {

@@ -25,6 +25,14 @@ import { VERSE_AUDIO_CONFLICT_STATUS } from './verse-audio.types';
 export { reclaimOrphanedStorageObjects } from './verse-audio.reclaim.service';
 export { uploadRecording } from './verse-audio.upload.service';
 
+export function claimStorageObject(bucket: string, key: string) {
+  return storageRepo.claim(bucket, key);
+}
+
+export function getStorageObjectsByIds(ids: number[]) {
+  return storageRepo.getByIds(ids);
+}
+
 export async function getRecording(
   projectUnitId: number,
   bibleTextId: number

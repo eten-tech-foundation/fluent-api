@@ -227,8 +227,13 @@ export async function removeProjectUser(
  * zero-permission Org Member anchor that every invitee gets doesn't count, whether
  * it is org-wide or pinned to the project.
  */
-export async function resolveIsProjectMember(projectId: number, userId: number): Promise<boolean> {
-  const [row] = await db
+export async function resolveIsProjectMember(
+  projectId: number,
+  userId: number,
+  tx?: DbTransaction
+): Promise<boolean> {
+  const executor = tx ?? db;
+  const [row] = await executor
     .select({ id: user_roles.id })
     .from(user_roles)
     .innerJoin(projects, eq(projects.organization, user_roles.orgId))

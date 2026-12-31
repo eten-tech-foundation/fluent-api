@@ -24,6 +24,7 @@ This document describes the authorization system in `fluent-api`: how roles, per
   - [ProjectPolicy](#projectpolicy)
   - [UserPolicy](#userpolicy)
   - [ChapterAssignmentPolicy](#chapterassignmentpolicy)
+  - [CommentPolicy](#commentpolicy)
   - [AiSuggestionsPolicy](#aisuggestionspolicy)
 - [Scope Resolvers](#scope-resolvers)
 - [activeOrgId](#activeorgid)
@@ -431,6 +432,21 @@ Enforced via `requireChapterAssignmentAccess(action)` in [`chapter-assignment-au
 | Any other project reader                 | 403    |
 
 Unknown take, or a take belonging to a different unit, is 404. Deleting the active take promotes the newest remaining take or clears `activeTakeId`.
+
+### CommentPolicy
+
+Comment threads are anchored to the owning chapter assignment and pinned to the workflow stage in which they were created. For cross-chapter pericopes, the start chapter's assignment owns the thread and decides stage scoping and permissions.
+
+[`comments.policy.ts`](../src/domains/comments/comments.policy.ts) defines the rules. [`comments-auth.middleware.ts`](../src/domains/comments/comments-auth.middleware.ts) checks access, and writes recheck the owning assignment in a transaction. An unreadable resource returns `404`. A viewer lacking the required permission receives `403`. A stage or thread state conflict returns `409`.
+
+| Rule                             | Allowed Caller(s)                                                                                                                                     |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `view`                           | Any caller satisfying `ChapterAssignmentPolicy.view` (PM, Org Manager, Translators, Observers)                                                        |
+| `canCommentInChapter` / `create` | Any viewer in the current review stage after `draft` and before `complete`                                                                            |
+| `reply`                          | Any viewer who can comment in the owning chapter. Replies join the open thread directly.                                                              |
+| `resolve` / `deleteThread`       | Chapter Translator (`assignedUserId === user.id` with `content:update`) or `content:assign` (PM / Org Manager) on current stage                       |
+| `reopen`                         | Any viewer who authored at least one comment or reply in that thread on the current stage                                                             |
+| `deleteComment`                  | Authors may delete their own replies at any time in the current stage. They may delete their root message and its thread only when it has no replies. |
 
 ### AiSuggestionsPolicy
 

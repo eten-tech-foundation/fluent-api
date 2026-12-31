@@ -258,6 +258,7 @@ const EnvBaseSchema = z.object({
   // explicitly enables it. BT Servant wiring alone must not light up the UI.
   // The browser's local /debug override remains a separate client-side concern.
   EN_FEATURE_ASSISTANT: envBool().optional(),
+  EN_FEATURE_COMMENTS: envBool().optional(),
 });
 
 const R2_BUCKET_KEYS = ['R2_EXPORTS_BUCKET', 'R2_AUDIO_BUCKET'] as const;
