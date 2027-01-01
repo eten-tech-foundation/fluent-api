@@ -1,6 +1,6 @@
 import { eq, gte, ilike, or, sql } from 'drizzle-orm';
 
-import type { Result } from '@/lib/types';
+import type { DbTransaction, Result } from '@/lib/types';
 
 import { db } from '@/db';
 import { bibles, languages } from '@/db/schema';
@@ -22,9 +22,14 @@ export async function getAll(updatedAfter?: Date): Promise<Result<Bible[]>> {
   }
 }
 
-export async function getById(id: number): Promise<Result<Bible>> {
+export async function getById(id: number, tx?: DbTransaction): Promise<Result<Bible>> {
   try {
-    const [bible] = await db.select().from(bibles).where(eq(bibles.id, id)).limit(1);
+    const [bible] = await (tx ?? db)
+      .select()
+      .from(bibles)
+      .where(eq(bibles.id, id))
+      .orderBy(bibles.id)
+      .limit(1);
     if (!bible) return err(ErrorCode.BIBLE_NOT_FOUND);
     return ok(bible);
   } catch (error) {
@@ -198,7 +203,7 @@ export interface DblBibleUpsertInput {
   hasAudio: boolean;
 }
 
-export interface DblBibleUpsertSummary {
+interface DblBibleUpsertSummary {
   inserted: number;
   updated: number;
 }
@@ -209,7 +214,8 @@ export interface DblBibleUpsertSummary {
  * the name, abbreviation, and language association if a conflict occurs.
  */
 export async function upsertFromDbl(
-  rows: DblBibleUpsertInput[]
+  rows: DblBibleUpsertInput[],
+  tx?: DbTransaction
 ): Promise<Result<DblBibleUpsertSummary>> {
   if (rows.length === 0) return ok({ inserted: 0, updated: 0 });
 
@@ -217,7 +223,7 @@ export async function upsertFromDbl(
     let inserted = 0;
     let updated = 0;
 
-    await db.transaction(async (tx) => {
+    await (tx ?? db).transaction(async (tx) => {
       for (let i = 0; i < rows.length; i += UPSERT_CHUNK_SIZE) {
         const chunk = rows.slice(i, i + UPSERT_CHUNK_SIZE);
         const written = await tx
@@ -242,6 +248,10 @@ export async function upsertFromDbl(
                   ELSE bibles.updated_at
                 END`,
             },
+            setWhere: sql`bibles.name IS DISTINCT FROM excluded.name
+              OR bibles.abbreviation IS DISTINCT FROM excluded.abbreviation
+              OR bibles.language_id IS DISTINCT FROM excluded.language_id
+              OR bibles.has_audio IS DISTINCT FROM excluded.has_audio`,
           })
           .returning({ wasInsert: sql<boolean>`(xmax = 0)` });
 

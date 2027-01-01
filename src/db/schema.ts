@@ -26,12 +26,17 @@ import {
 import { createSchemaFactory } from 'drizzle-zod';
 export const userStatusEnum = pgEnum('user_status', ['invited', 'verified', 'inactive']);
 export const scriptDirectionEnum = pgEnum('script_direction', ['ltr', 'rtl']);
-export const bibleProviderEnum = pgEnum('bible_provider', ['dbl']);
+export const bibleProviderEnum = pgEnum('bible_provider', ['dbl', 'aquifer', 'youversion']);
 // Publication license, global to the Bible (not a tenant/user grant). TTS_USE is the RBAC axis.
 export const ttsLicenseStatusEnum = pgEnum('tts_license_status', [
   'allowed',
   'forbidden',
   'unknown',
+]);
+export const licenseReviewStateEnum = pgEnum('license_review_state', [
+  'unreviewed',
+  'llm_reviewed',
+  'human_reviewed',
 ]);
 export const projectStatusEnum = pgEnum('project_status', [
   'not_started',
@@ -212,7 +217,10 @@ export const bible_provider_resources = pgTable(
     provider: resourceProviderEnum('provider').notNull(),
     externalId: varchar('external_id', { length: 255 }).notNull(),
     ttsLicenseStatus: ttsLicenseStatusEnum('tts_license_status').notNull().default('unknown'),
-    licenseNotice: text('license_notice'),
+    // Compatibility column retained only for old binaries and the database bridge.
+    legacyLicenseNotice: text('license_notice'),
+    licenseNotice: text('recording_license_notice'),
+    textLicenseNotice: text('text_license_notice'),
     // Optional label for human diagnostics and curation; never identity or policy.
     displayName: text('display_name'),
   },
@@ -220,6 +228,22 @@ export const bible_provider_resources = pgTable(
     uniqueIndex('idx_bible_provider_resources_identity').on(table.provider, table.externalId),
   ]
 );
+
+export const license_classifications = pgTable('license_classifications', {
+  normalizedText: text('normalized_text').primaryKey(),
+  status: ttsLicenseStatusEnum('status').notNull(),
+  rationale: jsonb('rationale').$type<Json>(),
+  classifiedBy: text('classified_by'),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  reviewState: licenseReviewStateEnum('review_state').notNull().default('unreviewed'),
+  decisionAt: timestamp('decision_at', { withTimezone: true }),
+  reviewedBy: text('reviewed_by'),
+  humanReviewedAt: timestamp('human_reviewed_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
 
 export const bibles = pgTable(
   'bibles',
@@ -242,7 +266,7 @@ export const bibles = pgTable(
       .$onUpdate(() => sql`next_catalogue_watermark()`),
   },
   (table) => [
-    // DBL identity: a given provider + externalId pair maps to exactly one row.
+    // Provider identity: a given provider + externalId pair maps to exactly one row.
     // Partial: only rows with a non-null externalId are covered (seed data has none).
     uniqueIndex('idx_bibles_provider_external_id')
       .on(table.provider, table.externalId)

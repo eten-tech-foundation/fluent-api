@@ -15,9 +15,10 @@
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix --max-warnings 0",
     "test": "cross-env NODE_ENV=test vitest",
+    "test:license-reviewer": "npm run --prefix tests/license-reviewer test --",
     "test:live": "cross-env NODE_ENV=test vitest run --config vitest.live.config.ts",
     "test:db": "cross-env NODE_ENV=test vitest run --config vitest.db.config.ts",
-    "build": "tsc && tsc-alias",
+    "build": "tsc && tsc-alias && node scripts/copy-license-workbench-assets.mjs",
     "build:webjob": "npm run build && node scripts/setup-webjob.js",
     "deploy:prepare": "npm run build:webjob && cd wwwroot && zip -r ../deploy.zip . && cd ..",
     "format": "prettier --write .",
@@ -62,7 +63,9 @@
     "db:consolidate:projects": "npx tsx src/db/scripts/consolidation-migration.ts",
     "lint:prune": "eslint . --prune-suppressions",
     "deadcode": "node scripts/check-dead-code.mjs",
-    "verify": "npm run precheck && npm run deadcode && ./scripts/check-docs-structure.sh && npm run build"
+    "verify": "npm run precheck && npm run deadcode && ./scripts/check-docs-structure.sh && npm run build",
+    "db:sync:dbl:license-phase-one": "npx tsx src/db/scripts/sync-dbl-catalog-license-phase-one.ts",
+    "db:classify:licenses": "npx tsx src/db/scripts/classify-licenses.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1184.0",
@@ -70,6 +73,7 @@
     "@aws-sdk/s3-request-presigner": "3.1184.0",
     "@better-auth/drizzle-adapter": "1.6.30",
     "@better-auth/passkey": "1.6.30",
+    "@google/genai": "2.31.0",
     "@hono/node-server": "1.19.19",
     "@hono/zod-openapi": "0.19.10",
     "@pg-boss/dashboard": "1.13.1",
@@ -79,6 +83,7 @@
     "archiver": "7.0.1",
     "bcryptjs": "^3.0.3",
     "better-auth": "1.6.30",
+    "canonicalize": "5.1.0",
     "dotenv": "16.6.1",
     "dotenv-expand": "12.0.2",
     "drizzle-orm": "0.45.4",

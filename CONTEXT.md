@@ -1,5 +1,7 @@
 # Fluent API
 
+> Licensing implementation: text and recording notices are separate. See the [current delivery and operations](docs/features/tts-licence-ingestion/release-delivery.md) for classification authority and the three-release rollout.
+
 Backend API for the Fluent Bible-translation platform: organizations run translation Projects whose Milestones move through workflow phases via Chapter Assignments, governed by scoped role grants.
 Single context; this file is the glossary for the whole repo.
 
@@ -69,3 +71,55 @@ The continuous Azure WebJob under `App_Data/jobs/continuous/worker/` that runs
 deployment package and resolves its dependencies from the app's own
 `node_modules` — it does not carry a separate copy.
 _Avoid_: "background service", "daemon" — it is a WebJob in the same deploy.
+
+**TTS licence status**:
+Whether text-to-speech may be generated from a Bible's text: _allowed_,
+_forbidden_, or _unknown_. A fact about the published Bible, not a grant to a
+user or organization. Only _allowed_ permits synthesis.
+_Avoid_: "TTS permission", "TTS access" — those mean the user-level `TTS_USE`.
+
+**Unknown (licence status)**:
+The evidence does not establish permission to synthesize speech. Both a
+missing classification and an explicit _unknown_ decision block synthesis.
+Only a missing classification puts a notice on the new-notice backlog.
+_Avoid_: "pending", "unreviewed", or "flagged" as a separate state.
+
+**Licence notice**:
+The provider's free-text copyright statement for a Bible (DBL's `copyright`).
+This is the "license" that is captured and classified; DBL has no structured
+licence field.
+_Avoid_: "license type", "license code".
+
+**All rights reserved**:
+The classifier proposes _forbidden_ when it matches this wording. A human
+override requires a rationale. The reviewer warns before the change and
+preserves the original decision.
+
+**Licence fence**:
+The single place in the web client that reads a Bible's TTS licence status
+and refuses to request synthesis unless it is _allowed_. It bars synthesis
+only; recorded audio is unaffected.
+
+**Bible**:
+Fluent's own record of a source edition — its name, abbreviation, language,
+and which provider resources it is built from and plays. Release 1 keeps
+provider identity and audio availability on the Bible for compatibility.
+Release 2 moves consumers to the linked text resource. Release 3 removes
+the old columns.
+_Avoid_: "edition" for this record; a provider's edition is a provider resource.
+
+**Provider resource**:
+A Bible text or recording as identified by an external provider (DBL,
+Aquifer, YouVersion), and where everything that provider tells us about it
+lives: identity, licence status, licence notice, audio availability. Exists
+without a Bible for reference editions. Its role — text or recording — comes
+from which Bible link points at it, not from the resource itself.
+_Avoid_: "provider Bible", "external Bible".
+
+**Text resource**:
+The provider resource a Bible's text is built from. At most one Bible per
+text resource.
+
+**Selected recording**:
+The provider resource a Bible plays as recorded audio — Fluent's choice, not
+a provider fact. May be from a different provider than the text.
